@@ -8,7 +8,7 @@ const HW = 0.95, TOP = 0.12, DROP = 0.9;   // curb faces reach well below the gr
 export class Sidewalks {
   constructor(D, terrain, roads) { this.list = D.sidewalks || []; this.kinds = D.sidewalkKinds || new Uint8Array(this.list.length); this.T = terrain; this.R = roads; }
   // is (x, z) on a sidewalk or path, with a margin? (a coarse grid of the lines, built on first use)
-  near(x, z, m = 0.5) {
+  near(x, z, m = 0.5, drawn = false) {
     const C = 16;
     if (!this._g) { this._g = new Map(); this.list.forEach((p, id) => { for (let k = 0; k < p.length / 2 - 1; k++) {
       const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
@@ -19,7 +19,12 @@ export class Sidewalks {
       const id = l[q], k = l[q + 1], p = this.list[id], kind = this.kinds[id], hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8;
       const ax = p[2 * k], az = p[2 * k + 1], dx = p[2 * k + 2] - ax, dz = p[2 * k + 3] - az, L2 = dx * dx + dz * dz || 1e-6;
       let t = ((x - ax) * dx + (z - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
-      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < hw + m) return true;
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < hw + m) {
+        if (!drawn) return true;
+        // only a piece that is drawn: pieces too close to a road are left out (see tops)
+        const px = ax + dx * t, pz = az + dz * t, r = this.R.nearest(px, pz, 12, (e) => e.code <= 7 && !(e.fl & 3));
+        if (!r || r.d > r.e.w / 2 + hw + 0.15) return true;
+      }
     }
     return false;
   }
