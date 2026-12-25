@@ -194,7 +194,7 @@ check(s.broken === 1 && s.d >= 60 && s.gey >= 1, 'hitting a fire hydrant bursts 
 s = await ev(() => {
   const r = window.__rr, T = r.traffic, c = r.car, R = r.world.R;
   const straight = (e) => e.code <= 4 && e.len > 140 && Math.hypot(e.pts[0] - e.pts[e.pts.length - 2], e.pts[1] - e.pts[e.pts.length - 1]) > e.len * 0.98;
-  const n = R.nearest(c.x, c.z, 800, straight) || R.nearest(-2500, 200, 3000, straight); T.clear();
+  const n = R.nearest(-2500, 200, 3000, straight); T.clear();   // always the same street, so where the last test left the car never decides it
   const car = { ei: n.ei, dir: 1, s: 60, v: 0, vt: 0, x: 0, z: 0, y: 0, yaw: 0, color: 0xffffff, knock: 0, kvx: 0, kvz: 0, kw: 0, prevD: 999, near: false, hitCool: 0 };
   T.place(car, true); T.cars.push(car); T.max = 1;   // a parked car: the pass is 30 m/s faster
   const fx = -Math.sin(car.yaw), fz = -Math.cos(car.yaw), rx = Math.cos(car.yaw), rz = -Math.sin(car.yaw);
