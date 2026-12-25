@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry } from './shared.js';
 import { PROP_INFO } from './props.js';
 import { CARS } from './car.js';
+import { store } from './store.js';
 
 export const RANKS = [[0, 'New Courier'], [2500, 'Redmond Regular'], [6000, 'Overlake Express'], [11000, 'Education Hill Hero'], [18000, 'Marymoor Legend'], [28000, 'Sammamish Valley Ace'], [42000, '520 Royalty']];
 export const ACHIEVEMENTS = [
@@ -132,7 +133,7 @@ export class Game {
     const s = this.save; if (s.ach[id]) return; s.ach[id] = Date.now(); this.persist();
     const a = ACHIEVEMENTS.find((x) => x[0] === id); this.hud.toast(`Achievement: ${a[1]}`, 'ach'); this.audio.play('deliver');
   }
-  persist() { try { localStorage.setItem('rrr.save', JSON.stringify(this.save)); } catch (e) { /* private mode */ } }
+  persist() { store.set('rrr.save', JSON.stringify(this.save)); }
   // ------------------------------------------------------------------ events
   onCrash(speed, what) {
     if (this.state !== 'playing') return;
@@ -215,7 +216,7 @@ export class Game {
       for (let k = 0; k < 4 && this.cups.length < 40; k++) {
         const a = Math.random() * 6.28, dd = 140 + Math.random() * 500;
         const n = R.nearest(car.x + Math.cos(a) * dd, car.z + Math.sin(a) * dd, 50, (e) => e.code <= 5);
-        if (n && !this.cups.some((c) => Math.hypot(c.x - n.px, c.z - n.pz) < 60)) this.cups.push({ x: n.px, z: n.pz, y: (n.e.fl & 2) ? R.edgeY(n.e, n.s) : this.world.T.H(n.px, n.pz), ph: Math.random() * 6 });
+        if (n && !this.cups.some((c) => Math.hypot(c.x - n.px, c.z - n.pz) < 60)) { const base = (n.e.fl & 2) ? R.edgeY(n.e, n.s) : this.world.T.H(n.px, n.pz); this.cups.push({ x: n.px, z: n.pz, y: this.world.surfaceY(n.px, n.pz, base + 1.2), ph: Math.random() * 6 }); }   // on the drawn road, where the car drives
       }
     }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s1 = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);

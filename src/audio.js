@@ -1,3 +1,4 @@
+import { store } from './store.js';
 // Sound: a synthesised engine that follows rpm and gears, plus one-shot effects.
 // Every one-shot has several variants and random pitch/length, so repeats never sound identical.
 // Recorded samples in web/sfx/ (see manifest.json) are used when present; synthesis is the fallback.
@@ -5,7 +6,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 export class Audio {
-  constructor() { this.ctx = null; this.muted = localStorage.getItem('rrr.mute') === '1'; this.samples = {}; this.vol = 0.8; }
+  constructor() { this.ctx = null; this.muted = store.get('rrr.mute') === '1'; this.samples = {}; this.vol = 0.8; }
   async init(base) {
     if (this.ctx) return; const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     const c = this.ctx = new AC();
@@ -22,6 +23,10 @@ export class Audio {
     const intake = this.loopNoise(1200, 0.7); intake.g.gain.value = 0; this.intake = intake;
     this.screech = this.loopNoise(2400, 6, 'bandpass'); this.wind = this.loopNoise(500, 0.5);
     this.boostN = this.loopNoise(900, 1.5, 'bandpass');
+    this.loading = this.loadSamples(base);      // recorded samples arrive in the background; synthesis covers until then
+  }
+  async loadSamples(base) {
+    const c = this.ctx;
     try {
       const man = await (await fetch(base + 'manifest.json')).json();
       await Promise.all(Object.entries(man.sounds).map(async ([k, files]) => {
@@ -40,7 +45,7 @@ export class Audio {
     s.connect(f); f.connect(g); g.connect(this.master); s.start(); return { s, f, g };
   }
   resume() { if (this.ctx && this.ctx.state !== 'running') this.ctx.resume(); }
-  setMuted(m) { this.muted = m; localStorage.setItem('rrr.mute', m ? '1' : '0'); if (this.master) this.master.gain.value = m ? 0 : this.vol; }
+  setMuted(m) { this.muted = m; store.set('rrr.mute', m ? '1' : '0'); if (this.master) this.master.gain.value = m ? 0 : this.vol; }
   // continuous sounds, every frame
   drive(car, spec, inp, playing) {
     if (!this.ctx) return; const t = this.ctx.currentTime;

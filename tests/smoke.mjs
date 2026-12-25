@@ -88,13 +88,18 @@ const life = await ev(() => { const r = window.__rr, k = r.world.SW.kinds; let s
 check(life.sw > 1000 && life.paths > 1000 && life.cars > 5, 'sidewalks, paths and traffic are in the city', `${life.sw} sidewalk lines, ${life.paths} paths, ${life.cars} cars`);
 
 // driving
-s = await ev(() => { window.__rr.game.startHour = 11; window.__rr.sim(2.5, { throttle: 1 }); const c = window.__rr.car; return { v: c.speed, y: c.y, h: window.__rr.world.T.H(c.x, c.z) }; });
+s = await ev(() => { const c0 = window.__rr.car, was = c0.assist; c0.assist = 0;   // pure acceleration: the help would ease off before a bend
+  window.__rr.game.startHour = 11; window.__rr.sim(2.5, { throttle: 1 }); const c = window.__rr.car; c.assist = was; return { v: c.speed, y: c.y, h: window.__rr.world.surfaceY(c.x, c.z, c.y + 1.2), grounded: c.grounded }; });   // against the drawn road, which can stand above the terrain
 check(s.v > 12, 'the car accelerates', `${(s.v * 2.237).toFixed(0)} mph after 2.5 s`);
-check(Math.abs(s.y - s.h) < 3, 'the car stays on the ground');
+check(Math.abs(s.y - s.h) < 1, 'the car stays on the ground', `${(s.y - s.h).toFixed(2)} m above the surface`);
 await shot('02-driving');
 
 // steering and handbrake drift
-s = await ev(() => { const c = window.__rr.car; const y0 = c.yaw; window.__rr.sim(0.6, { throttle: 1, steer: 1, handbrake: true }); return { dyaw: c.yaw - y0, slip: c.slip }; });
+s = await ev(() => { const r = window.__rr, c = r.car, R = r.world.R;
+  // on a long straight road at 50 mph, so nothing in the way decides the result
+  const straight = (e) => e.code >= 2 && e.code <= 4 && e.len > 200 && !(e.fl & 3) && Math.hypot(e.pts[0] - e.pts[e.pts.length - 2], e.pts[1] - e.pts[e.pts.length - 1]) > e.len * 0.98;
+  const n = R.nearest(c.x, c.z, 1500, straight) || R.nearest(-2500, 200, 4000, straight); c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); c.vx = n.dirx * 22; c.vz = n.dirz * 22;
+  const y0 = c.yaw; r.sim(0.6, { throttle: 1, steer: 1, handbrake: true }); return { dyaw: c.yaw - y0, slip: c.slip }; });
 check(Math.abs(s.dyaw) > 0.3 && s.slip > 2, 'handbrake turn makes the car slide', `turned ${s.dyaw.toFixed(2)} rad, slip ${s.slip.toFixed(1)} m/s`);
 
 // buildings are solid
@@ -211,11 +216,35 @@ s = await ev(() => { const r = window.__rr; r.game.startHour = 22; r.game.elapse
 check(s.night > 0.9 && s.glow, 'street lamps light up at night');
 await shot('05-night');
 
+// a second Play click while the first start is still running does not start the run again
+s = await ev(async () => { const r = window.__rr, g = r.game, orig = g.start; let n = 0; g.start = function (...a) { n++; return orig.apply(this, a); };
+  await Promise.all([r.startRun('rush'), r.startRun('rush')]); g.start = orig; return { n }; });
+check(s.n === 1, 'two quick clicks on Play start one run', `${s.n} starts`);
+// phones: the touch layer has pause and back-to-road buttons (pause also leads to the menu, the way out of Free roam)
+s = await ev(async () => { const r = window.__rr, wasPaused = r.paused; r.paused = false;
+  const frames = (n) => new Promise((res) => { let k = 0; const f = () => (++k >= n ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+  const tap = async (sel) => { document.querySelector(sel).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await frames(3); };
+  await r.startRun('free'); await frames(2); const s0 = r.state; await tap('.t-pause'); const s1 = r.state; await tap('.t-pause'); const s2 = r.state;
+  const c = r.car, W = r.world; let off = null; for (let k = 0; k < 200 && !off; k++) { const x = c.x + 40 + k * 7, z = c.z + 30; if (!W.ground(x, z, 999).onRoad && !W.water.at(x, z) && !W.B.collide(x, z, 3) && W.R.nearest(x, z, 100)) off = [x, z]; }
+  if (off) c.place(off[0], off[1], 0); const before = W.ground(c.x, c.z, c.y).onRoad; await tap('.t-road'); const after = W.ground(c.x, c.z, c.y).onRoad;
+  r.paused = wasPaused; return { s0, s1, s2, moved: !!off, before, after }; });
+check(s.s0 === 'play' && s.s1 === 'pause' && s.s2 === 'play' && s.moved && !s.before && s.after, 'on a phone the touch buttons pause, resume and put the car back on the road', JSON.stringify(s));
+
 // low graphics setting still renders
 s = await ev(() => { const r = window.__rr; r.applyQuality('low'); r.game.startHour = 15; r.sim(0.1, {}); r.render(0.1); return r.renderer.info.render.calls > 10; });
 check(s, 'low graphics setting renders');
 await ev(() => window.__rr.applyQuality('auto'));
 
+// browsers that block site storage can still play
+{
+  const p2 = await browser.newPage({ viewport: { width: 640, height: 360 } }); p2.setDefaultTimeout(300000); const err2 = [];
+  p2.on('pageerror', (e) => err2.push(e.message));
+  await p2.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('The operation is insecure.', 'SecurityError'); } }); });
+  await p2.goto(`http://127.0.0.1:${port}/index.html`);
+  let ok = false; try { await p2.waitForFunction(() => window.__rr && document.querySelector('#menu.show'), null, { timeout: 240000 }); ok = await p2.evaluate(async () => { const r = window.__rr; r.paused = true; await r.startRun('rush'); r.hud && r.audio.setMuted(true); return r.state === 'play'; }); } catch (e) { err2.push(String(e.message || e)); }
+  check(ok && err2.length === 0, 'with site storage blocked the game still starts and plays', err2.slice(0, 2).join(' | '));
+  await p2.close();
+}
 check(foreign.length === 0, 'no requests leave the site (all data is bundled)', foreign.slice(0, 3).join(' '));
 check(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
 await browser.close(); server.close();

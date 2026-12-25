@@ -1,11 +1,12 @@
 import { CLASS_NAMES } from './roads.js';
+import { store } from './store.js';
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
 export class Hud {
   constructor() {
     this.el = { score: $('#score'), mult: $('#mult'), timer: $('#timer'), order: $('#order'), speed: $('#speed'), unit: $('#unit'), nitro: $('#nitrow i'), street: $('#street'), hood: $('#hood'), toasts: $('#toasts'), pops: $('#pops'), arrow: $('#arrow'), dist: $('#dist'), map: $('#minimap'), hud: $('#hud'), cond: $('#cond'), shake: $('#shake') };
-    this.mctx = this.el.map.getContext('2d'); this.shakeAmt = 0; this.units = localStorage.getItem('rrr.units') || 'mph';
+    this.mctx = this.el.map.getContext('2d'); this.shakeAmt = 0; this.units = store.get('rrr.units', 'mph');
   }
   prerenderMap(world) {
     const [x0, z0, x1, z1] = world.ext; const S = 5; const W = Math.ceil((x1 - x0) / S), H = Math.ceil((z1 - z0) / S);

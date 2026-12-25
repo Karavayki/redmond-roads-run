@@ -10,6 +10,7 @@ import { Audio } from './audio.js';
 import { Input } from './input.js';
 import { U } from './shared.js';
 import { PROP_INFO } from './props.js';
+import { store } from './store.js';
 
 const $ = (s) => document.querySelector(s);
 const QUALITY = {
@@ -28,7 +29,7 @@ function guessQuality() {
   } catch (e) { return 'med'; }
 }
 
-const save = (() => { try { return Object.assign({ cash: 0, best: 0, ach: {}, stats: {}, car: 'hatch', paint: null, hoods: {} }, JSON.parse(localStorage.getItem('rrr.save') || '{}')); } catch (e) { return { cash: 0, best: 0, ach: {}, stats: {}, car: 'hatch', hoods: {} }; } })();
+const save = (() => { try { return Object.assign({ cash: 0, best: 0, ach: {}, stats: {}, car: 'hatch', paint: null, hoods: {} }, JSON.parse(store.get('rrr.save', '{}'))); } catch (e) { return { cash: 0, best: 0, ach: {}, stats: {}, car: 'hatch', hoods: {} }; } })();
 
 async function boot() {
   const bar = $('#loadbar i'), ltxt = $('#loadtxt');
@@ -39,7 +40,7 @@ async function boot() {
   landTex.flipY = false;   // row 0 of the baked image is the north edge (z0)
   landTex.colorSpace = THREE.NoColorSpace; landTex.anisotropy = 4; landTex.minFilter = THREE.LinearMipmapLinearFilter;
 
-  let qName = localStorage.getItem('rrr.quality') || 'auto';
+  let qName = store.get('rrr.quality', 'auto');
   let q = QUALITY[qName === 'auto' ? guessQuality() : qName];
   const renderer = new THREE.WebGLRenderer({ antialias: q !== QUALITY.low, powerPreference: 'high-performance' });
   renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight);
@@ -68,7 +69,7 @@ async function boot() {
   let spec = CARS.find((c) => c.id === save.car && c.unlock <= save.cash) || CARS[0];
   // steering help: Full keeps the car in its lane, Light helps half as much, Off leaves the steering to the player
   const ASSIST = { full: 1, light: 0.5, off: 0 }, ASSIST_LABEL = { full: 'Full', light: 'Light', off: 'Off' };
-  let assistName = 'full'; try { const a = localStorage.getItem('rrr.assist'); if (a in ASSIST) assistName = a; } catch (e) { /* storage blocked: keep the default */ }
+  let assistName = store.get('rrr.assist', 'full'); if (!(assistName in ASSIST)) assistName = 'full';
   let carModel = null, car = null;
   const makeCar = () => {
     if (carModel) scene.remove(carModel);
@@ -188,7 +189,7 @@ async function boot() {
 
   // ---------------- quality
   const applyQuality = (name) => {
-    qName = name; localStorage.setItem('rrr.quality', name); q = QUALITY[name === 'auto' ? guessQuality() : name];
+    qName = name; store.set('rrr.quality', name); q = QUALITY[name === 'auto' ? guessQuality() : name];
     renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow);
     world.viewDist = q.view; world.treeNear = q.treeNear; const td = q === QUALITY.low ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
     traffic.max = q.traffic; camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
@@ -219,15 +220,18 @@ async function boot() {
   $('#qbtn').onclick = () => { const order = ['auto', 'high', 'med', 'low']; applyQuality(order[(order.indexOf(qName) + 1) % 4]); };
   $('#sbtn').onclick = () => { audio.setMuted(!audio.muted); $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on'; };
   $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on';
-  $('#ubtn').onclick = () => { hud.units = hud.units === 'mph' ? 'km/h' : 'mph'; localStorage.setItem('rrr.units', hud.units); $('#ubtn').textContent = `Units: ${hud.units}`; };
+  $('#ubtn').onclick = () => { hud.units = hud.units === 'mph' ? 'km/h' : 'mph'; store.set('rrr.units', hud.units); $('#ubtn').textContent = `Units: ${hud.units}`; };
   $('#ubtn').textContent = `Units: ${hud.units}`;
   const showAssist = () => { for (const id of ['#abtn', '#pabtn']) $(id).textContent = `Steering help: ${ASSIST_LABEL[assistName]}`; };
-  const cycleAssist = () => { const order = ['full', 'light', 'off']; assistName = order[(order.indexOf(assistName) + 1) % 3]; car.assist = ASSIST[assistName]; try { localStorage.setItem('rrr.assist', assistName); } catch (e) { /* not saved */ } showAssist(); };
+  const cycleAssist = () => { const order = ['full', 'light', 'off']; assistName = order[(order.indexOf(assistName) + 1) % 3]; car.assist = ASSIST[assistName]; store.set('rrr.assist', assistName); showAssist(); };
   $('#abtn').onclick = cycleAssist; $('#pabtn').onclick = cycleAssist; showAssist();
   $('#achbtn').onclick = () => $('#achs').classList.toggle('show');
   const placeShowcase = () => { if (state !== 'menu') return; const n = world.R.nearest(-2600, 380, 300, (e) => e.code >= 2 && e.code <= 4); if (n) car.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); };
+  let starting = false;
   async function startRun(mode) {
-    await audio.init('sfx/'); audio.resume();
+    if (starting) return;                       // a second click while the first start is still running does nothing
+    starting = true;
+    try { await audio.init('sfx/'); audio.resume(); } finally { starting = false; }
     save.car = spec.id; game.persist();
     menu.classList.remove('show'); over.classList.remove('show'); pause.classList.remove('show'); $('#hud').classList.remove('hidden');
     traffic.clear(); game.start(mode, car); traffic.fill(car.x, car.z); camYaw = car.yaw; camPos.set(car.x, car.y + 5, car.z);

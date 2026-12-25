@@ -112,6 +112,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
 #touch > div.on { background: #ffffff40; }
 .t-steer { left: 14px; bottom: 14px; width: 42vw; height: 110px; } .t-gas { right: 14px; bottom: 14px; width: 90px; height: 110px; } .t-brake { right: 112px; bottom: 14px; width: 70px; height: 70px; }
 .t-drift { right: 112px; bottom: 92px; width: 70px; height: 50px; } .t-boost { right: 14px; bottom: 132px; width: 90px; height: 50px; }
+.t-pause { right: 14px; top: 14px; width: 52px; height: 52px; font-size: 16px; } .t-road { right: 76px; top: 14px; width: 70px; height: 52px; }
 </style>
 </head>
 <body>
@@ -144,7 +145,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
   <div id="bc"><div id="street"></div><div id="hood"></div></div>
   <div id="br"><div><span id="speed">0</span><span id="unit">mph</span></div><div id="nitrow"><i></i></div></div>
 </div>
-<div id="touch" class="on"><div class="t-steer">◀ steer ▶</div><div class="t-gas">GAS</div><div class="t-brake">BRAKE</div><div class="t-drift">DRIFT</div><div class="t-boost">NITRO</div></div>
+<div id="touch" class="on"><div class="t-steer">◀ steer ▶</div><div class="t-gas">GAS</div><div class="t-brake">BRAKE</div><div class="t-drift">DRIFT</div><div class="t-boost">NITRO</div><div class="t-pause" aria-label="pause">II</div><div class="t-road">ROAD</div></div>
 
 <div id="pause" class="overlay"><div class="card"><h2>Paused</h2><button id="resume" class="big primary">Resume</button><button id="restart" class="big">Restart run</button><button id="pabtn" class="big">Steering help</button><button id="quit" class="big">Main menu</button></div></div>
 <div id="over" class="overlay"><div class="card"><h2>Shift over</h2><div class="os">0</div><div class="ob"></div><div class="or"></div><div class="ostats"></div><div class="ou"></div><button id="again" class="big primary">Go again (Enter)</button><button id="tomenu" class="big">Main menu</button></div></div>

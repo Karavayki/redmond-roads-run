@@ -19,6 +19,9 @@ export class Input {
     const btn = (sel, key) => { const el = root.querySelector(sel); if (!el) return; const on = (v) => (e) => { e.preventDefault(); this.touch[key] = v; el.classList.toggle('on', !!v); };
       el.addEventListener('pointerdown', on(1)); el.addEventListener('pointerup', on(0)); el.addEventListener('pointercancel', on(0)); el.addEventListener('pointerleave', on(0)); };
     btn('.t-gas', 'gas'); btn('.t-brake', 'brake'); btn('.t-drift', 'drift'); btn('.t-boost', 'boost');
+    // one-shot buttons: pause (also resumes and opens the menu to leave Free roam) and back onto the road
+    const tap = (sel, code) => { const el = root.querySelector(sel); if (el) el.addEventListener('pointerdown', (e) => { e.preventDefault(); this.pressed.add(code); }); };
+    tap('.t-pause', 'Escape'); tap('.t-road', 'KeyR');
     const pad = root.querySelector('.t-steer'); if (pad) {
       const mv = (e) => { const r = pad.getBoundingClientRect(); this.touch.steer = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2.4)); };
       pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); mv(e); }); pad.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') mv(e); });
