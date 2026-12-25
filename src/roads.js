@@ -142,6 +142,102 @@ export class Roads {
     }
     return best === -Infinity ? null : best;
   }
+  // Steering help: the centre of the lane the car is in, `look` metres ahead along the road in the car's direction
+  // of travel (following the road's curve and, at junctions, the straightest way on or the preferred route).
+  // Returns null off the road. ang is the angle between the car's heading and the road.
+  laneTarget(x, z, fx, fz, look, prefer = null, keepOff = null) {
+    // the road the car is on: near, and running the way the car points (on a divided road, its own carriageway)
+    let n = null, bs = Infinity;
+    const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL);
+    for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+      const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
+      for (let i = 0; i < l.length; i += 2) {
+        const ei = l[i], k = l[i + 1], e = this.edges[ei]; if (e.code > 6) continue;
+        const p = e.pts, ax = p[2 * k], az = p[2 * k + 1], dx = p[2 * k + 2] - ax, dz = p[2 * k + 3] - az, L = Math.hypot(dx, dz); if (L < 0.05) continue;
+        const ux = dx / L, uz = dz / L, al = (x - ax) * ux + (z - az) * uz; if (al < -8 || al > L + 8) continue;   // reaches across junctions
+        const t = Math.min(1, Math.max(0, al / L)), d = Math.abs((x - ax) * -uz + (z - az) * ux), dot = fx * ux + fz * uz;
+        if (Math.abs(dot) < 0.75 || d > 14) continue;
+        const out = al < 0 ? -al : al > L ? al - L : 0;
+        const score = d + out * 0.8 + (e.oneway && dot < 0 ? 8 : 0) + (1 - Math.abs(dot)) * 6;
+        if (score < bs) { bs = score; n = { ei, e, k, t, px: ax + ux * al, pz: az + uz * al, s: e.cum[k] + Math.min(L, Math.max(0, al)), dirx: ux, dirz: uz }; }
+      }
+    }
+    if (!n) return null;
+    const e = n.e, sd = this.sideAt(e, n.k, n.t, this._lt || (this._lt = [0, 0, 0, 0]));
+    const across = (x - n.px) * -n.dirz + (z - n.pz) * n.dirx;
+    if (across < -sd[0] - 1.2 || across > sd[2] + 1.2) return null;
+    const along = fx * n.dirx + fz * n.dirz, sign = along >= 0 ? 1 : -1;
+    // lanes in the travel frame (metres to the right of the centre line, as the car drives) and the kerb on the right
+    const lanes = (ed, sdv, sg) => {
+      const c = [];
+      if (ed.oneway) { const L = Math.max(1, ed.lanes), lw = (sdv[1] + sdv[3]) / L; for (let i = 0; i < L; i++) c.push((-sdv[1] + lw * (i + 0.5)) * sg); }
+      else { const per = ed.mode === 1 && ed.lanes >= 4 ? 2 : 1; for (let i = 0; i < per; i++) c.push(sdv[3] * (i + 0.5) / per * sg, -sdv[1] * (i + 0.5) / per * sg); }
+      return { c, kerb: sg > 0 ? sdv[3] : sdv[1] };
+    };
+    const here = lanes(e, sd, sign), latT = across * sign;
+    let cur = here.c[0]; for (const c of here.c) if (Math.abs(c - latT) < Math.abs(cur - latT)) cur = c;      // the lane the car is in
+    // keep to the lane already chosen (counted from the right kerb) until the car is clearly in another one
+    let fromKerb = here.kerb - cur;
+    if (keepOff !== null) {
+      let kept = here.c[0]; for (const c of here.c) if (Math.abs(here.kerb - c - keepOff) < Math.abs(here.kerb - kept - keepOff)) kept = c;
+      if (Math.abs(latT - kept) < 2.3) fromKerb = here.kerb - kept;
+    }
+    const pa = this.walk(n.ei, n.s, sign, look, prefer);
+    const ahead = lanes(pa.e, this.sideAtS(pa.e, pa.s, []), pa.sign);
+    // on a two-way road ahead, a car driving with the traffic keeps to the lanes on the right
+    const withTraffic = e.oneway ? sign > 0 : here.kerb - fromKerb > 0;
+    const pool = !pa.e.oneway && withTraffic ? ahead.c.filter((c) => c > 0) : ahead.c;
+    let off = pool[0]; for (const c of pool) if (Math.abs(ahead.kerb - c - fromKerb) < Math.abs(ahead.kerb - off - fromKerb)) off = c;
+    // how far the car points off the road: against the road's run over 24 m, so a kink where a divided road meets
+    // a junction does not switch the help off
+    const pf = this.walk(n.ei, n.s, sign, 12, prefer), pb = this.walk(n.ei, n.s, -sign, 12);
+    let cx = pf.x - pb.x, cz = pf.z - pb.z; const cl = Math.hypot(cx, cz);
+    const angC = cl > 6 ? Math.acos(Math.min(1, Math.abs(fx * cx + fz * cz) / cl)) : 9;
+    return { tx: pa.x - pa.dz * off, tz: pa.z + pa.dx * off, tdx: pa.dx, tdz: pa.dz, ang: Math.min(angC, Math.acos(Math.min(1, Math.abs(along)))), lat: latT - (here.kerb - fromKerb), e, sign, offT: fromKerb, ei: n.ei, s: n.s };
+  }
+  // the fastest speed (m/s) from which the car can still slow down in time for every bend in the next `range`
+  // metres along the road, taking each bend at lateral acceleration aLat and braking at aBrk
+  bendSpeed(ei, s, sign, range, aLat, aBrk, prefer = null) {
+    const step = 8; let prev = this.walk(ei, s, sign, 0, prefer), vmax = Infinity, pdx = prev.dx, pdz = prev.dz;
+    for (let d = step; d <= range; d += step) {
+      const q = this.walk(ei, s, sign, d, prefer);
+      const turn = Math.acos(Math.max(-1, Math.min(1, pdx * q.dx + pdz * q.dz)));
+      if (turn > 0.02) { const vs = Math.sqrt(aLat * step / turn); vmax = Math.min(vmax, Math.sqrt(vs * vs + 2 * aBrk * Math.max(0, d - step))); }
+      pdx = q.dx; pdz = q.dz;
+    }
+    return vmax;
+  }
+  // the point `dist` metres along the road from edge ei at arc length s, in direction sign, carrying on through
+  // junctions; returns position and travel direction
+  walk(ei, s, sign, dist, prefer = null) {
+    let e = this.edges[ei];
+    for (let hop = 0; hop < 4; hop++) {
+      const tgt = sign > 0 ? s + dist : s - dist;
+      if (tgt >= 0 && tgt <= e.len) return Object.assign(this.pointAt(e, tgt, sign), { e, s: tgt, sign });
+      dist -= sign > 0 ? e.len - s : s;
+      const node = sign > 0 ? e.b : e.a, end = this.pointAt(e, sign > 0 ? e.len : 0, sign);
+      let best = null, bs = -2;
+      for (const oj of this.adj[node]) {
+        if (oj === ei) continue; const o = this.edges[oj]; if (o.code > 6) continue;
+        const os = o.a === node ? 1 : -1; const st = this.pointAt(o, os > 0 ? 0 : o.len, os);
+        let score = st.dx * end.dx + st.dz * end.dz;
+        if (o.oneway && os < 0) score -= 1.5;
+        if (o.name && o.name === e.name) score += 0.6;                // carry on along the same street
+        if (o.len < 12 && o.code !== e.code) score -= 0.3;            // not into a short link
+        if (prefer && prefer.has(oj)) score += 3;
+        if (score > bs) { bs = score; best = [oj, os]; }
+      }
+      if (!best || bs < -0.2) return Object.assign(end, { e, s: sign > 0 ? e.len : 0, sign });
+      ei = best[0]; e = this.edges[ei]; sign = best[1]; s = sign > 0 ? 0 : e.len;
+    }
+    return Object.assign(this.pointAt(e, s, sign), { e, s, sign });
+  }
+  pointAt(e, s, sign) {
+    const p = e.pts, cum = e.cum; let k = 0; while (k < cum.length - 2 && cum[k + 1] < s) k++;
+    const L = cum[k + 1] - cum[k] || 1, t = Math.min(1, Math.max(0, (s - cum[k]) / L));
+    let dx = p[2 * k + 2] - p[2 * k], dz = p[2 * k + 3] - p[2 * k + 1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    return { x: p[2 * k] + (p[2 * k + 2] - p[2 * k]) * t, z: p[2 * k + 1] + (p[2 * k + 3] - p[2 * k + 1]) * t, dx: dx * sign, dz: dz * sign };
+  }
   // may traffic go along e leaving node u?
   allowed(e, u) { return !e.oneway || e.a === u; }
   // surface height of edge e at arc length s (bridges are flat lines, others follow the ground)
@@ -173,7 +269,7 @@ export class Roads {
     if (!n) return { onRoad: false, y: null, n };
     const sd = this.sideAt(n.e, n.k, n.t, this._sd || (this._sd = [0, 0, 0, 0]));
     const across = (x - n.px) * -n.dirz + (z - n.pz) * n.dirx;      // > 0: right of the centre line
-    if (across > sd[2] + 0.8 || across < -sd[0] - 0.8) return { onRoad: false, y: null, n };
+    if ((across > sd[2] + 0.8 || across < -sd[0] - 0.8) && !this.blocks(x, z, 0.8)) return { onRoad: false, y: null, n };   // a junction counts as road
     let yy = null;
     if (n.e.fl & 2) { const dy = this.edgeY(n.e, n.s); if (y === undefined || y > dy - 3.5) yy = dy; }
     return { onRoad: true, y: yy, n };

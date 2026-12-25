@@ -119,6 +119,57 @@ export class Car {
     const ww = spec.shape === 'gt' ? 0.3 : 0.26;
     this.tw = spec.wid / 2 - ww / 2 + 0.06; this.wz = spec.len / 2 - (spec.shape === 'van' ? 0.78 : 0.72);
     this.wh = [0, 0, 0, 0]; this.pitchT = 0; this.rollT = 0;
+    // steering help: 0 off, 0.5 light, 1 full; freeT counts the time since the player last steered
+    this.keySteer = 0; this.keyWas = 0;
+    this.assist = 1; this.freeT = 1; this.assistPrefer = null; this.assistInfo = { on: 0, lat: 0, ang: 0, slow: 0 };
+  }
+  // Keys are only on or off, so steering builds up: a press from straight turns a little, holding or pressing
+  // again adds more, and a press in the direction the car is already turning hard bites much sooner.
+  // Analogue steering (stick, touch) passes straight through.
+  keySteering(dt, inp, vf) {
+    if (!inp.keys) { this.keySteer = inp.steer; this.keyWas = 0; return inp.steer; }
+    const d = Math.sign(inp.steer);
+    if (d) {
+      if (this.keySteer * d < 0) this.keySteer *= 0.25;                                         // reversing: most of it goes at once
+      const depth = Math.min(1, Math.abs(this.w) * Math.max(4, Math.abs(vf)) / 9);              // how hard the car is turning (of about 1 g)
+      const same = this.w * d > 0 ? depth : 0;
+      if (this.keyWas !== d) this.keySteer += d * (0.06 + 0.36 * same);                         // the press itself: small from straight
+      this.keySteer += d * (0.9 + 2.4 * same) * dt;                                             // and it builds while held
+      this.keySteer = Math.max(-1, Math.min(1, this.keySteer));
+    } else this.keySteer *= Math.exp(-dt * 5);                                                 // let go: it eases back, so quick taps add up
+    this.keyWas = d;
+    return this.keySteer;
+  }
+  // With no steering key pressed and the car roughly parallel to a road, steer it towards the centre of the lane
+  // it is in, a little ahead along the road, so it follows curves. Pressing left or right hands control back at
+  // once; after release the help fades back in. Returns [steer, throttle scale].
+  laneAssist(dt, inp, steerIn, vf, fx, fz, rx, rz, onRoad) {
+    const info = this.assistInfo; info.on = 0; info.slow = 0;
+    if (Math.abs(inp.steer) > 0.08) { this.freeT = 0; return [steerIn, 1]; }               // the player is steering
+    this.freeT += dt;
+    if (!this.assist || !onRoad || inp.handbrake || vf < 3 || !this.grounded) return [steerIn, 1];
+    // aim further ahead at speed, so the turn-in lag never makes it weave; nearer when the car points well off
+    // the road, so it turns back firmly before it runs off the edge
+    const look = (7 + vf * 0.85) * (1 - 0.55 * Math.min(1, (this.lastAng || 0) / 0.5));
+    const t = this.W.R.laneTarget(this.x, this.z, fx, fz, look, this.assistPrefer, this.laneOff === undefined ? null : this.laneOff);
+    this.lastAng = t ? t.ang : 0;
+    if (!t) { this.laneOff = null; return [steerIn, 1]; }
+    this.laneOff = t.offT;
+    const A0 = 0.35, A1 = 0.61;                                // full help within 20 degrees, none past 35
+    const fa = (t.ang - A0) / (A1 - A0), wAng = fa <= 0 ? 1 : fa >= 1 ? 0 : 1 - fa * fa;   // stays strong to about 30 degrees
+    const g = Math.min(1, Math.max(0, (this.freeT - 0.1) / 0.4)), gate = g * g * (3 - 2 * g);
+    const k = wAng * gate * this.assist; info.ang = t.ang; info.lat = t.lat;
+    if (k <= 0) return [steerIn, 1];
+    const dx = t.tx - this.x, dz = t.tz - this.z, lat = dx * rx + dz * rz, d2 = dx * dx + dz * dz || 1;
+    const kappa = 2 * lat / d2;                                // pure pursuit: the arc through the target point
+    const ang = 0.6 * (1 - 0.6 * Math.min(1, Math.abs(vf) / 48));
+    const s = Math.max(-1, Math.min(1, -Math.atan(kappa * 2.6) / ang));
+    info.on = k;
+    // a bend ahead taken too fast for the help to follow: lift off, then brake gently (never a hard stop)
+    const vb = this.W.R.bendSpeed(t.ei, t.s, t.sign, Math.min(140, 12 + vf * vf / 8), 8 + 3 * (1 - this.assist), 4, this.assistPrefer);
+    const over = vf - vb;
+    info.slow = over > 0 ? Math.min(6, over * 1.5) * k : 0;
+    return [steerIn * (1 - k) + s * k, over > -1 ? Math.max(0, -over) * k + (1 - k) : 1];
   }
   // heights of the drawn surface under the four tyres (front left, front right, rear left, rear right);
   // sets the body height, pitch and roll that put all four on it
@@ -143,8 +194,10 @@ export class Car {
     let vf = this.vx * fx + this.vz * fz, vl = this.vx * rx + this.vz * rz;
     const g = this.W.ground(this.x, this.z, this.y);
     const off = !g.onRoad; this.surface = g.water ? 'water' : off ? 'grass' : 'road';
-    // steering input smoothing
-    const target = inp.steer; this.steer += (target - this.steer) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.steer) ? 7 : 11));
+    // steering input smoothing (with the lane help when no steering key is pressed)
+    const steerIn = this.keySteering(dt, inp, vf);
+    const [target, thrScale] = this.laneAssist(dt, inp, steerIn, vf, fx, fz, rx, rz, g.onRoad);
+    this.steer += (target - this.steer) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.steer) ? 7 : 11));
     const boost = inp.boost && this.nitro > 0.5 && inp.throttle > 0.1;
     this.boosting = boost;
     if (this.grounded) {
@@ -152,7 +205,7 @@ export class Car {
       let a = 0;
       if (inp.throttle > 0) {
         if (vf < -0.5) a += 22 * inp.throttle;
-        else a += S.accel * inp.throttle * Math.max(0, 1 - (vf / top) ** 2) + (boost ? 11 : 0);
+        else a += S.accel * inp.throttle * thrScale * Math.max(0, 1 - (vf / top) ** 2) + (boost ? 11 : 0);
       }
       if (inp.brake > 0) {
         if (vf > 0.8) a -= 26 * inp.brake;
@@ -160,6 +213,7 @@ export class Car {
       }
       a -= 0.0009 * vf * Math.abs(vf) + Math.sign(vf) * (off ? 2.4 : 0.35) + (g.water ? vf * 1.6 : 0);
       if (inp.handbrake) a -= Math.sign(vf) * 4.5;
+      if (this.assistInfo.slow > 0 && vf > 8 && !inp.brake) a -= this.assistInfo.slow;
       // gravity along the slope of the surface under the tyres
       const gs = 15;
       a -= Math.sin(this.pitchT) * gs;
@@ -205,7 +259,12 @@ export class Car {
     if (this.grounded) {
       const cand = this.y + this.vy * dt - 0.5 * G * dt * dt;
       if (cand > ng.y + 0.06 && this.speed > 8) { this.grounded = false; this.vy -= G * dt; this.y = cand; this.air = 0; }
-      else { const nvy = (ng.y - this.y) / dt; this.vy = Math.max(-25, Math.min(25, nvy)); this.y = ng.y; }
+      else {
+        // follow the surface; a seam or kerb (a step in height, not a slope) must not throw the car into the air,
+        // so climbing speed is capped near what the slope under the tyres gives
+        const nvy = (ng.y - this.y) / dt, up = Math.max(0, vf * Math.sin(this.pitchT)) + 1.5;
+        this.vy = Math.max(-25, Math.min(up, nvy)); this.y = ng.y;
+      }
     } else {
       this.vy -= G * dt; this.y += this.vy * dt; this.air += dt;
       if (this.y <= ng.y) {

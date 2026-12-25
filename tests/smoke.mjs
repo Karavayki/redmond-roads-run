@@ -63,6 +63,19 @@ check(rc.playerTyres.sunk === 0 && rc.playerTyres.floating === 0, "the player's 
 check(rc.trafficTyres.sunk === 0 && rc.trafficTyres.floating === 0 && rc.trafficTyres.cars > 20, 'traffic tyres sit on the drawn road', `${rc.trafficTyres.cars} cars; sunk ${rc.trafficTyres.sunk}, floating ${rc.trafficTyres.floating}`);
 check(rc.trafficWrongWay.wrong === 0 && rc.routes && rc.routes.against === 0 && rc.routes.routes > 25, 'traffic and delivery routes follow one-way roads', `${rc.trafficWrongWay.oneway} cars on one-way roads, ${rc.trafficWrongWay.wrong} wrong way; ${rc.routes ? rc.routes.routes : 0} routes, ${rc.routes ? rc.routes.against : '?'} legs against the flow`);
 await ev(() => { window.__rr.toMenu && window.__rr.toMenu(); });
+// steering help: lane keeping with no key pressed, recovery from off-line starts, progressive keys
+const AC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'assistchecks.js'), 'utf8');
+const ac = await p.evaluate(`(${AC.slice(AC.indexOf('(async')).trim().replace(/;$/, '')})({})`);
+const town = ac.keep.filter((k) => k[1] < 60), fast = ac.keep.filter((k) => k[1] >= 60);
+const badTown = town.filter((k) => k[3] !== 'kept' || k[2] > 1.8 || k[4] > 3);
+check(town.length >= 18 && badTown.length === 0, 'with no key pressed the car keeps its lane on curvy real roads at 25 and 45 mph', `${town.length} drives; worst ${Math.max(...town.map((k) => k[2]))} m off the lane centre${badTown.length ? '; ' + JSON.stringify(badTown) : ''}`);
+check(fast.filter((k) => k[3] === 'kept').length >= fast.length - 1, 'at 70 mph it slows for bends and stays on the road', `${fast.filter((k) => k[3] === 'kept').length} of ${fast.length} roads${fast.some((k) => k[3] !== 'kept') ? '; ' + JSON.stringify(fast.filter((k) => k[3] !== 'kept')) : ''}`);
+check(ac.keep.filter((k) => k[1] === 25).every((k) => k[5] < 0.5), 'at town speed no seam in the road throws the car into the air', `longest flight ${Math.max(...ac.keep.filter((k) => k[1] === 25).map((k) => k[5]))} s`);
+check(ac.settle.length === 6 && ac.settle.every((x) => x[4] === 'kept' && Math.abs(x[2]) < 0.5 && x[3] <= 1), 'started 1 to 3 m off centre and up to 30 degrees off line, it settles into the lane', JSON.stringify(ac.settle));
+check(ac.taps && !ac.taps.left && ac.taps.weave <= 3 && ac.held && ac.held.secondsToLeave !== null && ac.held.secondsToLeave <= 2, 'a held key still steers off the road, and taps do not set off a weave', `held key leaves the road in ${ac.held && ac.held.secondsToLeave} s; taps weave ${ac.taps && ac.taps.weave}`);
+const K = ac.keys;
+check(K && K.tap < K.taps && K.taps < K.held && K.pressDeep > K.pressStraight * 1.5 && K.turn90.done && K.turn90.metres < 25, 'steering keys are progressive: a tap turns a little, taps more, a held key most, a press in a deep turn more; a 90 degree turn works at 25 mph', K ? `turned ${K.tap} / ${K.taps} / ${K.held} rad; press ${K.pressStraight} vs ${K.pressDeep}; 90 degrees in ${K.turn90.metres} m` : 'no result');
+
 check(counts.hmin > 0 && counts.hmax < 260 && counts.hmax - counts.hmin > 40, 'lidar terrain decoded with real relief', `${counts.hmin.toFixed(1)}..${counts.hmax.toFixed(1)} m`);
 check(await p.isVisible('#menu'), 'main menu shows');
 await shot('01-menu');

@@ -67,6 +67,16 @@ start in the afternoon and you finish under street lamps with lit office windows
 | Horn | H | |
 | Pause | Esc or P | Start |
 
+**Steering help** (main menu and pause menu) has Full, Light and Off, and remembers your choice. On
+Full, when the car points roughly along the road and you are not steering, it keeps to the centre of
+its lane by itself, through curves too, and eases off the throttle before a bend that is too fast to
+follow. On a two-way road it keeps to the lanes on the right. Press left or right and you are in
+control at once: turn off at a junction, change lanes or drive off the road whenever you like. The
+help comes back smoothly in whatever lane you are in when you let go. The steering keys are
+progressive: a short tap from straight moves the car a little, repeated taps and a held key turn
+harder, and a press while already in a deep turn tightens it more. Light helps half as much; Off
+leaves the steering to you.
+
 **Graphics** has Auto, High, Medium and Low. Auto starts from a guess about your graphics card and
 steps down by itself if the game runs slowly. Low renders at a lower resolution, turns shadows off,
 shortens the view distance and thins out trees and traffic, for older laptops.

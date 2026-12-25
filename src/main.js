@@ -66,11 +66,14 @@ async function boot() {
 
   // ---------------- player car
   let spec = CARS.find((c) => c.id === save.car && c.unlock <= save.cash) || CARS[0];
+  // steering help: Full keeps the car in its lane, Light helps half as much, Off leaves the steering to the player
+  const ASSIST = { full: 1, light: 0.5, off: 0 }, ASSIST_LABEL = { full: 'Full', light: 'Light', off: 'Off' };
+  let assistName = 'full'; try { const a = localStorage.getItem('rrr.assist'); if (a in ASSIST) assistName = a; } catch (e) { /* storage blocked: keep the default */ }
   let carModel = null, car = null;
   const makeCar = () => {
     if (carModel) scene.remove(carModel);
     carModel = buildCarModel(spec, save.paint ?? spec.color); scene.add(carModel);
-    const old = car; car = new Car(spec, world); if (old) { car.place(old.x, old.z, old.yaw); }
+    const old = car; car = new Car(spec, world); car.assist = ASSIST[assistName]; if (old) { car.place(old.x, old.z, old.yaw); }
     car.world = world; world.collide = collide;
     headlight.position.set(0, 0.8, -spec.len / 2); carModel.add(headlight); carModel.add(headlight.target);
   };
@@ -218,6 +221,9 @@ async function boot() {
   $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on';
   $('#ubtn').onclick = () => { hud.units = hud.units === 'mph' ? 'km/h' : 'mph'; localStorage.setItem('rrr.units', hud.units); $('#ubtn').textContent = `Units: ${hud.units}`; };
   $('#ubtn').textContent = `Units: ${hud.units}`;
+  const showAssist = () => { for (const id of ['#abtn', '#pabtn']) $(id).textContent = `Steering help: ${ASSIST_LABEL[assistName]}`; };
+  const cycleAssist = () => { const order = ['full', 'light', 'off']; assistName = order[(order.indexOf(assistName) + 1) % 3]; car.assist = ASSIST[assistName]; try { localStorage.setItem('rrr.assist', assistName); } catch (e) { /* not saved */ } showAssist(); };
+  $('#abtn').onclick = cycleAssist; $('#pabtn').onclick = cycleAssist; showAssist();
   $('#achbtn').onclick = () => $('#achs').classList.toggle('show');
   const placeShowcase = () => { if (state !== 'menu') return; const n = world.R.nearest(-2600, 380, 300, (e) => e.code >= 2 && e.code <= 4); if (n) car.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); };
   async function startRun(mode) {
