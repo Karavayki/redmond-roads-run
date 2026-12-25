@@ -1,5 +1,6 @@
 import sys, os, pyarrow.dataset as ds, pyarrow.fs as fs, pyarrow.parquet as pq, pyarrow.compute as pc, time
 REL="2026-12-16.0"; theme,typ,out=sys.argv[1:4]
+os.makedirs(os.path.dirname(os.path.abspath(out)),exist_ok=True)   # before the download, so it is never lost at the last step
 xmin,ymin,xmax,ymax=-122.17,47.62,-122.00,47.73
 s3=fs.S3FileSystem(anonymous=True,region="us-west-2")
 t0=time.time()

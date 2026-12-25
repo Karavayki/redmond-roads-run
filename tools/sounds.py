@@ -12,20 +12,17 @@ PICK = {  # kind: [(path, start, dur)]
  "horn": [("/people/DuranBurrus/sounds/547667/", 0, 1.2), ("/people/99021905683/sounds/571348/", 0, 0.95), ("/people/innov8_Music/sounds/871628/", 0, 1.0)],
  "splash": [("/people/qubodup/sounds/867457/", 0, 1.1), ("/people/Bricklover/sounds/532888/", 0, 2.6)],
  "hydrant": [("/people/jdr3productions/sounds/637125/", 8, 3.5)],
- "screech": [("/people/audible-edge/sounds/71736/", None, 2.4)],
+ "screech": [("/people/audible-edge/sounds/71736/", 2.0, 2.4)],   # a steady stretch of the squeal, for the loop
 }
 out = sys.argv[1]; os.makedirs(out, exist_ok=True); os.makedirs("/tmp/sfx", exist_ok=True)
 man = {"sounds": {}, "credits": []}
 for kind, items in PICK.items():
     for k, (path, st, du) in enumerate(items):
         p = get("https://freesound.org" + path)
-        assert "publicdomain/zero" in p, path
+        if "publicdomain/zero" not in p: raise SystemExit(f"not CC0, stopping: {path}")
         mp3 = re.search(r'https://cdn\.freesound\.org/previews/[0-9]+/[0-9]+_[0-9]+-hq\.mp3', p).group(0)
         title = html.unescape(re.search(r'<meta property="og:title" content="([^"]+)"', p).group(1))
         raw = f"/tmp/sfx/raw_{kind}{k}.mp3"; open(raw, "wb").write(get(mp3, True))
-        if st is None:   # loudest steady stretch for loops
-            r = subprocess.run(["ffmpeg", "-i", raw, "-af", "astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level", "-f", "null", "-"], capture_output=True, text=True)
-            st = 2.0
         f = f"{kind}{k}.mp3"
         flt = f"atrim=start={st}:duration={du},asetpts=PTS-STARTPTS,afade=t=out:st={max(0,du-0.15)}:d=0.15,loudnorm=I=-16:TP=-2"
         if kind == "screech": flt = f"atrim=start={st}:duration={du},asetpts=PTS-STARTPTS,afade=t=in:d=0.05,afade=t=out:st={du-0.05}:d=0.05,loudnorm=I=-18:TP=-2"
