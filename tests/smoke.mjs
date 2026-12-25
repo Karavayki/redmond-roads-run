@@ -341,6 +341,14 @@ s = await ev(async () => { const r = window.__rr; await r.startRun('free'); Obje
   document.dispatchEvent(new Event('visibilitychange')); const st = r.state; delete document.hidden; Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
   document.dispatchEvent(new Event('visibilitychange')); return st; });
 check(s === 'pause', 'switching to another tab pauses the run (row 16)', s);
+// divided roads: the paved median reaches past its old edge, so no strip of ground shows between the two halves
+s = await ev(() => { const R = window.__rr.world.R, sd = [0, 0, 0, 0]; let n = 0, bare = 0; const ex = [];
+  R.edges.forEach((e) => { if (e.code > 6 || (e.fl & 3) || !e.oneway) return; const p = e.pts;
+    for (let k = 0; k < p.length / 2 - 1; k++) { const ax = p[2 * k], az = p[2 * k + 1], dx = p[2 * k + 2] - ax, dz = p[2 * k + 3] - az, L = Math.hypot(dx, dz); if (L < 6) continue;
+      R.sideAt(e, k, 0.5, sd); if (sd[0] - sd[1] < 1.0) continue; const ux = dx / L, uz = dz / L, mx = ax + dx / 2, mz = az + dz / 2, a = sd[0] + 0.4;
+      const x = mx + uz * a, z = mz - ux * a; n++; if (R.drawnY(x, z, Infinity) === null) { bare++; if (ex.length < 3) ex.push([Math.round(x), Math.round(z)]); } } });
+  return { n, bare, ex }; });
+check(s.n > 100 && s.bare === 0, 'divided roads: the paved median closes the gap between the two halves', JSON.stringify(s));
 check(foreign.length === 0, 'no requests leave the site (all data is bundled)', foreign.slice(0, 3).join(' '));
 check(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
 await browser.close(); server.close();

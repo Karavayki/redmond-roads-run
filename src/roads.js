@@ -369,7 +369,9 @@ export class Roads {
       const rx = -dz, rz = dx;
       const sd = this.sideAt(e, k, t, []);
       for (const side of [-1, 1]) {
-        const hw = side < 0 ? sd[0] : sd[2];
+        // a paved median reaches 0.8 m further, so the two halves of a divided road always meet (no strip of
+        // ground showing between them)
+        const hw = side < 0 ? sd[0] + (sd[0] - sd[1] >= 1.0 ? 0.8 : 0) : sd[2] + (sd[2] - sd[3] >= 1.0 ? 0.8 : 0);
         const vx = x + rx * hw * side, vz = z + rz * hw * side;
         let y;
         if (e.fl & 2) y = this.edgeY(e, s);
