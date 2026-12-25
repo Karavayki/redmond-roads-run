@@ -60,8 +60,8 @@ await shot('01-menu');
 await ev(async () => { await window.__rr.startRun('rush'); });
 let s = await ev(() => { const g = window.__rr.game; return { st: window.__rr.state, t: g.time, offers: g.offers.length, onRoad: window.__rr.world.ground(window.__rr.car.x, window.__rr.car.z, window.__rr.car.y).onRoad }; });
 check(s.st === 'play' && s.t === 120 && s.offers >= 1 && s.onRoad, 'a Rush hour run starts on a street with a 2:00 clock and order offers');
-const life = await ev(() => { const r = window.__rr, k = r.world.SW.kinds; let sw = 0; for (const v of k) if (v === 0) sw++; return { sw, paths: k.length - sw, cars: r.traffic.cars.length, people: r.people.list.length }; });
-check(life.sw > 1000 && life.paths > 1000 && life.cars > 5, 'sidewalks, paths, traffic and walkers are in the city', `${life.sw} sidewalk lines, ${life.paths} paths, ${life.cars} cars, ${life.people} walkers`);
+const life = await ev(() => { const r = window.__rr, k = r.world.SW.kinds; let sw = 0; for (const v of k) if (v === 0) sw++; return { sw, paths: k.length - sw, cars: r.traffic.cars.length }; });
+check(life.sw > 1000 && life.paths > 1000 && life.cars > 5, 'sidewalks, paths and traffic are in the city', `${life.sw} sidewalk lines, ${life.paths} paths, ${life.cars} cars`);
 
 // driving
 s = await ev(() => { window.__rr.game.startHour = 11; window.__rr.sim(2.5, { throttle: 1 }); const c = window.__rr.car; return { v: c.speed, y: c.y, h: window.__rr.world.T.H(c.x, c.z) }; });

@@ -3,7 +3,6 @@ import { loadAll } from './data.js';
 import { World } from './world.js';
 import { Sky } from './sky.js';
 import { Car, CARS, PAINTS, buildCarModel } from './car.js';
-import { People } from './people.js';
 import { Traffic } from './traffic.js';
 import { Game, ACHIEVEMENTS, RANKS } from './game.js';
 import { Hud } from './hud.js';
@@ -63,7 +62,6 @@ async function boot() {
   const hud = new Hud(); hud.prerenderMap(world);
   const audio = new Audio(); const input = new Input(); input.bindTouch(document);
   const traffic = new Traffic(scene, world.R, world.T, q.traffic);
-  const people = new People(scene, world.SW, world.T, Math.round(q.traffic * 1.8));
   const game = new Game({ world, scene, audio, hud, save, sky });
 
   // ---------------- player car
@@ -190,7 +188,7 @@ async function boot() {
     qName = name; localStorage.setItem('rrr.quality', name); q = QUALITY[name === 'auto' ? guessQuality() : name];
     renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow);
     world.viewDist = q.view; world.treeNear = q.treeNear; const td = q === QUALITY.low ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
-    traffic.max = q.traffic; people.max = Math.round(q.traffic * 1.8); camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
+    traffic.max = q.traffic; camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
     $('#qbtn').textContent = `Graphics: ${name === 'auto' ? 'Auto' : name[0].toUpperCase() + name.slice(1)}`;
   };
   applyQuality(qName);
@@ -226,7 +224,7 @@ async function boot() {
     await audio.init('sfx/'); audio.resume();
     save.car = spec.id; game.persist();
     menu.classList.remove('show'); over.classList.remove('show'); pause.classList.remove('show'); $('#hud').classList.remove('hidden');
-    traffic.clear(); people.clear(); game.start(mode, car); traffic.fill(car.x, car.z); for (let i = 0; i < 30; i++) people.spawn(car.x, car.z); camYaw = car.yaw; camPos.set(car.x, car.y + 5, car.z);
+    traffic.clear(); game.start(mode, car); traffic.fill(car.x, car.z); camYaw = car.yaw; camPos.set(car.x, car.y + 5, car.z);
     for (let i = 0; i < 3; i++) world.update(car.x, car.z, 40);
     state = 'play'; hud.setHood(''); 
   }
@@ -245,7 +243,7 @@ async function boot() {
     acc += dt; let n = 0;
     while (acc >= STEP && n < 8) { car.step(STEP, inp); acc -= STEP; n++; }
     if (n === 8) acc = 0;
-    const ev = car.events.splice(0); traffic.update(dt, car, ev); people.update(dt, car);
+    const ev = car.events.splice(0); traffic.update(dt, car, ev);
     for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); }
     if (state === 'play') { game.onEvents(ev); game.update(dt); if (game.state === 'over') state = 'over'; }
     return inp;
@@ -300,8 +298,8 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { world, game, traffic, people, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
-    sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) car.step(STEP, I); const ev = car.events.splice(0); traffic.update(sec, car, ev); people.update(sec, car); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
+  window.__rr = { world, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+    sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) car.step(STEP, I); const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };
 }

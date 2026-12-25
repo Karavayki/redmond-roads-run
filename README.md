@@ -149,8 +149,8 @@ land_use, water, infrastructure, place and division_area.
   detail, road ribbons with lane markings drawn by a shader, raised sidewalks with curbs along
   Overture's sidewalk lines, extruded buildings whose facades are drawn by a shader by building type
   (siding and trim on houses, brick, glass curtain walls, shopfronts with sign bands, warehouse
-  doors, cornices and rooftop units), trees, street furniture,
-  traffic and people walking on the sidewalks.
+  doors, cornices and rooftop units), trees, street furniture
+  and traffic. The streets have no people on them.
   Street lamps are baked into a light map so thousands of them can light the roads for free.
 - The lidar ground is fitted to the roads when the game starts: ground near a road takes the road's
   height, smoothed along it, and any ground a road crosses is seated just under it, so no hump ever
