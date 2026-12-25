@@ -1,0 +1,168 @@
+// Headless play-test: serves web/ locally, loads the game in Chromium (software WebGL), plays through
+// the main rules by stepping the simulation directly, and fails on any page error or broken rule.
+// Run with `npm test` after `npm run build`. Set CHROME_PATH to use another Chromium build.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+let pw; try { pw = await import('playwright'); } catch (e) { pw = await import('playwright-core'); }
+const { chromium } = pw;
+
+const root = path.resolve('web');
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.bin': 'application/octet-stream', '.mp3': 'audio/mpeg' };
+const server = http.createServer((req, res) => {
+  const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+  if (!p.startsWith(root) || !fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res);
+}).listen(0);
+const port = server.address().port;
+fs.mkdirSync('smoke-shots', { recursive: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
+p.setDefaultTimeout(300000);
+const errors = [], foreign = [];
+p.on('pageerror', (e) => errors.push(e.message));
+p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+p.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', 'localhost'].includes(u.hostname) && !u.protocol.startsWith('data') && !u.protocol.startsWith('blob')) foreign.push(r.url()); });
+
+let failed = 0;
+// privacy: the shipped place data names no private person and holds no house numbers
+{
+  const P = JSON.parse(fs.readFileSync(path.join(root, 'data/places.json'), 'utf8'));
+  const cred = /(^|[\s,.(])(MD|M\.D|DDS|DMD|DO|DC|ND|NP|PA-C|RN|ARNP|LMHC|LMFT|LICSW|LMT|LAc|PhD|PsyD|CPA|CFP|Esq|Mr|Mrs|Ms|Dr|Realtor)\.?([\s,.)]|$)/;
+  const badNames = P.places.filter((p) => cred.test(p[0])).map((p) => p[0]);
+  const streets = new Set(JSON.parse(fs.readFileSync(path.join(root, 'data/meta.json'), 'utf8')).roadNames);
+  const numbered = (P.homes || []).filter((h) => !streets.has(h[0]));   // a home is labelled with a street name and nothing else
+  const allowed = new Set(['building', 'restaurant', 'casual_eatery', 'coffee_shop', 'cafe', 'fast_food_restaurant', 'bar', 'brewery', 'winery', 'food_and_beverage_store', 'convenience_store', 'non_alcoholic_beverage_venue', 'smoothie_juice_bar', 'food_truck_stand', 'food_court', 'food_service', 'food_and_drink', 'farmers_market']);
+  const health = P.places.filter((p) => /health|clinic|medical|dental|therap|counsel|chiropract|massage|real_estate|attorney|legal|personal|beauty|home_service|professional_service|financial_service/.test(p[1]));
+  console.log((badNames.length ? 'FAIL ' : 'ok   ') + 'no place name carries a personal title or credential' + (badNames.length ? `  (${badNames.slice(0, 3).join(', ')})` : ''));
+  console.log((numbered.length || P.addresses ? 'FAIL ' : 'ok   ') + 'home drop-offs name only a street, no house numbers' + `  (${(P.homes || []).length} streets points)`);
+  console.log((health.length ? 'FAIL ' : 'ok   ') + 'no health, personal-service or practitioner places are shipped');
+  failed += (badNames.length ? 1 : 0) + (numbered.length || P.addresses ? 1 : 0) + (health.length ? 1 : 0);
+  void allowed;
+}
+const check = (ok, what, extra = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + what + (extra ? `  (${extra})` : '')); if (!ok) failed++; };
+const ev = (fn, arg) => p.evaluate(fn, arg);
+const shot = async (name) => { try { await ev(() => window.__rr.render(0.5)); await p.screenshot({ path: `smoke-shots/${name}.png`, timeout: 60000 }); } catch (e) { console.log(`note screenshot ${name} skipped (${e.name})`); } };
+
+await p.goto(`http://127.0.0.1:${port}/index.html`);
+await p.waitForFunction(() => window.__rr && document.querySelector('#menu.show'));
+await ev(() => { window.__rr.paused = true; });
+const counts = await ev(() => { const w = window.__rr.world; return { b: w.B.list.length, e: w.R.edges.length, props: w.props.n, trees: w.trees.real.length / 4, water: w.D.water.length, places: window.__rr.game.pickups.length, dests: window.__rr.game.dests.length, hmin: w.D.heights.reduce((a, b) => Math.min(a, b), 1e9), hmax: w.D.heights.reduce((a, b) => Math.max(a, b), -1e9) }; });
+check(counts.b > 40000 && counts.e > 30000 && counts.props > 10000, 'Overture data loaded', `${counts.b} buildings, ${counts.e} road pieces, ${counts.props} street props`);
+check(counts.places > 300 && counts.dests > 2000, 'pickups and destinations snapped to roads', `${counts.places} pickups, ${counts.dests} destinations`);
+check(counts.hmin > 0 && counts.hmax < 260 && counts.hmax - counts.hmin > 40, 'lidar terrain decoded with real relief', `${counts.hmin.toFixed(1)}..${counts.hmax.toFixed(1)} m`);
+check(await p.isVisible('#menu'), 'main menu shows');
+await shot('01-menu');
+
+// a run starts
+await ev(async () => { await window.__rr.startRun('rush'); });
+let s = await ev(() => { const g = window.__rr.game; return { st: window.__rr.state, t: g.time, offers: g.offers.length, onRoad: window.__rr.world.ground(window.__rr.car.x, window.__rr.car.z, window.__rr.car.y).onRoad }; });
+check(s.st === 'play' && s.t === 120 && s.offers >= 1 && s.onRoad, 'a Rush hour run starts on a street with a 2:00 clock and order offers');
+const life = await ev(() => { const r = window.__rr, k = r.world.SW.kinds; let sw = 0; for (const v of k) if (v === 0) sw++; return { sw, paths: k.length - sw, cars: r.traffic.cars.length, people: r.people.list.length }; });
+check(life.sw > 1000 && life.paths > 1000 && life.cars > 5, 'sidewalks, paths, traffic and walkers are in the city', `${life.sw} sidewalk lines, ${life.paths} paths, ${life.cars} cars, ${life.people} walkers`);
+
+// driving
+s = await ev(() => { window.__rr.game.startHour = 11; window.__rr.sim(2.5, { throttle: 1 }); const c = window.__rr.car; return { v: c.speed, y: c.y, h: window.__rr.world.T.H(c.x, c.z) }; });
+check(s.v > 12, 'the car accelerates', `${(s.v * 2.237).toFixed(0)} mph after 2.5 s`);
+check(Math.abs(s.y - s.h) < 3, 'the car stays on the ground');
+await shot('02-driving');
+
+// steering and handbrake drift
+s = await ev(() => { const c = window.__rr.car; const y0 = c.yaw; window.__rr.sim(0.6, { throttle: 1, steer: 1, handbrake: true }); return { dyaw: c.yaw - y0, slip: c.slip }; });
+check(Math.abs(s.dyaw) > 0.3 && s.slip > 2, 'handbrake turn makes the car slide', `turned ${s.dyaw.toFixed(2)} rad, slip ${s.slip.toFixed(1)} m/s`);
+
+// buildings are solid
+s = await ev(() => {
+  const r = window.__rr, c = r.car, W = r.world; let inside = 0, tried = 0;
+  const big = W.B.list.filter((b) => b.area > 1500 && b.kind !== 6).slice(0, 400);
+  for (let k = 0; k < 6; k++) {
+    const b = big[k * 60]; const a = k; c.place(b.cx + Math.sin(a) * 90, b.cz + Math.cos(a) * 90, a); c.vx = c.vz = 0;
+    for (let i = 0; i < 80; i++) { c.yaw = Math.atan2(-(b.cx - c.x), -(b.cz - c.z)); r.sim(0.1, { throttle: 1 }); }
+    tried++; if (W.B.pointIn(b, c.x, c.z)) inside++;
+  }
+  return { inside, tried };
+});
+check(s.inside === 0, 'driving flat out at buildings never ends up inside one', `${s.tried} buildings`);
+
+// pick up an order
+s = await ev(() => { const r = window.__rr, g = r.game, o = g.offers[0]; r.car.place(o.x + 4, o.z, 0); r.sim(0.2, {}); r.sim(0.2, {}); return { ph: g.phase, dest: g.order && g.order.dest.name, len: g.order && g.order.len, route: g.route && g.route.len, t: g.time }; });
+check(s.ph === 'deliver' && s.len > 300, 'stopping at an orange beacon picks up an order', `deliver to ${s.dest}, ${Math.round(s.len)} m by road`);
+check(s.route > 0, 'a road route to the customer is planned', `${Math.round(s.route)} m`);
+// too fast: no handover
+s = await ev(() => { const r = window.__rr, g = r.game, d = g.order.dest; const c = r.car; c.place(d.x - 30 * Math.sin(0.3), d.z - 30 * Math.cos(0.3), 0.3); c.vx = -Math.sin(0.3) * -30; c.vz = -Math.cos(0.3) * -30; const yaw = Math.atan2(-(d.x - c.x), -(d.z - c.z)); c.yaw = yaw; c.vx = -Math.sin(yaw) * 32; c.vz = -Math.cos(yaw) * 32; r.sim(0.1, { throttle: 1 }); return { ph: g.phase }; });
+check(s.ph === 'deliver', 'blasting through the drop-off at speed does not deliver');
+s = await ev(() => { const r = window.__rr, g = r.game, d = g.order.dest; const t0 = g.time, s0 = g.score; r.car.place(d.x + 3, d.z + 3, 0); r.sim(0.2, {}); return { n: g.deliveries, dscore: g.score - s0, dt: g.time - t0, ph: g.phase, offers: g.offers.length }; });
+check(s.n === 1 && s.dscore > 30 && s.dt > 5 && s.ph === 'choose' && s.offers >= 1, 'stopping at the green beacon delivers, pays and adds time', `+${s.dscore} points, +${s.dt.toFixed(0)} s`);
+await shot('03-delivered');
+
+// smashing a fire hydrant (try a few, approaching from 8 m straight at it)
+s = await ev(() => { const r = window.__rr, W = r.world, c = r.car; const cand = [];
+  for (let i = 0; i < W.props.n; i++) if (W.props.p[3 * i + 2] === 1 && !W.props.broken[i]) cand.push([Math.hypot(W.props.p[3 * i] - c.x, W.props.p[3 * i + 1] - c.z), i]);
+  cand.sort((a, b) => a[0] - b[0]);
+  for (const [, hyd] of cand.slice(0, 8)) {
+    const x = W.props.p[3 * hyd], z = W.props.p[3 * hyd + 1];
+    let ok = false;
+    for (const a of [0, 1.57, 3.14, 4.71]) { const px = x + Math.sin(a) * 8, pz = z + Math.cos(a) * 8; if (!W.B.collide(px, pz, 2) && !W.B.collide((px + x) / 2, (pz + z) / 2, 1.5)) { c.place(px, pz, a); ok = true; break; } }
+    if (!ok) continue;
+    const s0 = r.game.score; for (let i = 0; i < 15; i++) r.sim(0.1, { throttle: 1 });
+    if (W.props.broken[hyd]) return { broken: 1, d: r.game.score - s0, gey: W.props.geysers.length };
+  }
+  return { broken: 0, d: 0, gey: 0 }; });
+check(s.broken === 1 && s.d >= 60 && s.gey >= 1, 'hitting a fire hydrant bursts it and scores', `+${s.d}`);
+
+// near miss with traffic
+s = await ev(() => {
+  const r = window.__rr, T = r.traffic, c = r.car, R = r.world.R;
+  const straight = (e) => e.code <= 4 && e.len > 140 && Math.hypot(e.pts[0] - e.pts[e.pts.length - 2], e.pts[1] - e.pts[e.pts.length - 1]) > e.len * 0.98;
+  const n = R.nearest(c.x, c.z, 800, straight) || R.nearest(-2500, 200, 3000, straight); T.clear();
+  const car = { ei: n.ei, dir: 1, s: 60, v: 0, vt: 0, x: 0, z: 0, y: 0, yaw: 0, color: 0xffffff, knock: 0, kvx: 0, kvz: 0, kw: 0, prevD: 999, near: false, hitCool: 0 };
+  T.place(car, true); T.cars.push(car); T.max = 1;   // a parked car: the pass is 30 m/s faster
+  const fx = -Math.sin(car.yaw), fz = -Math.cos(car.yaw), rx = Math.cos(car.yaw), rz = -Math.sin(car.yaw);
+  c.place(car.x - fx * 40 - rx * 3.4, car.z - fz * 40 - rz * 3.4, car.yaw); c.vx = fx * 30; c.vz = fz * 30;
+  const m0 = r.game.runStats.near; for (let i = 0; i < 30; i++) { car.v = car.vt = 0; r.sim(0.05, { throttle: 1 }); }
+  return { near: r.game.runStats.near - m0, hits: 0 };
+});
+check(s.near >= 1, 'passing close to a car at speed scores a near miss');
+
+// a jump: dropping in from a height lands with an air bonus
+s = await ev(() => { const r = window.__rr, c = r.car; c.place(c.x, c.z, c.yaw); c.y += 9; c.grounded = false; c.vx = -Math.sin(c.yaw) * 20; c.vz = -Math.cos(c.yaw) * 20; const s0 = r.game.score; for (let i = 0; i < 20; i++) r.sim(0.1, {}); return { d: r.game.score - s0, air: r.game.best.air }; });
+check(s.air > 0.6 && s.d > 0, 'airtime is rewarded on landing', `${s.air.toFixed(2)} s in the air`);
+
+// driving into Lake Sammamish gets you towed back
+s = await ev(() => { const r = window.__rr, W = r.world; const lake = W.D.water.filter((w) => w.kind === 2).sort((a, b) => (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1]) - (a.bb[2] - a.bb[0]) * (a.bb[3] - a.bb[1]))[0]; const c = r.car;
+  let px = 0, pz = 0; for (let k = 0; k < 400; k++) { px = lake.bb[0] + (lake.bb[2] - lake.bb[0]) * ((k * 0.618) % 1); pz = lake.bb[1] + (lake.bb[3] - lake.bb[1]) * ((k * 0.382 + 0.5) % 1); if (W.water.at(px, pz) === lake && !W.R.nearest(px, pz, 30)) break; }
+  c.place(px, pz, 0); const t0 = r.game.time, n0 = r.game.runStats.towed; for (let i = 0; i < 25; i++) r.sim(0.1, {}); return { onRoad: W.ground(c.x, c.z, c.y).onRoad, dt: r.game.time - t0, towed: r.game.runStats.towed - n0, lake: !!r.game.save.ach.lake }; });
+check(s.onRoad && s.towed === 1 && s.dt < -3.5 && s.lake, 'a splash into Lake Sammamish tows you back to a road with a time penalty', `${s.dt.toFixed(1)} s`);
+
+// collect a coffee cup
+s = await ev(() => { const r = window.__rr, g = r.game; r.sim(0.6, {}); const cup = g.cups[0]; if (!cup) return { n: -1 }; const n0 = g.cups.length, t0 = g.time; r.car.place(cup.x, cup.z, 0); r.sim(0.05, {}); return { took: g.cups.length < n0 + 4 && !g.cups.includes(cup), dt: g.time - t0 }; });
+check(s.took && s.dt > 1, 'driving through a coffee cup adds time');
+
+// the clock running out ends the run and saves the best score
+s = await ev(() => { const r = window.__rr, g = r.game; g.time = 0.2; r.sim(0.5, {}); const sv = JSON.parse(localStorage.getItem('rrr.save')); return { st: r.state, over: document.querySelector('#over').classList.contains('show'), best: sv.best, score: g.score, cash: sv.cash }; });
+check(s.st === 'over' && s.over && s.best === s.score && s.cash >= s.score, 'running out of time shows the results and saves the best score', `score ${s.score}`);
+await shot('04-over');
+
+// daily route is the same for everyone today
+s = await ev(async () => { const r = window.__rr; await r.startRun('daily'); const a = [r.car.x, r.car.z, r.game.offers.map((o) => o.name).join()]; await r.startRun('daily'); const b = [r.car.x, r.car.z, r.game.offers.map((o) => o.name).join()]; return a.join() === b.join(); });
+check(s, 'the daily route starts the same way every time today');
+
+// free roam has no clock
+s = await ev(async () => { const r = window.__rr; await r.startRun('free'); r.sim(3, { throttle: 1 }); return { t: r.game.time, st: r.state }; });
+check(s.t === Infinity && s.st === 'play', 'free roam has no timer');
+
+// night: lamps and lit windows switch on
+s = await ev(() => { const r = window.__rr; r.game.startHour = 22; r.game.elapsed = 0; r.sim(0.1, {}); r.render(0.1); return { night: r.sky.night, glow: r.world.lampGlow.visible }; });
+check(s.night > 0.9 && s.glow, 'street lamps light up at night');
+await shot('05-night');
+
+// low graphics setting still renders
+s = await ev(() => { const r = window.__rr; r.applyQuality('low'); r.game.startHour = 15; r.sim(0.1, {}); r.render(0.1); return r.renderer.info.render.calls > 10; });
+check(s, 'low graphics setting renders');
+await ev(() => window.__rr.applyQuality('auto'));
+
+check(foreign.length === 0, 'no requests leave the site (all data is bundled)', foreign.slice(0, 3).join(' '));
+check(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
+await browser.close(); server.close();
+console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
+process.exit(failed ? 1 : 0);

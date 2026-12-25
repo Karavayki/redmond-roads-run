@@ -1,0 +1,146 @@
+{
+ "sounds": {
+  "crash": [
+   "crash0.mp3",
+   "crash1.mp3",
+   "crash2.mp3",
+   "crash3.mp3",
+   "crash4.mp3"
+  ],
+  "smash": [
+   "smash0.mp3",
+   "smash1.mp3",
+   "smash2.mp3",
+   "smash3.mp3"
+  ],
+  "glass": [
+   "glass0.mp3",
+   "glass1.mp3"
+  ],
+  "horn": [
+   "horn0.mp3",
+   "horn1.mp3",
+   "horn2.mp3"
+  ],
+  "splash": [
+   "splash0.mp3",
+   "splash1.mp3"
+  ],
+  "hydrant": [
+   "hydrant0.mp3"
+  ],
+  "screech": [
+   "screech0.mp3"
+  ]
+ },
+ "credits": [
+  {
+   "file": "crash0.mp3",
+   "title": "car crash long 1 by Logicogonist",
+   "url": "https://freesound.org/people/Logicogonist/sounds/807437/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "crash1.mp3",
+   "title": "Car Crash (with Glass) by magnuswaker",
+   "url": "https://freesound.org/people/magnuswaker/sounds/592388/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "crash2.mp3",
+   "title": "Crash.wav by CogFireStudios",
+   "url": "https://freesound.org/people/CogFireStudios/sounds/420356/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "crash3.mp3",
+   "title": "Clank Car Crash Collision by qubodup",
+   "url": "https://freesound.org/people/qubodup/sounds/151624/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "crash4.mp3",
+   "title": "crash by Feed_",
+   "url": "https://freesound.org/people/Feed_/sounds/545692/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "smash0.mp3",
+   "title": "MetalHit1.wav by ajanhallinta",
+   "url": "https://freesound.org/people/ajanhallinta/sounds/650701/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "smash1.mp3",
+   "title": "MetalImpactAgainstRock07 by falcospizaetus",
+   "url": "https://freesound.org/people/falcospizaetus/sounds/489924/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "smash2.mp3",
+   "title": "bicycle impact floor or ground fall metal hit rattly.flac by kyles",
+   "url": "https://freesound.org/people/kyles/sounds/453764/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "smash3.mp3",
+   "title": "METLImpt_Metal Resonant Scrape Impact_SDFY_Metal Resonant.wav by SoundDesignForYou",
+   "url": "https://freesound.org/people/SoundDesignForYou/sounds/697758/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "glass0.mp3",
+   "title": "Glass Break by unfa",
+   "url": "https://freesound.org/people/unfa/sounds/221528/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "glass1.mp3",
+   "title": "Glass Breaking by AlterKartoffelsack",
+   "url": "https://freesound.org/people/AlterKartoffelsack/sounds/465946/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "horn0.mp3",
+   "title": "Car Horn.wav by DuranBurrus",
+   "url": "https://freesound.org/people/DuranBurrus/sounds/547667/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "horn1.mp3",
+   "title": "car horn honking.wav by 99021905683",
+   "url": "https://freesound.org/people/99021905683/sounds/571348/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "horn2.mp3",
+   "title": "Car Horn Skoda Fabia by innov8_Music",
+   "url": "https://freesound.org/people/innov8_Music/sounds/871628/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "splash0.mp3",
+   "title": "Waboba Moon Ball Water Splash 2 by qubodup",
+   "url": "https://freesound.org/people/qubodup/sounds/867457/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "splash1.mp3",
+   "title": "Water Splash 1.mp3 by Bricklover",
+   "url": "https://freesound.org/people/Bricklover/sounds/532888/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "hydrant0.mp3",
+   "title": "WATRFlow_ Fire Hydrant Flushing to street MS RAW 01.wav by jdr3productions",
+   "url": "https://freesound.org/people/jdr3productions/sounds/637125/",
+   "license": "CC0 1.0"
+  },
+  {
+   "file": "screech0.mp3",
+   "title": "Chrysler LHS tire squeal 01 (04-25-2009).wav by audible-edge",
+   "url": "https://freesound.org/people/audible-edge/sounds/71736/",
+   "license": "CC0 1.0"
+  }
+ ]
+}

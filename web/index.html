@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Redmond Roads Run</title>
+<meta name="description" content="An arcade delivery-driving game around Redmond, Washington, built entirely from Overture Maps open data.">
+<style>
+:root { --ink: #f6f2ea; --accent: #ff8a2a; --green: #2ee87a; --glass: rgba(14, 18, 26, 0.62); --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0c1018; color: var(--ink); font-family: var(--font); user-select: none; -webkit-user-select: none; }
+#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+button { font: inherit; color: inherit; cursor: pointer; }
+/* loading */
+#loading { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 120%, #ff8a2a33, transparent 60%), linear-gradient(#101624, #0a0d14); transition: opacity .8s; }
+#loading.done { opacity: 0; pointer-events: none; }
+#loading h1 { font-size: clamp(40px, 8vw, 88px); letter-spacing: -0.03em; margin: 0 0 8px; font-weight: 900; font-style: italic; }
+#loading h1 span, .title span { color: var(--accent); }
+#loadbar { width: min(380px, 70vw); height: 6px; background: #ffffff1a; border-radius: 6px; overflow: hidden; margin: 18px auto 10px; }
+#loadbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #ffd27a); transition: width .2s; }
+#loadtxt { opacity: .7; font-size: 14px; text-align: center; }
+/* menu */
+.overlay { position: fixed; inset: 0; z-index: 20; display: none; }
+.overlay.show { display: flex; }
+#menu { align-items: center; justify-content: flex-start; padding: 4vh 5vw; background: linear-gradient(90deg, rgba(8,10,16,0.86) 0%, rgba(8,10,16,0.55) 38%, rgba(8,10,16,0) 62%); }
+.panel { width: min(440px, 92vw); max-height: 92vh; overflow-y: auto; }
+.title { font-size: clamp(42px, 6vw, 72px); font-weight: 900; font-style: italic; letter-spacing: -0.035em; line-height: .95; margin: 0; text-shadow: 0 4px 30px #0008; }
+.sub { opacity: .8; margin: 10px 0 22px; line-height: 1.4; font-size: 15px; }
+.big { display: block; width: 100%; padding: 15px 18px; margin: 9px 0; border: 0; border-radius: 12px; font-weight: 800; font-size: 18px; text-align: left; background: #ffffff14; transition: transform .12s, background .12s; }
+.big:hover:not(:disabled) { transform: translateX(4px); background: #ffffff24; }
+.big.primary { background: linear-gradient(90deg, var(--accent), #ffb347); color: #1a0e04; }
+.big:disabled { opacity: .35; cursor: not-allowed; }
+.big small { display: block; font-weight: 500; font-size: 13px; opacity: .75; margin-top: 2px; }
+.carsel { margin: 18px 0 8px; padding: 14px; border-radius: 14px; background: var(--glass); backdrop-filter: blur(6px); }
+.carsel .row { display: flex; align-items: center; gap: 10px; }
+.carsel .row b { flex: 1; text-align: center; font-size: 19px; }
+.arrowb { width: 36px; height: 36px; border-radius: 50%; border: 0; background: #ffffff1c; font-size: 18px; }
+#carblurb { font-size: 13px; opacity: .8; text-align: center; margin: 6px 0 10px; min-height: 2.6em; }
+#carstats div { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 3px 0; }
+#carstats span { width: 52px; opacity: .7; } #carstats i { height: 5px; border-radius: 3px; background: var(--accent); display: block; }
+#paints { display: flex; gap: 6px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+.pt { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff3; }
+.pt.on { border-color: #fff; transform: scale(1.15); }
+.small { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.small button { border: 0; background: #ffffff14; border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+#career { font-size: 13px; opacity: .75; margin-top: 12px; }
+#achs { display: none; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+#achs.show { display: grid; }
+#achs div { background: #ffffff0d; border-radius: 8px; padding: 6px 8px; font-size: 12px; opacity: .45; }
+#achs div.got { opacity: 1; background: #2ee87a22; } #achs b { display: block; } #achs span { opacity: .8; }
+.star { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; padding: 8px 14px; border-radius: 999px; background: #ffffff12; color: var(--ink); text-decoration: none; font-size: 13px; border: 1px solid #ffffff22; transition: background .15s; }
+.star:hover { background: #ffd27a22; border-color: #ffd27a66; }
+.star svg { width: 15px; height: 15px; fill: #ffd27a; }
+.credits { font-size: 11px; opacity: .55; margin-top: 14px; line-height: 1.45; }
+.credits a { color: inherit; }
+.keys { font-size: 12px; opacity: .7; margin-top: 12px; line-height: 1.6; }
+kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: inherit; font-size: 11px; }
+/* hud */
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+#hud.hidden { display: none; }
+#tl { position: absolute; left: 18px; top: 14px; }
+#score { font-size: 34px; font-weight: 900; font-style: italic; text-shadow: 0 2px 10px #000a; font-variant-numeric: tabular-nums; }
+#mult { display: inline-block; margin-top: 2px; font-size: 22px; font-weight: 900; color: #ffd27a; text-shadow: 0 2px 8px #000a; position: relative; }
+#mult:not(:empty)::after { content: ""; position: absolute; left: 0; bottom: -4px; height: 3px; width: var(--p); background: #ffd27a; border-radius: 2px; }
+#timer { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); font-size: 44px; font-weight: 900; font-variant-numeric: tabular-nums; text-shadow: 0 3px 14px #000b; }
+#timer.low { color: #ff5a4a; animation: pulse .5s infinite alternate; }
+@keyframes pulse { to { transform: translateX(-50%) scale(1.1); } }
+#order { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); background: var(--glass); backdrop-filter: blur(4px); padding: 8px 14px; border-radius: 10px; font-size: 14px; max-width: min(620px, 80vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#order b { color: var(--accent); margin-right: 6px; } .ot { margin-left: 10px; font-weight: 800; color: var(--green); } .ot.warn { color: #ffd27a; } .ot.late { color: #ff5a4a; }
+#condw { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); width: 160px; height: 4px; background: #0006; border-radius: 3px; overflow: hidden; display: none; }
+#cond { height: 100%; background: linear-gradient(90deg, #ff5a4a, #ffd27a, #2ee87a); background-size: 160px 100%; }
+#compass { position: absolute; left: 50%; top: 116px; transform: translateX(-50%); text-align: center; }
+#arrow { width: 0; height: 0; margin: 0 auto; border-left: 14px solid transparent; border-right: 14px solid transparent; border-bottom: 30px solid var(--green); filter: drop-shadow(0 2px 6px #000a); transform-origin: 50% 60%; }
+#dist { font-size: 13px; font-weight: 700; text-shadow: 0 1px 4px #000; margin-top: 2px; }
+#minimap { position: absolute; left: 16px; bottom: 16px; width: 190px; height: 190px; border-radius: 50%; }
+#br { position: absolute; right: 22px; bottom: 18px; text-align: right; }
+#speed { font-size: 56px; font-weight: 900; font-style: italic; line-height: .9; font-variant-numeric: tabular-nums; text-shadow: 0 3px 12px #000a; }
+#unit { font-size: 14px; opacity: .8; margin-left: 4px; }
+#nitrow { width: 170px; height: 10px; border-radius: 6px; background: #0007; margin-top: 8px; margin-left: auto; overflow: hidden; border: 1px solid #ffffff2a; }
+#nitro i { display: block; height: 100%; background: linear-gradient(90deg, #3a6cff, #7cd8ff); }
+#nitrow.on { box-shadow: 0 0 14px #7cd8ff; }
+#bc { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); text-align: center; text-shadow: 0 1px 6px #000; }
+#street { font-size: 15px; font-weight: 700; } #hood { font-size: 12px; opacity: .75; }
+#toasts { position: absolute; left: 50%; top: 31%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.toast { background: var(--glass); backdrop-filter: blur(4px); padding: 8px 16px; border-radius: 10px; font-weight: 700; font-size: 16px; animation: tin .25s; transition: opacity .5s, transform .5s; }
+.toast.out { opacity: 0; transform: translateY(-10px); }
+.toast.big { font-size: 20px; } .toast.warn { color: #ffd27a; } .toast.pick { color: var(--accent); } .toast.hood { color: #bfe3ff; font-weight: 600; } .toast.ach { background: linear-gradient(90deg, #2ee87a44, #0009); }
+@keyframes tin { from { opacity: 0; transform: scale(.9); } }
+#pops { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); }
+.pop { position: absolute; left: var(--x); white-space: nowrap; transform: translateX(-50%); font-size: 22px; font-weight: 900; font-style: italic; color: #ffd27a; text-shadow: 0 2px 8px #000c; animation: pop 1.5s forwards; }
+.pop.bad { color: #ff7a6a; font-size: 18px; }
+@keyframes pop { 0% { opacity: 0; transform: translate(-50%, 10px) scale(.7); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.1); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -60px); } }
+.delivered { position: fixed; z-index: 12; right: 24px; top: 30%; background: var(--glass); backdrop-filter: blur(6px); border-left: 4px solid var(--green); padding: 12px 16px; border-radius: 10px; min-width: 240px; animation: din .3s; transition: opacity .5s, transform .5s; font-size: 14px; }
+.delivered.out { opacity: 0; transform: translateX(30px); }
+.delivered .g { font-size: 22px; font-weight: 900; font-style: italic; color: var(--green); }
+.delivered .row { display: flex; justify-content: space-between; gap: 16px; margin-top: 4px; } .delivered .t b { color: #bfe3ff; }
+@keyframes din { from { opacity: 0; transform: translateX(40px); } }
+/* game over + pause */
+#over, #pause { align-items: center; justify-content: center; background: rgba(6,8,12,0.6); backdrop-filter: blur(3px); }
+.card { background: var(--glass); border: 1px solid #ffffff1e; border-radius: 18px; padding: 26px 30px; width: min(460px, 92vw); text-align: center; }
+.card h2 { margin: 0; font-size: 18px; letter-spacing: .12em; text-transform: uppercase; opacity: .7; }
+.os { font-size: 64px; font-weight: 900; font-style: italic; margin: 6px 0 0; }
+.ob { color: #ffd27a; font-weight: 700; } .or { margin: 6px 0 14px; font-size: 15px; opacity: .85; }
+.ostats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; text-align: left; font-size: 14px; margin-bottom: 14px; }
+.ostats div { display: flex; justify-content: space-between; } .ostats span { opacity: .7; }
+.ou { color: var(--green); font-weight: 800; min-height: 1em; margin-bottom: 8px; }
+.card .big { text-align: center; }
+/* touch */
+#touch { display: none; position: fixed; inset: 0; z-index: 11; pointer-events: none; }
+@media (pointer: coarse) { #touch.on { display: block; } #minimap { width: 130px; height: 130px; bottom: auto; top: 120px; left: 10px; } #br { bottom: 150px; } }
+#touch > div { position: absolute; pointer-events: auto; border-radius: 16px; background: #ffffff18; border: 1px solid #ffffff33; display: grid; place-items: center; font-weight: 800; font-size: 13px; touch-action: none; }
+#touch > div.on { background: #ffffff40; }
+.t-steer { left: 14px; bottom: 14px; width: 42vw; height: 110px; } .t-gas { right: 14px; bottom: 14px; width: 90px; height: 110px; } .t-brake { right: 112px; bottom: 14px; width: 70px; height: 70px; }
+.t-drift { right: 112px; bottom: 92px; width: 70px; height: 50px; } .t-boost { right: 14px; bottom: 132px; width: 90px; height: 50px; }
+</style>
+</head>
+<body>
+<div id="loading"><div><h1>Redmond <span>Roads Run</span></h1><div id="loadbar"><i></i></div><div id="loadtxt">Loading Redmond from Overture Maps data…</div></div></div>
+
+<div id="menu" class="overlay"><div class="panel">
+  <h1 class="title">Redmond<br><span>Roads Run</span></h1>
+  <p class="sub">Grab takeout from real Redmond restaurants and race it across town before the clock runs out. Drift, jump and near-miss for combo points.</p>
+  <button id="play" class="big primary">Rush hour<small>Beat the clock. Every delivery buys more time.</small></button>
+  <button id="daily" class="big">Daily route</button>
+  <button id="free" class="big">Free roam<small>No timer. Explore Redmond. Press T to change the time of day.</small></button>
+  <div class="carsel">
+    <div class="row"><button class="arrowb" id="prev" aria-label="previous car">‹</button><b id="carname"></b><button class="arrowb" id="next" aria-label="next car">›</button></div>
+    <div id="carblurb"></div><div id="carstats"></div><div id="paints"></div>
+  </div>
+  <div class="small"><button id="qbtn"></button><button id="sbtn"></button><button id="ubtn"></button><button id="achbtn">Achievements</button></div>
+  <div id="achs"></div>
+  <div id="career"></div>
+  <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive · <kbd>Space</kbd> drift · <kbd>Shift</kbd> nitro · <kbd>C</kbd> camera · <kbd>R</kbd> back to road · <kbd>H</kbd> horn · <kbd>Esc</kbd> pause · gamepad works too</div>
+  <a class="star" href="https://github.com/Karavayki/redmond-roads-run" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>Enjoying it? Star Redmond Roads Run on GitHub</a>
+  <div class="credits">Map data: Overture Maps Foundation (release 2026-12-16), including © OpenStreetMap contributors (ODbL), Esri Community Maps, Microsoft ML Buildings, ESA WorldCover (CC BY 4.0), Meta, Microsoft, Foursquare and other places sources (CDLA Permissive 2.0). Terrain: USGS 3D Elevation Program lidar (public domain). <a href="https://github.com/Karavayki/redmond-roads-run#data-and-credits" target="_blank" rel="noopener">Full credits</a></div>
+</div></div>
+
+<div id="hud" class="hidden">
+  <div id="tl"><div id="score">0</div><div id="mult"></div></div>
+  <div id="timer"></div><div id="order"></div><div id="condw"><div id="cond"></div></div>
+  <div id="compass"><div id="arrow"></div><div id="dist"></div></div>
+  <div id="toasts"></div><div id="pops"></div>
+  <canvas id="minimap" width="380" height="380"></canvas>
+  <div id="bc"><div id="street"></div><div id="hood"></div></div>
+  <div id="br"><div><span id="speed">0</span><span id="unit">mph</span></div><div id="nitrow"><i></i></div></div>
+</div>
+<div id="touch" class="on"><div class="t-steer">◀ steer ▶</div><div class="t-gas">GAS</div><div class="t-brake">BRAKE</div><div class="t-drift">DRIFT</div><div class="t-boost">NITRO</div></div>
+
+<div id="pause" class="overlay"><div class="card"><h2>Paused</h2><button id="resume" class="big primary">Resume</button><button id="restart" class="big">Restart run</button><button id="quit" class="big">Main menu</button></div></div>
+<div id="over" class="overlay"><div class="card"><h2>Shift over</h2><div class="os">0</div><div class="ob"></div><div class="or"></div><div class="ostats"></div><div class="ou"></div><button id="again" class="big primary">Go again (Enter)</button><button id="tomenu" class="big">Main menu</button></div></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+node_modules/
+web/game.js
+web/game.js.map
+smoke-shots/
+__pycache__/
+*.pyc
+raw/

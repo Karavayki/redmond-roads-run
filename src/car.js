@@ -1,0 +1,211 @@
+import * as THREE from 'three';
+
+export const CARS = [
+  { id: 'hatch', name: 'Courier Hatch', blurb: 'Nimble and forgiving. Fits down every alley.', unlock: 0, top: 46, accel: 13, grip: 9.5, mass: 1.0, color: 0xe8552c, len: 3.9, wid: 1.8, hgt: 1.45, shape: 'hatch', timeBonus: 0 },
+  { id: 'van', name: 'Cascade Van', blurb: 'Slow, steady, and customers give it 20% more time.', unlock: 12000, top: 40, accel: 10.5, grip: 8.0, mass: 1.5, color: 0xf2f0ea, len: 4.9, wid: 2.0, hgt: 2.1, shape: 'van', timeBonus: 0.2 },
+  { id: 'pickup', name: 'Moss Pickup', blurb: 'Heavy. Shrugs off lamp posts and smashes for more points.', unlock: 25000, top: 44, accel: 12, grip: 8.6, mass: 1.8, color: 0x3c6e47, len: 5.2, wid: 2.0, hgt: 1.75, shape: 'pickup', timeBonus: 0, smashBonus: 1.5 },
+  { id: 'gt', name: 'Rainier GT', blurb: 'Very fast, very twitchy. For the 520 at full throttle.', unlock: 45000, top: 58, accel: 16.5, grip: 10.5, mass: 1.1, color: 0x2a5bd7, len: 4.5, wid: 1.9, hgt: 1.2, shape: 'gt', timeBonus: 0 },
+  { id: 'volt', name: 'Volt Coupe', blurb: 'Instant torque. Nitro refills twice as fast.', unlock: 80000, top: 54, accel: 19, grip: 10, mass: 1.2, color: 0x18c8b0, len: 4.4, wid: 1.9, hgt: 1.3, shape: 'gt', timeBonus: 0, nitroRate: 2 },
+];
+export const PAINTS = [0xe8552c, 0x2a5bd7, 0xf2c230, 0x3c6e47, 0xf2f0ea, 0x1c1c22, 0xc8203c, 0x18c8b0, 0x9a5cd0];
+
+// side profiles (z forward is negative), [z, y] points
+export const PROFILES = {
+  hatch: { body: [[-1.95, 0.35], [-1.95, 0.75], [-1.2, 0.92], [-0.55, 0.98], [1.6, 0.98], [1.95, 0.9], [1.95, 0.35]], cab: [[-0.55, 0.96], [-0.05, 1.42], [1.35, 1.44], [1.7, 0.98]] },
+  van: { body: [[-2.45, 0.38], [-2.45, 0.85], [-1.85, 1.05], [2.45, 1.05], [2.45, 0.38]], cab: [[-1.85, 1.03], [-1.3, 1.9], [2.4, 1.95], [2.45, 1.05]] },
+  pickup: { body: [[-2.6, 0.42], [-2.6, 0.95], [-1.4, 1.08], [2.6, 1.08], [2.6, 0.42]], cab: [[-1.4, 1.06], [-0.85, 1.72], [0.55, 1.74], [0.65, 1.08]] },
+  gt: { body: [[-2.25, 0.3], [-2.25, 0.6], [-1.3, 0.75], [1.9, 0.82], [2.25, 0.78], [2.25, 0.3]], cab: [[-0.75, 0.74], [-0.05, 1.18], [0.9, 1.2], [1.75, 0.82]] },
+};
+
+export function profileGeo(pts, width, bevel, round = 0.18) {
+  // rounded corners: each corner is cut back and joined with a quadratic curve
+  const s = new THREE.Shape(); const n = pts.length;
+  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], a = pts[(i + n - 1) % n], b = pts[(i + 1) % n];
+    const la = Math.hypot(p[0] - a[0], p[1] - a[1]), lb = Math.hypot(p[0] - b[0], p[1] - b[1]);
+    const ta = Math.min(0.45, round / la), tb = Math.min(0.45, round / lb);
+    const p0 = lerp(p, a, ta), p1 = lerp(p, b, tb);
+    if (i === 0) s.moveTo(p0[0], p0[1]); else s.lineTo(p0[0], p0[1]);
+    s.quadraticCurveTo(p[0], p[1], p1[0], p1[1]);
+  }
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: width - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 5 });
+  g.translate(0, 0, -(width - 2 * bevel) / 2); g.rotateY(-Math.PI / 2); // profile x -> world z (front at -z), extrusion across x
+  return g;
+}
+
+export function buildCarModel(spec, paint) {
+  const root = new THREE.Group(); const P = PROFILES[spec.shape];
+  const lift = 0.14;   // body sits higher so the tyres show under it
+  const bodyMat = new THREE.MeshStandardMaterial({ color: paint ?? spec.color, roughness: 0.28, metalness: 0.45 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x0e151d, roughness: 0.05, metalness: 0.85 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.7, metalness: 0.1 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.3 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.18, metalness: 1.0 });
+  const add = (geo, mat, x, y, z, shadow = false) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = shadow; root.add(m); return m; };
+  const body = add(profileGeo(P.body, spec.wid, 0.12, 0.2), bodyMat, 0, lift, 0, true);
+  const cab = add(profileGeo(P.cab, spec.wid * 0.84, 0.1, 0.22), glass, 0, lift, 0, true);
+  const top = P.cab.reduce((a, p) => Math.max(a, p[1]), 0);
+  const zs = P.cab.filter((p) => p[1] > top - 0.06).map((p) => p[0]);
+  const rl = Math.max(...zs) - Math.min(...zs) + 0.12, rz = (Math.max(...zs) + Math.min(...zs)) / 2;
+  add(new THREE.BoxGeometry(spec.wid * 0.82, 0.07, rl), bodyMat, 0, lift + top + 0.025, rz, true);
+  // B-pillars in body colour split the side glass
+  const pz = (P.cab[0][0] + P.cab[P.cab.length - 1][0]) / 2 + 0.15;
+  for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.03, top - P.cab[0][1], 0.16), bodyMat, sx * spec.wid * 0.43, lift + (top + P.cab[0][1]) / 2, pz);
+  const L = spec.len / 2, base = P.body[0][1] + lift;
+  // lower body: dark sills, bumpers, diffuser
+  add(new THREE.BoxGeometry(spec.wid + 0.02, 0.2, spec.len * 0.56), dark, 0, base + 0.06, 0);
+  add(new THREE.BoxGeometry(spec.wid * 0.96, 0.24, 0.16), trim, 0, base + 0.1, -L - 0.08);
+  add(new THREE.BoxGeometry(spec.wid * 0.96, 0.24, 0.16), trim, 0, base + 0.1, L + 0.08);
+  add(new THREE.BoxGeometry(spec.wid * 0.6, 0.08, 0.1), dark, 0, base - 0.02, L - 0.02);
+  // rear: wide light bar, plate, exhaust
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4d8, emissiveIntensity: 0.6, roughness: 0.2 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0x500000, emissive: 0xff1a10, emissiveIntensity: 1.1, roughness: 0.3 });
+  const hy = P.body[1][1] + lift - 0.14;
+  for (const sx of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.46, 0.13, 0.08), headMat, sx * spec.wid * 0.32, hy, -L - 0.15);
+    add(new THREE.BoxGeometry(0.5, 0.12, 0.06), tailMat, sx * spec.wid * 0.3, hy + 0.04, L + 0.15);
+    add(new THREE.BoxGeometry(0.17, 0.12, 0.1), bodyMat, sx * (spec.wid / 2 + 0.07), lift + P.cab[0][1] + 0.1, P.cab[0][0] + 0.28);   // mirrors
+    add(new THREE.BoxGeometry(0.02, 0.025, spec.len * 0.7), trim, sx * (spec.wid / 2 + 0.005), hy - 0.05, 0);                          // shoulder crease
+  }
+  add(new THREE.BoxGeometry(spec.wid * 0.28, 0.05, 0.065), tailMat, 0, hy + 0.04, L + 0.15);
+  add(new THREE.BoxGeometry(0.5, 0.13, 0.02), new THREE.MeshLambertMaterial({ color: 0xe8e8e0 }), 0, base + 0.2, L + 0.17);
+  add(new THREE.CylinderGeometry(0.05, 0.05, 0.16, 10).rotateX(Math.PI / 2), chrome, spec.wid * 0.3, base - 0.02, L + 0.06);
+  add(new THREE.BoxGeometry(spec.wid * 0.42, 0.14, 0.04), chrome, 0, hy - 0.06, -L - 0.16);   // grille
+  if (spec.shape === 'pickup') add(new THREE.BoxGeometry(spec.wid * 0.86, 0.1, 1.85), dark, 0, lift + 1.02, 1.55);
+  if (spec.shape === 'van') { add(new THREE.BoxGeometry(spec.wid + 0.02, 0.24, 3.2), new THREE.MeshLambertMaterial({ color: 0xe8552c }), 0, lift + 0.88, 0.6); }
+  if (spec.id === 'hatch') {   // the courier's roof box
+    add(new THREE.BoxGeometry(spec.wid * 0.62, 0.34, 0.9), new THREE.MeshStandardMaterial({ color: 0xff8a2a, roughness: 0.5 }), 0, lift + top + 0.24, rz + 0.1, true);
+    add(new THREE.BoxGeometry(spec.wid * 0.64, 0.04, 0.92), dark, 0, lift + top + 0.07, rz + 0.1);
+  }
+  // wheels: tyre with sidewall, rim with spokes, brake disc; track wider than the body so they show from behind
+  const wr = spec.shape === 'gt' ? 0.35 : spec.shape === 'hatch' ? 0.34 : 0.4, ww = spec.shape === 'gt' ? 0.3 : 0.26;
+  const tireGeo = new THREE.CylinderGeometry(wr, wr, ww, 20).rotateZ(Math.PI / 2);
+  const wallGeo = new THREE.TorusGeometry(wr * 0.82, wr * 0.16, 6, 20).rotateY(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(wr * 0.66, wr * 0.66, ww + 0.02, 12).rotateZ(Math.PI / 2);
+  const spokeGeo = new THREE.BoxGeometry(ww + 0.04, wr * 1.1, 0.07);
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.9 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: spec.shape === 'gt' ? 0x2a2a2e : 0xb8bcc2, roughness: 0.25, metalness: 0.9 });
+  const wheels = [];
+  const wz = L - (spec.shape === 'van' ? 0.78 : 0.72);
+  for (const [x, z, front] of [[-1, -wz, 1], [1, -wz, 1], [-1, wz, 0], [1, wz, 0]]) {
+    const piv = new THREE.Group(); piv.position.set(x * (spec.wid / 2 - ww / 2 + 0.06), wr, z);
+    const spin = new THREE.Group();
+    const t = new THREE.Mesh(tireGeo, tireMat); t.castShadow = true; spin.add(t);
+    for (const sx of [-1, 1]) { const w = new THREE.Mesh(wallGeo, tireMat); w.position.x = sx * ww / 2; spin.add(w); }
+    spin.add(new THREE.Mesh(rimGeo, rimMat));
+    for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(spokeGeo, rimMat); sp.rotation.x = k * Math.PI / 3; spin.add(sp); }
+    piv.add(spin); root.add(piv); wheels.push({ piv, spin, front });
+    // dark wheel-arch liner above each wheel
+    add(new THREE.CylinderGeometry(wr + 0.08, wr + 0.08, 0.06, 14, 1, true, Math.PI, Math.PI).rotateZ(Math.PI / 2), dark, x * (spec.wid / 2 - 0.02), wr, z);
+  }
+  root.userData = { wheels, tailMat, headMat, wr, bodyMat };
+  return root;
+}
+
+const tmpN = new THREE.Vector3();
+export class Car {
+  constructor(spec, world) {
+    this.spec = spec; this.W = world;
+    this.x = 0; this.z = 0; this.y = 0; this.yaw = 0; this.vx = 0; this.vz = 0; this.vy = 0; this.w = 0;
+    this.steer = 0; this.grounded = true; this.air = 0; this.nitro = 100; this.boosting = false;
+    this.slip = 0; this.drift = 0; this.surface = 'road'; this.inWater = 0;
+    this.pitch = 0; this.roll = 0; this.bodyPitch = 0; this.bodyRoll = 0; this.lastAl = 0; this.lastAf = 0;
+    this.events = [];
+    this.wheelSpin = 0;
+  }
+  place(x, z, yaw) { this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.y = this.W.ground(x, z, 9999).y; this.grounded = true; this.air = 0; this.inWater = 0; }
+  get speed() { return Math.hypot(this.vx, this.vz); }
+  get fwd() { return -(this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw)); }
+  step(dt, inp) {
+    const S = this.spec; const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    const fx = -sy, fz = -cy, rx = cy, rz = -sy;
+    let vf = this.vx * fx + this.vz * fz, vl = this.vx * rx + this.vz * rz;
+    const g = this.W.ground(this.x, this.z, this.y);
+    const off = !g.onRoad; this.surface = g.water ? 'water' : off ? 'grass' : 'road';
+    // steering input smoothing
+    const target = inp.steer; this.steer += (target - this.steer) * Math.min(1, dt * (Math.abs(target) > Math.abs(this.steer) ? 7 : 11));
+    const boost = inp.boost && this.nitro > 0.5 && inp.throttle > 0.1;
+    this.boosting = boost;
+    if (this.grounded) {
+      let top = S.top * (boost ? 1.28 : 1) * (off ? 0.72 : 1) * (g.water ? 0.35 : 1);
+      let a = 0;
+      if (inp.throttle > 0) {
+        if (vf < -0.5) a += 22 * inp.throttle;
+        else a += S.accel * inp.throttle * Math.max(0, 1 - (vf / top) ** 2) + (boost ? 11 : 0);
+      }
+      if (inp.brake > 0) {
+        if (vf > 0.8) a -= 26 * inp.brake;
+        else a -= 9 * inp.brake * Math.max(0, 1 - (-vf / 14) ** 2);
+      }
+      a -= 0.0009 * vf * Math.abs(vf) + Math.sign(vf) * (off ? 2.4 : 0.35) + (g.water ? vf * 1.6 : 0);
+      if (inp.handbrake) a -= Math.sign(vf) * 4.5;
+      // gravity along the slope
+      this.W.normal(this.x, this.z, tmpN);
+      const gs = 15;
+      a += (tmpN.x * fx + tmpN.z * fz) * gs;
+      vl += (tmpN.x * rx + tmpN.z * rz) * gs * dt * 0.5;
+      vf += a * dt;
+      if (Math.abs(vf) < 0.15 && !inp.throttle && !inp.brake) vf *= 0.8;
+      // lateral grip: handbrake / high slip angle -> drift
+      let grip = S.grip * (off ? 0.62 : 1) * (g.water ? 0.4 : 1);
+      if (inp.handbrake && Math.abs(vf) > 6) grip = 1.4;
+      else if (this.drift > 0.2 && Math.abs(this.steer) > 0.2) grip *= 0.42;
+      const k = Math.exp(-grip * dt);
+      const lost = vl * (1 - k); vl *= k;
+      vf += Math.abs(lost) * 0.22 * Math.sign(vf);   // drifting keeps some momentum
+      // yaw
+      const ang = 0.6 * (1 - 0.6 * Math.min(1, Math.abs(vf) / 48));
+      let wt = vf * Math.tan(ang * this.steer) / 2.6;
+      const cap = (S.grip * 2.6) / Math.max(4, Math.abs(vf));          // lateral grip limit (about 2.5 g at the tyres, arcade-style)
+      wt = Math.max(-cap, Math.min(cap, wt));
+      if (inp.handbrake && Math.abs(vf) > 5) wt *= 1.55;
+      if (this.drift > 0.3) wt *= 1.25;
+      this.w += (wt - this.w) * Math.min(1, dt * 9);
+      if (boost) this.nitro = Math.max(0, this.nitro - dt * 22);
+      this.lastAf = a; this.lastAl = vl;
+    } else {
+      this.w *= Math.exp(-dt * 0.5);
+      this.w += this.steer * dt * 0.6;
+      if (boost) this.nitro = Math.max(0, this.nitro - dt * 22);
+    }
+    // velocity goes back to the world frame with the old heading, then the body turns: the gap is the slide
+    this.vx = fx * vf + rx * vl; this.vz = fz * vf + rz * vl;
+    this.yaw += this.w * dt;
+    this.slip = Math.abs(vl);
+    this.drift = this.grounded && Math.abs(vf) > 9 && this.slip > 3.2 ? Math.min(1, this.drift + dt * 3) : Math.max(0, this.drift - dt * 4);
+    // integrate + collide
+    const ox = this.x, oz = this.z;
+    this.x += this.vx * dt; this.z += this.vz * dt;
+    this.W.collide(this, ox, oz);
+    // vertical
+    const ng = this.W.ground(this.x, this.z, this.y);
+    const G = 16;
+    if (this.grounded) {
+      const cand = this.y + this.vy * dt - 0.5 * G * dt * dt;
+      if (cand > ng.y + 0.06 && this.speed > 8) { this.grounded = false; this.vy -= G * dt; this.y = cand; this.air = 0; }
+      else { const nvy = (ng.y - this.y) / dt; this.vy = Math.max(-25, Math.min(25, nvy)); this.y = ng.y; }
+    } else {
+      this.vy -= G * dt; this.y += this.vy * dt; this.air += dt;
+      if (this.y <= ng.y) {
+        const impact = -this.vy; this.y = ng.y; this.vy = 0; this.grounded = true;
+        this.events.push({ type: 'land', air: this.air, impact });
+        this.air = 0;
+      }
+    }
+    if (ng.water && this.y < ng.waterLevel + 0.4) this.inWater += dt; else this.inWater = 0;
+  }
+  // body orientation for drawing
+  pose(dt) {
+    const n = this.W.normal(this.x, this.z, tmpN);
+    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    const tp = Math.atan2(-(n.x * -sy + n.z * -cy), n.y), tr = Math.atan2(-(n.x * cy - n.z * sy), n.y);
+    const k = Math.min(1, dt * (this.grounded ? 12 : 1.5));
+    this.pitch += ((this.grounded ? tp : this.pitch - 0.3 * dt) - this.pitch) * k;
+    this.roll += ((this.grounded ? tr : this.roll) - this.roll) * k;
+    const kb = Math.min(1, dt * 6);
+    this.bodyPitch += (Math.max(-0.06, Math.min(0.06, -this.lastAf * 0.004)) - this.bodyPitch) * kb;
+    this.bodyRoll += (Math.max(-0.08, Math.min(0.08, this.w * this.fwd * 0.004)) - this.bodyRoll) * kb;
+  }
+}

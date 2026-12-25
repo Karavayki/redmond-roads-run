@@ -1,0 +1,97 @@
+// Loads and parses the baked files in web/data. Everything here came from Overture Maps (terrain: USGS 3DEP lidar).
+const FILES = ['meta.json', 'terrain.bin', 'roads.bin', 'buildings.bin', 'water.bin', 'trees.bin', 'treemask.bin', 'props.bin', 'sidewalks.bin', 'places.json'];
+
+async function inflate(buf) {
+  const ds = new DecompressionStream('deflate');
+  const stream = new Blob([buf]).stream().pipeThrough(ds);
+  return await new Response(stream).arrayBuffer();
+}
+
+async function fetchProgress(url, onBytes) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not load ${url} (${res.status})`);
+  if (!res.body || !res.body.getReader) { const b = await res.arrayBuffer(); onBytes(b.byteLength); return b; }
+  const reader = res.body.getReader(); const parts = []; let n = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); n += value.length; onBytes(value.length); }
+  const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+  return out.buffer;
+}
+
+class Reader {
+  constructor(buf, q) { this.v = new DataView(buf); this.o = 0; this.q = q; }
+  u8() { return this.v.getUint8(this.o++); }
+  u16() { const x = this.v.getUint16(this.o, true); this.o += 2; return x; }
+  i16() { const x = this.v.getInt16(this.o, true); this.o += 2; return x; }
+  u32() { const x = this.v.getUint32(this.o, true); this.o += 4; return x; }
+  f32() { const x = this.v.getFloat32(this.o, true); this.o += 4; return x; }
+  pts(n) { const a = new Float32Array(n * 2); for (let i = 0; i < n * 2; i++) a[i] = this.i16() * this.q; return a; }
+}
+
+export async function loadAll(base, onProgress) {
+  const totalGuess = 8.6e6; let got = 0; const tick = (b) => { got += b; onProgress && onProgress(Math.min(0.99, got / totalGuess)); };
+  const raw = {};
+  await Promise.all(FILES.map(async (f) => { raw[f] = await fetchProgress(base + f, tick); }));
+  const meta = JSON.parse(new TextDecoder().decode(raw['meta.json']));
+  const q = meta.q;
+  const D = { meta };
+  // terrain: zlib int16 deltas along rows
+  {
+    const t = meta.terrain; const a = new Int16Array(await inflate(raw['terrain.bin']));
+    const h = new Float32Array(t.nx * t.nz);
+    for (let r = 0; r < t.nz; r++) { let acc = 0; for (let c = 0; c < t.nx; c++) { acc += a[r * t.nx + c]; h[r * t.nx + c] = acc * t.scale; } }
+    D.heights = h;
+  }
+  D.treemask = new Uint8Array(await inflate(raw['treemask.bin']));
+  {
+    const R = new Reader(await inflate(raw['roads.bin']), q);
+    const nn = R.u32(), ne = R.u32();
+    const nodes = new Float32Array(nn * 2); for (let i = 0; i < nn * 2; i++) nodes[i] = R.i16() * q;
+    const edges = new Array(ne);
+    for (let i = 0; i < ne; i++) {
+      const a = R.u32(), b = R.u32(), code = R.u8(), fl = R.u8(), mph = R.u8(), w = R.u8() / 4, name = R.u16(), n = R.u16();
+      edges[i] = { a, b, code, fl, mph, w, name, pts: R.pts(n) };
+    }
+    D.roads = { nodes, edges };
+  }
+  {
+    const R = new Reader(await inflate(raw['buildings.bin']), q);
+    const n = R.u32(); const list = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const kr = R.u8(); const h = R.u16() / 10, mh = R.u16() / 10, base = R.u16() / 10, cr = R.u8() / 255, nr = R.u8();
+      const rings = []; for (let k = 0; k < nr; k++) rings.push(R.pts(R.u16()));
+      list[i] = { kind: kr & 15, roof: kr >> 4, h, mh, base, cr, rings };
+    }
+    D.buildings = list;
+  }
+  {
+    const R = new Reader(await inflate(raw['water.bin']), q);
+    const n = R.u32(); const list = [];
+    for (let i = 0; i < n; i++) {
+      const kind = R.u8(), level = R.f32(), nh = R.u8(); const ext = R.pts(R.u16()); const holes = [];
+      for (let k = 0; k < nh; k++) holes.push(R.pts(R.u16()));
+      list.push({ kind, level, ext, holes });
+    }
+    D.water = list;
+  }
+  {
+    const R = new Reader(await inflate(raw['trees.bin']), q);
+    const n = R.u32(); const a = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { a[i * 4] = R.i16() * q; a[i * 4 + 1] = R.i16() * q; a[i * 4 + 2] = R.u8(); a[i * 4 + 3] = R.u8() / 100; }
+    D.trees = a;
+  }
+  {
+    const R = new Reader(await inflate(raw['props.bin']), q);
+    const n = R.u32(); const a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[i * 3] = R.i16() * q; a[i * 3 + 1] = R.i16() * q; a[i * 3 + 2] = R.u8(); }
+    D.props = a;
+  }
+  {
+    const R = new Reader(await inflate(raw['sidewalks.bin']), q);
+    const n = R.u32(); const list = new Array(n), kinds = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { kinds[i] = R.u8(); list[i] = R.pts(R.u16()); }
+    D.sidewalks = list; D.sidewalkKinds = kinds;
+  }
+  D.places = JSON.parse(new TextDecoder().decode(raw['places.json']));
+  onProgress && onProgress(1);
+  return D;
+}

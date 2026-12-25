@@ -1,0 +1,318 @@
+import * as THREE from 'three';
+import { patch, hashInt } from './shared.js';
+
+const CELL = 32;
+const WALL = [
+  [0xb8c4c8, 0xd8d2c0, 0x8fa39a, 0xe9e4d8, 0x6f7f8a, 0xc9b79c, 0x9aa7b3, 0x5d6b66, 0xd6c6a8, 0x7a8a7e],   // houses
+  [0xd8c8a8, 0xc8b8a0, 0xb07860, 0xe0d8c8, 0x9a9488, 0xc0a890],                                       // apartments
+  [0x8ea4b4, 0x7a909e, 0xb8bcc0, 0x9fb0b8, 0xc8c4bc, 0x6c8296],                                       // commercial / office
+  [0xc0c2c0, 0xa8aaa8, 0xd0ccc0, 0x9ca4a8],                                                            // industrial
+  [0xb46e58, 0xc89a78, 0xa8806a, 0xd0b898],                                                            // civic / school
+  [0x9a8670, 0x8c8c88, 0xb8aa90, 0x7c6c5c],                                                            // sheds
+  [0xe0e0dc, 0xc8ccd0],                                                                                // canopies
+  [0xb0b0aa, 0xa0a4a8, 0xc4beb4],                                                                      // other
+];
+const ROOF = [[0x3c3e42, 0x4a4440, 0x2e3236, 0x5a4a3e, 0x445058], [0x50504c, 0x3e4044], [0x6a6c70, 0x585a5e, 0x7c7e80], [0x8a8c8e, 0x707274],
+  [0x5c5856, 0x6a625a], [0x4c4842, 0x5a5650], [0xd8d8d4], [0x646464]];
+
+function obb(ring) {
+  // minimum-area rectangle from the ring's edge directions
+  const n = ring.length / 2; let best = null;
+  for (let k = 0; k < n; k++) {
+    const ax = ring[2 * k], az = ring[2 * k + 1], bx = ring[(2 * k + 2) % (2 * n)], bz = ring[(2 * k + 3) % (2 * n)];
+    let ux = bx - ax, uz = bz - az; const l = Math.hypot(ux, uz); if (l < 0.5) continue; ux /= l; uz /= l;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (let j = 0; j < n; j++) { const x = ring[2 * j], z = ring[2 * j + 1]; const a = x * ux + z * uz, b = -x * uz + z * ux; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+    const area = (a1 - a0) * (b1 - b0);
+    if (!best || area < best.area) best = { area, ux, uz, a0, a1, b0, b1 };
+  }
+  return best;
+}
+function ringArea(r) { let s = 0; const n = r.length / 2; for (let k = 0; k < n; k++) { const j = (k + 1) % n; s += r[2 * k] * r[2 * j + 1] - r[2 * j] * r[2 * k + 1]; } return s / 2; }
+
+export class Buildings {
+  constructor(D, terrain) {
+    this.list = D.buildings; this.T = terrain;
+    const [x0, z0, x1, z1] = D.meta.extent; this.x0 = x0; this.z0 = z0; this.gw = Math.ceil((x1 - x0) / CELL) + 1;
+    this.grid = new Map();
+    for (let bi = 0; bi < this.list.length; bi++) {
+      const b = this.list[bi]; const r = b.rings[0]; let cx = 0, cz = 0; const n = r.length / 2;
+      for (let k = 0; k < n; k++) { cx += r[2 * k]; cz += r[2 * k + 1]; }
+      b.cx = cx / n; b.cz = cz / n; b.area = Math.abs(ringArea(r));
+      if (!(b.kind === 6 && b.mh < 8)) b.mh = 0;     // parts with a raised base start on the ground (no floating slabs)
+      if (b.kind === 6 && b.mh > 2.2) continue;     // canopies you can drive under
+      if (b.h < 1.8) continue;
+      for (let ri = 0; ri < b.rings.length; ri++) {
+        const R = b.rings[ri], m = R.length / 2;
+        for (let k = 0; k < m; k++) {
+          const ax = R[2 * k], az = R[2 * k + 1], bx = R[(2 * k + 2) % (2 * m)], bz = R[(2 * k + 3) % (2 * m)];
+          const c0 = Math.floor((Math.min(ax, bx) - x0) / CELL), c1 = Math.floor((Math.max(ax, bx) - x0) / CELL);
+          const r0 = Math.floor((Math.min(az, bz) - z0) / CELL), r1 = Math.floor((Math.max(az, bz) - z0) / CELL);
+          for (let cz = r0; cz <= r1; cz++) for (let cx2 = c0; cx2 <= c1; cx2++) {
+            const key = cz * this.gw + cx2; let l = this.grid.get(key); if (!l) this.grid.set(key, l = []); l.push(bi, ri, k);
+          }
+        }
+      }
+    }
+  }
+  // circle vs footprint edges. returns null or {nx, nz, depth, b}
+  collide(x, z, r, y = null) {
+    let best = null;
+    const cx0 = Math.floor((x - this.x0) / CELL), cz0 = Math.floor((z - this.z0) / CELL);
+    const seen = new Set();
+    for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+      const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
+      for (let i = 0; i < l.length; i += 3) {
+        const bi = l[i], ri = l[i + 1], k = l[i + 2]; const b = this.list[bi];
+        if (y !== null && (y > b.base + b.h + 0.3 || y + 1.4 < b.base + b.mh)) continue;
+        const R = b.rings[ri], m = R.length / 2;
+        const ax = R[2 * k], az = R[2 * k + 1], bx = R[(2 * k + 2) % (2 * m)], bz = R[(2 * k + 3) % (2 * m)];
+        const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-6;
+        let t = ((x - ax) * dx + (z - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const px = ax + dx * t, pz = az + dz * t; let ddx = x - px, ddz = z - pz; const d = Math.hypot(ddx, ddz);
+        if (d < r) {
+          let nx, nz;
+          if (d > 1e-4) { nx = ddx / d; nz = ddz / d; } else { const L = Math.sqrt(L2); nx = dz / L; nz = -dx / L; }
+          // if the centre is inside this building, push out through this edge
+          let inside = false;
+          if (!seen.has(bi)) { seen.add(bi); inside = this.pointIn(b, x, z); }
+          const depth = inside ? r + d : r - d;
+          if (inside) { nx = -nx; nz = -nz; }
+          if (!best || depth > best.depth) best = { nx, nz, depth, b };
+        }
+      }
+    }
+    return best;
+  }
+  pointIn(b, x, z) {
+    let c = false;
+    for (const R of b.rings) { const m = R.length / 2; for (let k = 0, j = m - 1; k < m; j = k++) { const xi = R[2 * k], zi = R[2 * k + 1], xj = R[2 * j], zj = R[2 * j + 1]; if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) c = !c; } }
+    return c;
+  }
+  buildGeometry(ids) {
+    const pos = [], nor = [], col = [], uv = [], inf = [], idx = [];
+    let base = 0, wallH = 0; const c = new THREE.Color(), rc = new THREE.Color(), boxC = new THREE.Color(0x9a9c9e);
+    const tri = (a, b, cc, n, color, u, kind, hsh, roof) => {
+      pos.push(...a, ...b, ...cc); for (let i = 0; i < 3; i++) { nor.push(...n); col.push(color.r, color.g, color.b); inf.push(kind, hsh, roof, wallH); }
+      uv.push(...u); idx.push(base, base + 1, base + 2); base += 3;
+    };
+    const Z0 = [0, 0, 0, 0, 0, 0];
+    const nrm = (a, b, cc) => { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = cc[0] - a[0], vy = cc[1] - a[1], vz = cc[2] - a[2]; const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
+    for (const bi of ids) {
+      const b = this.list[bi]; const kind = b.kind; const pal = WALL[kind], rp = ROOF[kind];
+      const hsh = hashInt(bi, 7);
+      c.setHex(pal[Math.floor(b.cr * pal.length) % pal.length]); rc.setHex(rp[Math.floor(hsh * rp.length) % rp.length]);
+
+      const y0 = b.mh > 0.5 ? b.base + b.mh : b.base - 1.6, top = b.base + b.h;
+      let roofType = b.roof; let ob = null, roofH = 0;
+      if ((roofType === 3 || roofType === 1 || roofType === 2) && b.rings.length === 1) {
+        ob = obb(b.rings[0]);
+        if (ob && b.area / ob.area > 0.78) { const sh = ob.b1 - ob.b0, lo = ob.a1 - ob.a0; roofH = Math.min(3.2, 0.42 * Math.min(sh, lo)); if (roofType === 3) roofType = hsh < 0.55 ? 1 : 2; }
+        else roofType = 0;
+      } else roofType = 0;
+      const wallTop = top - roofH;
+      const parapet = roofType === 0 && kind >= 1 && kind <= 4 && b.h > 4.5 ? 0.8 : 0;
+      wallH = wallTop + parapet - b.base;
+      // walls
+      for (const R of b.rings) {
+        const m = R.length / 2; let per = 0;
+        for (let k = 0; k < m; k++) {
+          const ax = R[2 * k], az = R[2 * k + 1], bx = R[(2 * k + 2) % (2 * m)], bz = R[(2 * k + 3) % (2 * m)];
+          const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+          const n = [(bz - az) / L, 0, -(bx - ax) / L];
+          const wt = wallTop + parapet;
+          const A = [ax, y0, az], B = [bx, y0, bz], C = [bx, wt, bz], Dd = [ax, wt, az];
+          const v0 = y0 - b.base, v1 = wt - b.base;
+          tri(A, C, B, n, c, [per, v0, per + L, v1, per + L, v0], kind, hsh, 0);
+          tri(A, Dd, C, n, c, [per, v0, per, v1, per + L, v1], kind, hsh, 0);
+          if (parapet) {     // inner face of the parapet, seen from above
+            const ni = [-n[0], 0, -n[2]], Bi = [bx, wallTop, bz], Ai = [ax, wallTop, az], vt = wallTop - b.base;
+            tri(Ai, Bi, C, ni, c, [per, vt, per + L, vt, per + L, v1], kind, hsh, 0);
+            tri(Ai, C, Dd, ni, c, [per, vt, per + L, v1, per, v1], kind, hsh, 0);
+          }
+          per += L;
+        }
+      }
+      // roof
+      if (roofType === 0) {
+        const contour = []; const R = b.rings[0];
+        for (let k = 0; k < R.length / 2; k++) contour.push(new THREE.Vector2(R[2 * k], R[2 * k + 1]));
+        const holes = b.rings.slice(1).map((H) => { const h = []; for (let k = 0; k < H.length / 2; k++) h.push(new THREE.Vector2(H[2 * k], H[2 * k + 1])); return h; });
+        const all = contour.concat(...holes);
+        let tris = [];
+        try { tris = THREE.ShapeUtils.triangulateShape(contour, holes); } catch (e) { tris = []; }
+        for (const [i, j, k] of tris) {
+          const a = [all[i].x, top, all[i].y], bb = [all[j].x, top, all[j].y], cc = [all[k].x, top, all[k].y];
+          const n = nrm(a, bb, cc);
+          if (n[1] < 0) tri(a, cc, bb, [0, 1, 0], rc, [0, 0, 0, 0, 0, 0], kind, hsh, 1); else tri(a, bb, cc, [0, 1, 0], rc, [0, 0, 0, 0, 0, 0], kind, hsh, 1);
+        }
+        if (parapet && b.area > 250 && b.rings.length) {
+          const o2 = obb(b.rings[0]); const nb = Math.min(5, Math.floor(b.area / 350) + 1);
+          for (let q = 0; q < nb && o2; q++) {
+            const ra = hashInt(bi, 31 + q), rb2 = hashInt(bi, 57 + q), rs = hashInt(bi, 83 + q);
+            const a = o2.a0 + (o2.a1 - o2.a0) * (0.2 + 0.6 * ra), bq = o2.b0 + (o2.b1 - o2.b0) * (0.2 + 0.6 * rb2);
+            const x = a * o2.ux - bq * o2.uz, z = a * o2.uz + bq * o2.ux;
+            if (!this.pointIn(b, x, z)) continue;
+            const hx = 0.9 + rs * 1.6, hz = 0.8 + (1 - rs) * 1.4, hh = 1.0 + rs * 1.1;
+            const ex = [o2.ux * hx, o2.uz * hx], ez = [-o2.uz * hz, o2.ux * hz];
+            const cn = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [x + ex[0] * i + ez[0] * j, z + ex[1] * i + ez[1] * j]);
+            for (let k = 0; k < 4; k++) {
+              const [p0x, p0z] = cn[k], [p1x, p1z] = cn[(k + 1) % 4]; const L = Math.hypot(p1x - p0x, p1z - p0z) || 1;
+              const nn = [(p0z - p1z) / L, 0, (p1x - p0x) / L];
+              const a0 = [p0x, top, p0z], b0 = [p1x, top, p1z], c0 = [p1x, top + hh, p1z], d0 = [p0x, top + hh, p0z];
+              const cent = nn[0] * (p0x - x) + nn[2] * (p0z - z) < 0; const N = cent ? nn.map((v) => -v) : nn;
+              if (cent) { tri(a0, c0, b0, N, boxC, Z0, kind, hsh, 1); tri(a0, d0, c0, N, boxC, Z0, kind, hsh, 1); } else { tri(a0, b0, c0, N, boxC, Z0, kind, hsh, 1); tri(a0, c0, d0, N, boxC, Z0, kind, hsh, 1); }
+            }
+            const t0 = cn.map(([px, pz]) => [px, top + hh, pz]);
+            const up = nrm(t0[0], t0[1], t0[2])[1] > 0; if (up) { tri(t0[0], t0[1], t0[2], [0, 1, 0], boxC, Z0, kind, hsh, 1); tri(t0[0], t0[2], t0[3], [0, 1, 0], boxC, Z0, kind, hsh, 1); } else { tri(t0[0], t0[2], t0[1], [0, 1, 0], boxC, Z0, kind, hsh, 1); tri(t0[0], t0[3], t0[2], [0, 1, 0], boxC, Z0, kind, hsh, 1); }
+          }
+        }
+      } else {
+        const { ux, uz } = ob; let { a0, a1, b0, b1 } = ob; const ov = 0.35; a0 -= ov; a1 += ov; b0 -= ov; b1 += ov;
+        const P = (a, bq, y) => [a * ux - bq * uz, y, a * uz + bq * ux];
+        const yE = wallTop - 0.05; const ctr = [b.cx, wallTop, b.cz];
+        const Z6 = [0, 0, 0, 0, 0, 0];
+        const face = (pts, colr) => {
+          const [p, q, r] = pts; let n = nrm(p, q, r);
+          const m = pts.reduce((s_, v) => [s_[0] + v[0] / pts.length, s_[1] + v[1] / pts.length, s_[2] + v[2] / pts.length], [0, 0, 0]);
+          const flip = n[0] * (m[0] - ctr[0]) + n[1] * (m[1] - ctr[1]) * 0.2 + n[2] * (m[2] - ctr[2]) < 0;
+          if (flip) { n = n.map((v) => -v); pts = pts.slice().reverse(); }
+          for (let i = 1; i < pts.length - 1; i++) tri(pts[0], pts[i], pts[i + 1], n, colr, Z6, kind, hsh, 1);
+        };
+        const c0 = P(a0, b0, yE), c1 = P(a1, b0, yE), c2 = P(a1, b1, yE), c3 = P(a0, b1, yE);
+        if ((a1 - a0) >= (b1 - b0)) {
+          const bm = (b0 + b1) / 2, inset = roofType === 2 ? (b1 - b0) / 2 : 0;
+          const r0 = P(a0 + inset, bm, top), r1 = P(a1 - inset, bm, top);
+          face([c0, c1, r1, r0], rc); face([c2, c3, r0, r1], rc);
+          face([c1, c2, r1], roofType === 2 ? rc : c); face([c3, c0, r0], roofType === 2 ? rc : c);
+        } else {
+          const am = (a0 + a1) / 2, inset = roofType === 2 ? (a1 - a0) / 2 : 0;
+          const r0 = P(am, b0 + inset, top), r1 = P(am, b1 - inset, top);
+          face([c0, r0, r1, c3], rc); face([c1, c2, r1, r0], rc);
+          face([c0, c1, r0], roofType === 2 ? rc : c); face([c2, c3, r1], roofType === 2 ? rc : c);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('aB', new THREE.Float32BufferAttribute(inf, 4));
+    g.setIndex(idx); g.computeBoundingSphere();
+    return g;
+  }
+}
+
+export function buildingMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mat = patch(m, {
+    vert: 'attribute vec4 aB; varying vec4 vB; varying vec2 vBUv;',
+    frag: /* glsl */`varying vec4 vB; varying vec2 vBUv; float gWin; float gLit; float gShop;
+      // anti-aliased box pulse on a repeating coordinate (x in cells, edges a..b inside the cell)
+      float apulse(float x, float a, float b, float w) { float f = fract(x); return clamp(smoothstep(a - w, a + w, f) - smoothstep(b - w, b + w, f), 0.0, 1.0); }
+      float aband(float x, float a, float b, float w) { return clamp(smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x), 0.0, 1.0); }
+      vec3 glassCol(float tint) {
+        vec3 V = normalize(vWP - cameraPosition);
+        float ry = V.y;                                   // walls are vertical: the reflected ray keeps V.y
+        vec3 hor = mix(uSkyCol, vec3(0.9, 0.92, 0.95), 0.45);
+        vec3 refl = ry > 0.0 ? mix(hor, uSkyCol * 0.8, clamp(ry * 2.5, 0.0, 1.0)) : mix(hor * 0.55, vec3(0.12, 0.13, 0.13), clamp(-ry * 4.0, 0.0, 1.0));
+        vec3 deep = mix(vec3(0.05, 0.08, 0.1), vec3(0.08, 0.1, 0.08), tint);
+        return mix(deep, refl, 0.55 * (1.0 - uNight * 0.85));
+      }`,
+    colorFrag: /* glsl */`
+      float kind = vB.x > 6.5 ? 2.0 : vB.x; float hs = vB.y; float isRoof = vB.z, wallH = vB.w; // isRoof = vB.z, wallH = vB.w;
+      float mat = fract(hs * 17.13);
+      gWin = 0.0; gLit = 0.0; gShop = 0.0;
+      if (isRoof > 0.5) {
+        diffuseColor.rgb *= 0.82 + 0.28 * fbm(vWP.xz * 0.45);
+      } else {
+        float u = vBUv.x, v = vBUv.y;
+        float fu = fwidth(u), fv = fwidth(v);
+        float far = smoothstep(0.06, 0.3, max(fu, fv));           // metres per pixel: blend detail away
+        vec3 base = diffuseColor.rgb * (0.92 + 0.12 * vnoise(vec2(u * 0.35, v * 0.35) + hs * 40.0));
+        float flatTop = step(0.5, kind) * step(kind, 4.5);
+        // material texture
+        if (kind < 0.5) {                                          // lap siding
+          float lap = apulse(v / 0.24, 0.0, 0.12, fv / 0.24 * 0.8);
+          base *= 1.0 - 0.07 * lap * (1.0 - far);
+          base = mix(base, vec3(0.42, 0.42, 0.4), aband(v, -9.0, 0.45, fv));      // foundation
+        } else if ((kind < 1.5 && mat < 0.5) || (kind > 3.5 && kind < 4.5)) {      // brick
+          float course = floor(v / 0.09); float bx = (u + mod(course, 2.0) * 0.11) / 0.22;
+          float mortar = max(apulse(v / 0.09, 0.0, 0.14, fv / 0.09), apulse(bx, 0.0, 0.07, fu / 0.22));
+          base = mix(base * mix(vec3(1.05, 0.72, 0.6), vec3(0.95, 0.8, 0.7), mat), base, 0.25);
+          base *= 1.0 + (hash12(vec2(floor(bx), course)) - 0.5) * 0.14 * (1.0 - far);
+          base = mix(base, vec3(0.7, 0.68, 0.64), mortar * 0.45 * (1.0 - far));
+        } else if (kind > 2.5 && kind < 3.5) {                     // corrugated metal
+          float rib = 0.5 + 0.5 * sin(u / 0.32 * 6.2832);
+          base *= 1.0 - 0.12 * rib * (1.0 - smoothstep(0.02, 0.1, fu));
+        }
+        // floors and windows
+        float fh = kind < 0.5 ? 2.9 : kind < 1.5 ? 3.0 : 3.8;
+        float g0 = kind < 0.5 ? 0.0 : 4.3;                         // ground floor height (shops) for non-houses
+        bool shop = (kind > 1.5 && kind < 2.5) || (kind < 1.5 && kind > 0.5 && mat > 0.62) || (kind > 3.5 && kind < 4.5 && mat > 0.5);
+        if (!shop) g0 = 0.0;
+        float top = wallH - (flatTop > 0.5 ? 1.0 : 0.2);
+        vec3 col = base;
+        if (kind < 4.5 && kind != 3.0 && v > g0 + 0.2 && v < top) {
+          float ws = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4;
+          float curtain = (kind > 1.5 && kind < 2.5 && mat < 0.55) ? 1.0 : 0.0;
+          float ribbon = (kind > 1.5 && kind < 2.5 && mat >= 0.55 && mat < 0.8) ? 1.0 : 0.0;
+          float yy = (v - g0) / fh, xx = u / ws;
+          float wx = fu / ws * 0.9, wy = fv / fh * 0.9;
+          vec2 cellId = vec2(floor(xx), floor(yy));
+          float wx0 = curtain > 0.5 ? 0.03 : ribbon > 0.5 ? 0.0 : kind < 0.5 ? 0.27 : 0.22;
+          float wy0 = curtain > 0.5 ? 0.26 : kind < 0.5 ? 0.3 : 0.3, wy1 = curtain > 0.5 ? 0.98 : 0.82;
+          float win = (ribbon > 0.5 ? 1.0 : apulse(xx, wx0, 1.0 - wx0, wx)) * apulse(yy, wy0, wy1, wy);
+          if (kind < 0.5) win *= step(0.32, hash12(cellId + hs * 91.0));
+          float trimW = kind < 0.5 ? 0.06 : 0.035;                  // window frame / trim
+          float frame = (ribbon > 0.5 ? 1.0 : apulse(xx, wx0 - trimW, 1.0 - wx0 + trimW, wx)) * apulse(yy, wy0 - trimW * 1.4, wy1 + trimW, wy) - win;
+          float sill = (ribbon > 0.5 ? 0.0 : 1.0) * apulse(xx, wx0 - 0.04, 1.0 - wx0 + 0.04, wx) * apulse(yy, wy0 - 0.07, wy0 - 0.02, wy);
+          float avg = curtain > 0.5 ? 0.7 : ribbon > 0.5 ? 0.45 : kind < 0.5 ? 0.2 : 0.28;
+          win = mix(win, avg, far); frame = mix(clamp(frame, 0.0, 1.0), 0.0, far);
+          vec3 trimCol = kind < 0.5 ? vec3(0.92, 0.91, 0.87) : curtain > 0.5 ? vec3(0.32, 0.36, 0.4) : base * 0.72;
+          col = mix(col, trimCol, max(frame, sill) * 0.9);
+          float tint = hash12(cellId * 0.37 + hs);
+          col = mix(col, glassCol(tint) * (0.85 + 0.3 * tint), win);
+          if (curtain > 0.5) col = mix(col, base * 0.55 + vec3(0.03, 0.04, 0.05), (1.0 - win) * 0.6);
+          gWin = win;
+          float r = hash12(cellId * 1.7 + hs * 133.0);
+          gLit = win * mix(step(0.38, r) * (0.6 + 0.6 * hash12(cellId + 3.1)), 0.45, far);
+        }
+        if (kind > 2.5 && kind < 3.5 && wallH > 4.0) {          // warehouse: high strip windows and roll-up doors
+          float strip = aband(v, wallH - 2.2, wallH - 1.3, fv) * apulse(u / 6.0, 0.1, 0.9, fu / 6.0);
+          col = mix(col, mix(glassCol(0.5), vec3(0.5), far * 0.5), strip * 0.9);
+          float door = aband(v, -2.0, 4.2, fv) * apulse(u / 15.0 + hs, 0.38, 0.62, fu / 15.0) * step(0.4, hash12(vec2(floor(u / 15.0 + hs), hs)));
+          float slats = 1.0 - 0.12 * apulse(v / 0.3, 0.0, 0.15, fv / 0.3) * (1.0 - far);
+          col = mix(col, vec3(0.62, 0.62, 0.6) * slats, door);
+          gLit = strip * 0.3 * step(0.5, hash12(vec2(floor(u / 6.0), hs)));
+        }
+        if (g0 > 0.0 && v < g0) {                                   // shopfronts
+          float bay = u / 3.2; float wb = fu / 3.2 * 0.9;
+          float glass = apulse(bay, 0.05, 0.95, wb) * aband(v, 0.45, 3.25, fv);
+          float sign = aband(v, 3.45, 4.15, fv);
+          vec3 signCol = vec3(hash12(vec2(hs, 1.0)), hash12(vec2(hs, 2.0)), hash12(vec2(hs, 3.0)));
+          signCol = mix(vec3(0.15), signCol, 0.75) * 0.8;
+          col = mix(base * 0.55, vec3(0.2, 0.21, 0.22), 0.5);                   // frames / pillars
+          col = mix(col, signCol, sign);
+          col = mix(col, glassCol(0.3) * 1.1 + vec3(0.05, 0.04, 0.02), glass);
+          col = mix(col, base, far * 0.5);
+          gShop = glass; gWin = glass * 0.6;
+        }
+        if (flatTop > 0.5) {                                          // cornice / parapet cap
+          float cap = aband(v, wallH - 0.45, wallH + 1.0, fv);
+          float shadowLine = aband(v, wallH - 0.62, wallH - 0.45, fv);
+          col = mix(col, base * 1.15 + 0.05, cap);
+          col *= 1.0 - 0.35 * shadowLine;
+        }
+        diffuseColor.rgb = col;
+      }`,
+    emissive: /* glsl */`
+      vec3 warm = mix(vec3(1.0, 0.72, 0.38), vec3(0.75, 0.85, 1.0), step(0.8, fract(vB.y * 13.0)));
+      totalEmissiveRadiance += warm * gLit * uNight * 0.6 + vec3(1.0, 0.8, 0.55) * gShop * uNight * 0.5;
+      totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 1.2 * (1.0 - vB.z) * smoothstep(8.0, 0.0, vBUv.y);`,
+  });
+  const old = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vB = aB; vBUv = uv;'); };
+  return mat;
+}
