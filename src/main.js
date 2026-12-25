@@ -276,6 +276,7 @@ async function boot() {
   function frame(now) {
     if (window.__rr && window.__rr.paused) { last = now; requestAnimationFrame(frame); return; }
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    input.poll();
     U.uTime.value = now / 1000;
     if (state === 'play' || state === 'menu' || state === 'over') {
       if (state === 'play') {

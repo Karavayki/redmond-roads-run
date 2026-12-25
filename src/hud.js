@@ -12,7 +12,8 @@ export class Hud {
     const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
     x.fillStyle = '#1d2a22'; x.fillRect(0, 0, W, H);
     x.fillStyle = '#2c5a78';
-    for (const w of world.D.water) { if (w.kind) continue; x.beginPath(); for (let k = 0; k < w.ext.length; k += 2) { const px = (w.ext[k] - x0) / S, pz = (w.ext[k + 1] - z0) / S; k ? x.lineTo(px, pz) : x.moveTo(px, pz); } x.closePath(); x.fill(); }
+    for (const w of world.D.water) { if (w.kind === 1) continue;   // pools are too small to show; lakes (2) and rivers (0) are drawn
+      x.beginPath(); for (let k = 0; k < w.ext.length; k += 2) { const px = (w.ext[k] - x0) / S, pz = (w.ext[k + 1] - z0) / S; k ? x.lineTo(px, pz) : x.moveTo(px, pz); } x.closePath(); x.fill(); }
     x.fillStyle = '#3a4448';
     for (const b of world.B.list) { if (b.area < 60) continue; const r = b.rings[0]; x.beginPath(); for (let k = 0; k < r.length; k += 2) { const px = (r[k] - x0) / S, pz = (r[k + 1] - z0) / S; k ? x.lineTo(px, pz) : x.moveTo(px, pz); } x.closePath(); x.fill(); }
     const cols = ['#ffd27a', '#ffd27a', '#f6e7b8', '#eadcb4', '#d8d2c0', '#b8b6ae', '#a8a6a0', '#7c7c78', '#6c6c68'];

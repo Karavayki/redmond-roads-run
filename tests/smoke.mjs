@@ -119,6 +119,8 @@ s = await ev(() => { const r = window.__rr, g = r.game, d = g.order.dest; const 
 check(s.ph === 'deliver', 'blasting through the drop-off at speed does not deliver');
 s = await ev(() => { const r = window.__rr, g = r.game, d = g.order.dest; const t0 = g.time, s0 = g.score; r.car.place(d.x + 3, d.z + 3, 0); r.sim(0.2, {}); return { n: g.deliveries, dscore: g.score - s0, dt: g.time - t0, ph: g.phase, offers: g.offers.length }; });
 check(s.n === 1 && s.dscore > 30 && s.dt > 5 && s.ph === 'choose' && s.offers >= 1, 'stopping at the green beacon delivers, pays and adds time', `+${s.dscore} points, +${s.dt.toFixed(0)} s`);
+s = await ev(() => { const r = window.__rr, g = r.game; r.sim(2.5, {}); return { ok: !!g.routeTarget && g.offers.includes(g.routeTarget), stillOld: !!g.routeTarget && !g.offers.includes(g.routeTarget) }; });
+check(s.ok, 'after a delivery the arrow and route point to an order offer, not the stop just finished', JSON.stringify(s));
 await shot('03-delivered');
 
 // smashing a fire hydrant (try a few, approaching from 8 m straight at it)
@@ -150,7 +152,17 @@ s = await ev(() => {
   c.assist = was;
   return { near: r.game.runStats.near - m0, hits: 0 };
 });
-check(s.near >= 1, 'passing close to a car at speed scores a near miss');
+check(s.near === 1, 'passing close to a car at speed scores exactly one near miss', `${s.near} counted`);
+
+// the nitro gauge shows the tank, and a new run starts with it full
+s = await ev(() => { const r = window.__rr; r.car.nitro = 100; r.render(0.1); const w = document.querySelector('#nitrow i').getBoundingClientRect().width; r.car.nitro = 0; return { w }; });
+check(s.w > 100, 'the nitro gauge fills when the tank is full', `${s.w.toFixed(0)} px wide`);
+// the minimap shows Lake Sammamish as water
+s = await ev(() => { const r = window.__rr, m = r.hud.map, W = r.world; const lake = W.D.water.filter((w) => w.kind === 2).sort((a, b) => (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1]) - (a.bb[2] - a.bb[0]) * (a.bb[3] - a.bb[1]))[0];
+  let n = 0, wet = 0; for (let k = 0; k < 400 && n < 40; k++) { const px = lake.bb[0] + (lake.bb[2] - lake.bb[0]) * ((k * 0.618) % 1), pz = lake.bb[1] + (lake.bb[3] - lake.bb[1]) * ((k * 0.382 + 0.5) % 1); if (W.water.at(px, pz) !== lake || W.R.nearest(px, pz, 30)) continue; n++;
+    const d = m.c.getContext('2d').getImageData(Math.floor((px - m.x0) / m.S), Math.floor((pz - m.z0) / m.S), 1, 1).data; if (d[2] > 100 && d[2] > d[0] + 40) wet++; }
+  return { n, wet }; });
+check(s.n >= 20 && s.wet === s.n, 'the minimap shows Lake Sammamish as water', `${s.wet} of ${s.n} lake points blue`);
 
 // a jump: dropping in from a height lands with an air bonus
 s = await ev(() => { const r = window.__rr, c = r.car; c.place(c.x, c.z, c.yaw); c.y += 9; c.grounded = false; c.vx = -Math.sin(c.yaw) * 20; c.vz = -Math.cos(c.yaw) * 20; const s0 = r.game.score; for (let i = 0; i < 20; i++) r.sim(0.1, {}); return { d: r.game.score - s0, air: r.game.best.air }; });
@@ -176,6 +188,17 @@ check(s.st === 'over' && s.over && s.best === s.score && s.cash >= s.score, 'run
 await shot('04-over');
 
 // daily route is the same for everyone today
+// a run started after using up the nitro begins with a full tank
+s = await ev(async () => { const r = window.__rr; r.car.nitro = 0; await r.startRun('rush'); return { n: r.car.nitro }; });
+check(s.n === 100, 'every run starts with a full nitro tank', `${s.n}`);
+// gamepad Start pauses and resumes, Y puts the car back on the road (the pad is read every frame, in every state)
+s = await ev(async () => { const r = window.__rr, pad = { connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  const was = navigator.getGamepads; navigator.getGamepads = () => [pad]; const wasPaused = r.paused; r.paused = false;
+  const frames = (n) => new Promise((res) => { let k = 0; const f = () => (++k >= n ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+  const tap = async (b) => { pad.buttons[b].pressed = true; await frames(3); pad.buttons[b].pressed = false; await frames(3); };
+  await frames(3); const s0 = r.state; await tap(9); const s1 = r.state; await tap(9); const s2 = r.state;
+  navigator.getGamepads = was; r.paused = wasPaused; return { s0, s1, s2 }; });
+check(s.s0 === 'play' && s.s1 === 'pause' && s.s2 === 'play', 'the gamepad Start button pauses and resumes', JSON.stringify(s));
 s = await ev(async () => { const r = window.__rr; await r.startRun('daily'); const a = [r.car.x, r.car.z, r.game.offers.map((o) => o.name).join()]; await r.startRun('daily'); const b = [r.car.x, r.car.z, r.game.offers.map((o) => o.name).join()]; return a.join() === b.join(); });
 check(s, 'the daily route starts the same way every time today');
 

@@ -86,7 +86,7 @@ export class Game {
       if (cand) n = cand;
     }
     if (!n) n = R.nearest(-2500, 200, 400, R.driveable);
-    car.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz));
+    car.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); car.nitro = 100;   // every run starts with a full tank
     this.startHour = mode === 'free' ? this.sky.hour : [7.4, 11.5, 15.8, 17.6, 18.3, 19.4, 21.5][Math.floor(this.rng() * 7)];
     this.sky.hour = this.startHour;
     this.makeOffers(car.x, car.z);
@@ -186,14 +186,14 @@ export class Game {
         const d = Math.hypot(p.x - car.x, p.z - car.z);
         if (d < 14) { if (slow) { this.takeOrder(p); return; } else if (!this._hintT || this.elapsed - this._hintT > 3) { this._hintT = this.elapsed; this.hud.toast('Slow down to grab the order!', 'warn'); } }
       }
-      if (!this.routeTarget || this.routeT <= 0) {
+      if (!this.routeTarget || this.routeT <= dt) {          // re-pick the nearest offer whenever the route is refreshed
         let best = null, bd = 1e9; for (const p of this.offers) { const d = Math.hypot(p.x - car.x, p.z - car.z); if (d < bd) { bd = d; best = p; } }
         this.routeTarget = best;
       }
     } else if (this.phase === 'deliver') {
       const p = this.order.dest; const d = Math.hypot(p.x - car.x, p.z - car.z);
       this.order.left -= dt;
-      if (d < 14) { if (slow) this.deliver(); else if (!this._hintT || this.elapsed - this._hintT > 3) { this._hintT = this.elapsed; this.hud.toast('Slow down to hand it over!', 'warn'); } }
+      if (d < 14) { if (slow) { this.deliver(); return; } else if (!this._hintT || this.elapsed - this._hintT > 3) { this._hintT = this.elapsed; this.hud.toast('Slow down to hand it over!', 'warn'); } }
       this.routeTarget = p;
     }
     // route

@@ -125,8 +125,9 @@ export class Traffic {
           player.x -= nx * (2.6 - d) * 0.6; player.z -= nz * (2.6 - d) * 0.6;
         } else if (c.knock <= 0) {
           const relSp = Math.hypot(player.vx + Math.sin(c.yaw) * c.v, player.vz + Math.cos(c.yaw) * c.v);
-          if (d < 4.6 && relSp > 13) c.near = true;
-          if (c.near && d > c.prevD && d > 2.6) { c.near = false; if (c.prevD < 4.6) events.push({ type: 'near', d: c.prevD, speed: relSp }); }
+          if (d > 4.6) c.nearScored = false;                        // clear of the car again: the next pass can score
+          if (d < 4.6 && relSp > 13 && !c.nearScored) c.near = true;
+          if (c.near && d > c.prevD && d > 2.6) { c.near = false; if (c.prevD < 4.6) { c.nearScored = true; events.push({ type: 'near', d: c.prevD, speed: relSp }); } }   // one pass, one near miss
         }
       }
       c.prevD = d;
