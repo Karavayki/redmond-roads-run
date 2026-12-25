@@ -469,7 +469,8 @@ export function junctionMaterial() {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   return patch(m, { colorFrag: /* glsl */`
       float n = fbm(vWP.xz * 0.35);
-      diffuseColor.rgb = vec3(0.075, 0.078, 0.085) * (0.85 + 0.3 * n);` });
+      diffuseColor.rgb = vec3(0.075, 0.078, 0.085) * (0.85 + 0.3 * n);`,
+    emissive: 'totalEmissiveRadiance += lampLight(vWP) * (diffuseColor.rgb * 3.0 + 0.3);' });   // street lamps, as on the road
 }
 export function roadMaterial() {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
