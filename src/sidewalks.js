@@ -7,6 +7,22 @@ const HW = 0.95, TOP = 0.12, DROP = 0.9;   // curb faces reach well below the gr
 
 export class Sidewalks {
   constructor(D, terrain, roads) { this.list = D.sidewalks || []; this.kinds = D.sidewalkKinds || new Uint8Array(this.list.length); this.T = terrain; this.R = roads; }
+  // is (x, z) on a sidewalk or path, with a margin? (a coarse grid of the lines, built on first use)
+  near(x, z, m = 0.5) {
+    const C = 16;
+    if (!this._g) { this._g = new Map(); this.list.forEach((p, id) => { for (let k = 0; k < p.length / 2 - 1; k++) {
+      const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
+      for (let i = Math.floor(Math.min(az, bz) / C) - 1; i <= Math.floor(Math.max(az, bz) / C) + 1; i++) for (let j = Math.floor(Math.min(ax, bx) / C) - 1; j <= Math.floor(Math.max(ax, bx) / C) + 1; j++) {
+        const key = i * 100003 + j; let l = this._g.get(key); if (!l) this._g.set(key, l = []); l.push(id, k); } } }); }
+    const l = this._g.get(Math.floor(z / C) * 100003 + Math.floor(x / C)); if (!l) return false;
+    for (let q = 0; q < l.length; q += 2) {
+      const id = l[q], k = l[q + 1], p = this.list[id], kind = this.kinds[id], hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8;
+      const ax = p[2 * k], az = p[2 * k + 1], dx = p[2 * k + 2] - ax, dz = p[2 * k + 3] - az, L2 = dx * dx + dz * dz || 1e-6;
+      let t = ((x - ax) * dx + (z - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < hw + m) return true;
+    }
+    return false;
+  }
   // the drawn vertices of one sidewalk or path: [x, z, s, y] every 3 m, with ok = false where the piece would run
   // over a road (it is left out there). The top sits a little over the ground right under it: the highest drawn
   // ground across its width and half way to the next vertex each way, plus 12 cm for a sidewalk (6 cm for a path), so

@@ -9,6 +9,7 @@ import { Hud } from './hud.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
 import { U } from './shared.js';
+import { Grass } from './grass.js';
 import { PROP_INFO } from './props.js';
 import { store } from './store.js';
 
@@ -52,6 +53,7 @@ async function boot() {
   addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
   const world = new World(D, scene, landTex);
+  const grass = new Grass(scene, world, landTex.image);   // tufts near the camera
   world.kit.setA2C(!!renderer.getContext().getContextAttributes().antialias);   // clean alpha edges on foliage where MSAA is on
   world.kit.bakeImpostors(renderer);
   const sky = new Sky(scene, renderer);
@@ -202,6 +204,7 @@ async function boot() {
     world.viewDist = q.view; world.treeNear = q.treeNear; const td = q === QUALITY.low ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
     traffic.max = q.traffic; camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
     U.uSkyAmt.value = U.uBumpAmt.value = q === QUALITY.low ? 0 : 1;   // Low keeps the plain light and flat surfaces
+    grass.on = q !== QUALITY.low; grass.density = q === QUALITY.med ? 0.55 : 1;
   };
   const applyQuality = (name) => {
     qName = name; store.set('rrr.quality', name); setLevel(QUALITY[name === 'auto' ? guessQuality() : name]);
@@ -315,6 +318,7 @@ async function boot() {
     updateCamera(dt, state === 'menu');
     env();
     world.update(camera.position.x, camera.position.z, 5);
+    grass.update(camera.position.x, camera.position.z);
     renderer.render(scene, camera);
     input.endFrame();
     if (qName === 'auto' && state === 'play') { const ft = dt * 1000; slowT = ft > 36 ? slowT + dt : Math.max(0, slowT - dt * 0.5); if (slowT > 3) { slowT = 0; const cur = Object.keys(QUALITY).find((k) => QUALITY[k] === q); const nxt = cur === 'high' ? 'med' : 'low'; if (cur !== 'low') { setLevel(QUALITY[nxt]); hud.toast(`Graphics lowered to ${nxt === 'med' ? 'Medium' : 'Low'} for speed`); } } }
@@ -325,10 +329,10 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { world, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) car.step(STEP, I); const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
-    render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };
+    render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };
 }
 
 boot().catch((e) => { console.error(e); const t = document.querySelector('#loadtxt'); if (t) t.textContent = 'Sorry, the game could not start: ' + e.message; });
