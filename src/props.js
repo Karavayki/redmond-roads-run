@@ -55,7 +55,7 @@ export function propMaterial() {
 export class Props {
   constructor(D, terrain, roads, scene) {
     this.T = terrain; this.roads = roads; this.scene = scene;
-    this.p = D.props; this.n = this.p.length / 3;
+    this.p = this.clearRoads(D.props, roads); this.n = this.p.length / 3;
     this.broken = new Uint8Array(this.n);
     this.grid = new Map(); const C = 16; this.C = C;
     for (let i = 0; i < this.n; i++) { const key = Math.floor(this.p[3 * i] / C) * 100003 + Math.floor(this.p[3 * i + 1] / C); let l = this.grid.get(key); if (!l) this.grid.set(key, l = []); l.push(i); }
@@ -72,6 +72,33 @@ export class Props {
       } else this.yaw[i] = hashInt(i, 3) * 6.283;
     }
     this.initSpray();
+  }
+  // No post, hydrant, bench or sign stands on a road or in a junction. One that does is moved the short way to
+  // just past the kerb (or onto a median wide enough to hold it); if that lands on another road or next to
+  // another object, it is removed. Returns the cleaned list; the counts are kept for the play-test.
+  clearRoads(src, roads) {
+    const out = []; const placed = new Map(); const C = 4; let moved = 0, removed = 0, before = 0;
+    const key = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C);
+    const crowded = (x, z) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = placed.get(key(x, z) + a * 100003 + b); if (l) for (const [px, pz] of l) if (Math.hypot(px - x, pz - z) < 0.9) return true; } return false; };
+    for (let i = 0; i < src.length / 3; i++) {
+      let x = src[3 * i], z = src[3 * i + 1]; const t = src[3 * i + 2];
+      const m = PROP_INFO[t].r + 0.35;
+      let hit = roads.blocks(x, z, m), ok = !hit;
+      if (hit) {
+        before++;
+        for (let it = 0; it < 4 && hit; it++) {
+          if (hit.kind === 'road') { const d = hit.out - hit.across + Math.sign(hit.out) * 0.05; x += -hit.uz * d; z += hit.ux * d; }
+          else { const dx = x - hit.nx, dz = z - hit.nz, l = Math.hypot(dx, dz) || 1; x = hit.nx + dx / l * (hit.r + 0.05); z = hit.nz + dz / l * (hit.r + 0.05); }
+          hit = roads.blocks(x, z, m);
+        }
+        ok = !hit && !crowded(x, z) && Math.hypot(x - src[3 * i], z - src[3 * i + 1]) < 14;
+        if (ok) moved++; else removed++;
+      } else if (crowded(x, z)) { ok = false; }
+      if (!ok) continue;
+      out.push(x, z, t); const k = key(x, z); let l = placed.get(k); if (!l) placed.set(k, l = []); l.push([x, z]);
+    }
+    this.roadStats = { onRoadBefore: before, moved, removed };
+    return Float32Array.from(out);
   }
   chunkMeshes(ids) {
     const by = Array.from({ length: 10 }, () => []);

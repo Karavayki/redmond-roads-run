@@ -43,7 +43,8 @@ export function buildCarModel(spec, paint) {
   const dark = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.7, metalness: 0.1 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.3 });
   const chrome = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.18, metalness: 1.0 });
-  const add = (geo, mat, x, y, z, shadow = false) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = shadow; root.add(m); return m; };
+  const bodyG = new THREE.Group(); root.add(bodyG);    // the body leans under braking and cornering; the wheels stay on the road
+  const add = (geo, mat, x, y, z, shadow = false) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = shadow; bodyG.add(m); return m; };
   const body = add(profileGeo(P.body, spec.wid, 0.12, 0.2), bodyMat, 0, lift, 0, true);
   const cab = add(profileGeo(P.cab, spec.wid * 0.84, 0.1, 0.22), glass, 0, lift, 0, true);
   const top = P.cab.reduce((a, p) => Math.max(a, p[1]), 0);
@@ -100,7 +101,7 @@ export function buildCarModel(spec, paint) {
     // dark wheel-arch liner above each wheel
     add(new THREE.CylinderGeometry(wr + 0.08, wr + 0.08, 0.06, 14, 1, true, Math.PI, Math.PI).rotateZ(Math.PI / 2), dark, x * (spec.wid / 2 - 0.02), wr, z);
   }
-  root.userData = { wheels, tailMat, headMat, wr, bodyMat };
+  root.userData = { wheels, tailMat, headMat, wr, bodyMat, body: bodyG };
   return root;
 }
 
@@ -114,8 +115,26 @@ export class Car {
     this.pitch = 0; this.roll = 0; this.bodyPitch = 0; this.bodyRoll = 0; this.lastAl = 0; this.lastAf = 0;
     this.events = [];
     this.wheelSpin = 0;
+    // wheel contact points, matching buildCarModel: half track and half wheelbase
+    const ww = spec.shape === 'gt' ? 0.3 : 0.26;
+    this.tw = spec.wid / 2 - ww / 2 + 0.06; this.wz = spec.len / 2 - (spec.shape === 'van' ? 0.78 : 0.72);
+    this.wh = [0, 0, 0, 0]; this.pitchT = 0; this.rollT = 0;
   }
-  place(x, z, yaw) { this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.y = this.W.ground(x, z, 9999).y; this.grounded = true; this.air = 0; this.inWater = 0; }
+  // heights of the drawn surface under the four tyres (front left, front right, rear left, rear right);
+  // sets the body height, pitch and roll that put all four on it
+  wheels(yHint) {
+    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), fx = -sy, fz = -cy, rx = cy, rz = -sy, h = this.wh;
+    let k = 0;
+    for (const f of [this.wz, -this.wz]) for (const r of [-this.tw, this.tw]) h[k++] = this.W.surfaceY(this.x + fx * f + rx * r, this.z + fz * f + rz * r, yHint);
+    // tilt so the rotated wheels rise exactly by the height difference (asin, not atan: steep drives stay exact)
+    this.pitchT = Math.asin(Math.max(-0.9, Math.min(0.9, ((h[0] + h[1]) - (h[2] + h[3])) / (4 * this.wz))));
+    this.rollT = Math.asin(Math.max(-0.9, Math.min(0.9, ((h[1] + h[3]) - (h[0] + h[2])) / (4 * this.tw * Math.cos(this.pitchT)))));
+    // a twisted surface (four heights not on one plane): each wheel's suspension takes up its share
+    const tw = (h[0] - h[1] - h[2] + h[3]) / 4, res = this.whRes || (this.whRes = [0, 0, 0, 0]);
+    res[0] = tw; res[1] = -tw; res[2] = -tw; res[3] = tw;
+    return (h[0] + h[1] + h[2] + h[3]) / 4;
+  }
+  place(x, z, yaw) { this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.y = this.wheels(this.W.ground(x, z, 9999).y + 0.5); this.pitch = this.pitchT; this.roll = this.rollT; this.grounded = true; this.air = 0; this.inWater = 0; }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwd() { return -(this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw)); }
   step(dt, inp) {
@@ -141,11 +160,10 @@ export class Car {
       }
       a -= 0.0009 * vf * Math.abs(vf) + Math.sign(vf) * (off ? 2.4 : 0.35) + (g.water ? vf * 1.6 : 0);
       if (inp.handbrake) a -= Math.sign(vf) * 4.5;
-      // gravity along the slope
-      this.W.normal(this.x, this.z, tmpN);
+      // gravity along the slope of the surface under the tyres
       const gs = 15;
-      a += (tmpN.x * fx + tmpN.z * fz) * gs;
-      vl += (tmpN.x * rx + tmpN.z * rz) * gs * dt * 0.5;
+      a -= Math.sin(this.pitchT) * gs;
+      vl -= Math.sin(this.rollT) * gs * dt * 0.5;
       vf += a * dt;
       if (Math.abs(vf) < 0.15 && !inp.throttle && !inp.brake) vf *= 0.8;
       // lateral grip: handbrake / high slip angle -> drift
@@ -181,6 +199,8 @@ export class Car {
     this.W.collide(this, ox, oz);
     // vertical
     const ng = this.W.ground(this.x, this.z, this.y);
+    const wy = this.wheels(this.y + 1.2);
+    if (!ng.water) ng.y = wy;
     const G = 16;
     if (this.grounded) {
       const cand = this.y + this.vy * dt - 0.5 * G * dt * dt;
@@ -198,10 +218,8 @@ export class Car {
   }
   // body orientation for drawing
   pose(dt) {
-    const n = this.W.normal(this.x, this.z, tmpN);
-    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
-    const tp = Math.atan2(-(n.x * -sy + n.z * -cy), n.y), tr = Math.atan2(-(n.x * cy - n.z * sy), n.y);
-    const k = Math.min(1, dt * (this.grounded ? 12 : 1.5));
+    const tp = this.pitchT, tr = this.rollT;
+    const k = Math.min(1, dt * (this.grounded ? 30 : 1.5));
     this.pitch += ((this.grounded ? tp : this.pitch - 0.3 * dt) - this.pitch) * k;
     this.roll += ((this.grounded ? tr : this.roll) - this.roll) * k;
     const kb = Math.min(1, dt * 6);

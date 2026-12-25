@@ -166,18 +166,50 @@ def name_index(n):
     if n not in name_ix: name_ix[n] = len(names); names.append(n)
     return name_ix[n]
 road_lines_for_trees = []
-for sid, sub, cl, subc, cons, flags, lv, spd, nm, g in zip(seg["id"], seg["subtype"], seg["class"], seg["subclass"], seg["connectors"],
-                                                          seg["road_flags"], seg["level_rules"], seg["speed_limits"], seg["names"], seg["geometry"]):
+# One-way carriageways: Overture marks them with an access restriction "denied when heading backward" (or forward).
+# Each one-way edge is stored pointing the way traffic may go. Lanes are not in this release, so a one-way
+# carriageway gets a lane count by road class and a width that fits it.
+ONEWAY_LANES = {0: 3, 1: 2, 2: 2, 3: 2, 4: 1}
+def oneway_of(ar):
+    for r in ar or []:
+        w = r.get("when") or {}
+        if r.get("access_type") != "denied" or not w.get("heading") or r.get("between"): continue
+        if w.get("mode") and not set(w["mode"]) & {"motor_vehicle", "car", "vehicle"}: continue
+        if w.get("during") or w.get("using") or w.get("recognized"): continue
+        return 1 if w["heading"] == "backward" else -1
+    return 0
+seg_ar = read("segment", ["access_restrictions"])["access_restrictions"]
+oneway_before = collections.Counter()
+for sid, sub, cl, subc, cons, flags, lv, spd, nm, g, ar in zip(seg["id"], seg["subtype"], seg["class"], seg["subclass"], seg["connectors"],
+                                                          seg["road_flags"], seg["level_rules"], seg["speed_limits"], seg["names"], seg["geometry"], seg_ar):
     if sub != "road": continue
     geom = tr(shapely.from_wkb(g))
     if cl in PATHS:
         fill_geom(geom, 191, max(1, 2.2 / PX), rdr); continue
     if cl not in DRIVE: continue
     code, width = DRIVE[cl]
+    ow = oneway_of(ar)
+    link = subc == "link" or any("is_link" in f["values"] for f in flags or [])
+    minor = subc in ("driveway", "parking_aisle", "alley")
     if subc == "driveway": width = 3.6
     elif subc == "parking_aisle": width = 6.0
     elif subc == "alley": width = 4.0
-    elif subc == "link": width = 7.5
+    lanes = 0
+    if ow and code <= 6 and not minor:
+        lanes = 1 if link else ONEWAY_LANES.get(code, 1)
+        width = lanes * 3.5 + (2.6 if code == 0 else 1.2)
+        if code <= 4 or link: oneway_before["one-way pieces drawn as two-way with a centre line"] += 1
+    elif link: lanes = 2; width = 7.5
+    elif code <= 3: lanes = 4 if width >= 9.5 else 2
+    elif code <= 6: lanes = 2
+    else: lanes = 1
+    # road markings: 0 none, 1 double yellow centre + white edges + lane lines, 2 dashed yellow centre,
+    # 3 one-way (yellow left edge, white right edge, dashed white between lanes), 4 white edges only (two-way ramps)
+    if ow and (code <= 4 or link) and not minor: mode = 3
+    elif link and not minor: mode = 4
+    elif code <= 3 and not minor: mode = 1
+    elif code == 4 and not minor: mode = 2
+    else: mode = 0
     fill_geom(geom, 127, width / PX, rdr)
     road_lines_for_trees.append(geom.buffer(width / 2 + 2.5, quad_segs=2))
     fl = 0
@@ -187,6 +219,8 @@ for sid, sub, cl, subc, cons, flags, lv, spd, nm, g in zip(seg["id"], seg["subty
     if lv:
         for r in lv:
             if r.get("value", 0) > 0: fl |= 2
+    if ow: fl |= 4
+    if link: fl |= 8
     mph = 0
     for s in spd or []:
         if s.get("max_speed") and not s.get("when"):
@@ -201,17 +235,25 @@ for sid, sub, cl, subc, cons, flags, lv, spd, nm, g in zip(seg["id"], seg["subty
         if b["at"] - a["at"] <= 1e-9: continue
         part = shapely.ops.substring(geom, a["at"] * L, b["at"] * L)
         coords = list(part.coords)
+        coords = [c for i, c in enumerate(coords) if i == 0 or math.hypot(c[0] - coords[i - 1][0], c[1] - coords[i - 1][1]) > 0.05]   # no zero-length pieces
         if len(coords) < 2: continue
         na = nid(a["connector_id"], coords[0]); nb = nid(b["connector_id"], coords[-1])
-        edges.append((na, nb, code, fl, mph, ni, width, coords))
+        if ow < 0: coords = coords[::-1]; na, nb = nb, na
+        edges.append([na, nb, code, fl, mph, ni, width, coords, mode | (min(lanes, 31) << 3)])
 stats["road edges"] = len(edges); stats["road nodes"] = len(node_ids)
+stats["one-way road edges"] = sum(1 for e in edges if e[3] & 4)
+
+import roadclean
+side, rc_stats = roadclean.sides(edges, DRIVE)
+stats.update(rc_stats); stats.update(oneway_before)
 rb = Buf()
 nodes = sorted(node_ids.values())
 rb.u32(len(nodes)); rb.u32(len(edges))
 for i, p in nodes: rb.i16(q16(p[0])); rb.i16(q16(p[1]))
-for na, nb, code, fl, mph, ni, width, coords in edges:
-    rb.u32(na); rb.u32(nb); rb.u8(code); rb.u8(fl); rb.u8(min(255, mph)); rb.u8(int(round(width * 4)))
-    rb.u16(ni); rb.u16(len(coords)); rb.pts(coords)
+for (na, nb, code, fl, mph, ni, width, coords, mk), sd in zip(edges, side):
+    rb.u32(na); rb.u32(nb); rb.u8(code); rb.u8(fl); rb.u8(min(255, mph)); rb.u8(int(round(width * 4))); rb.u8(mk)
+    rb.u16(ni); rb.u16(len(coords)); rb.pts(coords); rb.u8(1 if sd else 0)
+    for gl, cl_, gr, cr in sd or []: rb.u8(min(255, int(round(gl * 8)))); rb.u8(min(255, int(round(cl_ * 8)))); rb.u8(min(255, int(round(gr * 8)))); rb.u8(min(255, int(round(cr * 8))))
 rb.save("roads.bin")
 
 # ---------------------------------------------------------------- sidewalks (Overture footway / sidewalk lines, drawn raised with a curb)

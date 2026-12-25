@@ -250,9 +250,9 @@ async function boot() {
   }
   function present(dt, inp) {
       car.pose(dt);
-      carModel.position.set(car.x, car.y, car.z); carModel.rotation.set(car.pitch + car.bodyPitch, car.yaw, car.roll + car.bodyRoll, 'YXZ');
+      carModel.position.set(car.x, car.y, car.z); carModel.rotation.set(car.pitch, car.yaw, car.roll, 'YXZ'); if (carModel.userData.body) carModel.userData.body.rotation.set(car.bodyPitch, 0, car.bodyRoll);
       car.wheelSpin += car.fwd * dt / carModel.userData.wr;
-      for (const w of carModel.userData.wheels) { w.spin.rotation.x = -car.wheelSpin; if (w.front) w.piv.rotation.y = car.steer * 0.45; }
+      carModel.userData.wheels.forEach((w, i) => { w.spin.rotation.x = -car.wheelSpin; if (w.front) w.piv.rotation.y = car.steer * 0.45; w.piv.position.y = carModel.userData.wr + (car.grounded && car.whRes ? Math.max(-0.25, Math.min(0.25, car.whRes[i])) : 0); });
       carModel.userData.tailMat.emissiveIntensity = inp.brake > 0 ? 2.5 : 0.5 + U.uNight.value;
       carModel.userData.headMat.emissiveIntensity = 0.6 + U.uNight.value * 2;
       fx(dt);

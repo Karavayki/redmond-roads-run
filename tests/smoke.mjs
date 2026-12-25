@@ -52,6 +52,17 @@ check(counts.b > 40000 && counts.e > 30000 && counts.props > 10000, 'Overture da
 check(counts.places > 300 && counts.dests > 2000, 'pickups and destinations snapped to roads', `${counts.places} pickups, ${counts.dests} destinations`);
 const cover = await ev(() => window.__rr.world.coverReport([1, 2, 4], 0.03));
 check([1, 2, 4].every((l) => cover[l].covered === 0 && cover[l].samples > 1e6), 'no ground pokes through any road or sidewalk at any terrain detail level', `${cover[1].samples} samples near, ${cover[2].samples} far; covered ${cover[1].covered}/${cover[2].covered}/${cover[4].covered}${cover[1].covered ? ' worst ' + JSON.stringify(cover[1].worst.slice(0, 3)) : ''}`);
+// roads as drawn: divided roads, overlaps, objects on roads, tyres on the surface, one-way traffic and routes
+await ev(async () => { await window.__rr.startRun('free'); });
+const RC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'roadchecks.js'), 'utf8');
+const rc = await p.evaluate(`(${RC.slice(RC.indexOf('(async')).trim().replace(/;$/, '')})({})`);
+check(rc.centreLinePairs === 0, 'no divided road is drawn as two side-by-side roads with centre lines', `${rc.centreLinePairs} pairs`);
+check(rc.overlap.inside <= 12, 'parallel roads do not overlap', `${rc.overlap.inside} of ${rc.overlap.samples} edge samples inside another road${rc.overlap.inside ? ', e.g. ' + JSON.stringify(rc.overlap.worst.slice(0, 2)) : ''}`);
+check(rc.onRoad.props === 0 && rc.onRoad.trees === 0, 'no lamp post, sign, hydrant, bench or tree trunk stands on a road or in a junction', `${rc.onRoad.propsChecked} props and ${rc.onRoad.treesChecked} trees checked; on a road: ${rc.onRoad.props} props, ${rc.onRoad.trees} trees`);
+check(rc.playerTyres.sunk === 0 && rc.playerTyres.floating === 0, "the player's tyres sit on the drawn road on streets, slopes, junctions, bridges and under bridges", `${rc.playerTyres.spots} spots ${JSON.stringify(rc.playerTyres.kinds)}; sunk ${rc.playerTyres.sunk}, floating ${rc.playerTyres.floating}, worst ${rc.playerTyres.worstSunk}/${rc.playerTyres.worstFloat} m${rc.playerTyres.bad.length ? ' ' + JSON.stringify(rc.playerTyres.bad.slice(0, 2)) : ''}`);
+check(rc.trafficTyres.sunk === 0 && rc.trafficTyres.floating === 0 && rc.trafficTyres.cars > 20, 'traffic tyres sit on the drawn road', `${rc.trafficTyres.cars} cars; sunk ${rc.trafficTyres.sunk}, floating ${rc.trafficTyres.floating}`);
+check(rc.trafficWrongWay.wrong === 0 && rc.routes && rc.routes.against === 0 && rc.routes.routes > 25, 'traffic and delivery routes follow one-way roads', `${rc.trafficWrongWay.oneway} cars on one-way roads, ${rc.trafficWrongWay.wrong} wrong way; ${rc.routes ? rc.routes.routes : 0} routes, ${rc.routes ? rc.routes.against : '?'} legs against the flow`);
+await ev(() => { window.__rr.toMenu && window.__rr.toMenu(); });
 check(counts.hmin > 0 && counts.hmax < 260 && counts.hmax - counts.hmin > 40, 'lidar terrain decoded with real relief', `${counts.hmin.toFixed(1)}..${counts.hmax.toFixed(1)} m`);
 check(await p.isVisible('#menu'), 'main menu shows');
 await shot('01-menu');

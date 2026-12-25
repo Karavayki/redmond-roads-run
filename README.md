@@ -152,6 +152,14 @@ land_use, water, infrastructure, place and division_area.
   doors, cornices and rooftop units), trees, street furniture
   and traffic. The streets have no people on them.
   Street lamps are baked into a light map so thousands of them can light the roads for free.
+- Divided roads come from Overture as two one-way carriageways. Each is drawn the way it runs: a yellow
+  line on its left edge, a white line on its right, white dashes between its lanes, and a width that fits
+  its lanes. Where the two carriageways run close together the gap between them becomes a kerbed median;
+  where any two parallel roads would overlap, both stop where they meet. Traffic and delivery routes
+  keep to the allowed direction.
+- Street lamps, signals, signs, hydrants, benches and tree trunks never stand on a road or in a junction:
+  one that would is moved just past the kerb, or left out. Cars sit on the road surface exactly as it is
+  drawn, with each wheel's suspension taking up uneven ground.
 - The lidar ground is fitted to the roads when the game starts: ground near a road takes the road's
   height, smoothed along it, and any ground a road crosses is seated just under it, so no hump ever
   covers a road. The far, coarser terrain is built from the lowest nearby ground for the same reason.

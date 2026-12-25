@@ -48,8 +48,11 @@ export async function loadAll(base, onProgress) {
     const nodes = new Float32Array(nn * 2); for (let i = 0; i < nn * 2; i++) nodes[i] = R.i16() * q;
     const edges = new Array(ne);
     for (let i = 0; i < ne; i++) {
-      const a = R.u32(), b = R.u32(), code = R.u8(), fl = R.u8(), mph = R.u8(), w = R.u8() / 4, name = R.u16(), n = R.u16();
-      edges[i] = { a, b, code, fl, mph, w, name, pts: R.pts(n) };
+      const a = R.u32(), b = R.u32(), code = R.u8(), fl = R.u8(), mph = R.u8(), w = R.u8() / 4, mk = R.u8(), name = R.u16(), n = R.u16();
+      const pts = R.pts(n);
+      // side widths per point (left/right drawn edge, left/right carriageway edge), only for roads beside another road
+      let side = null; if (R.u8()) { side = new Float32Array(n * 4); for (let k = 0; k < n * 4; k++) side[k] = R.u8() / 8; }
+      edges[i] = { a, b, code, fl, mph, w, name, pts, mode: mk & 7, lanes: mk >> 3, side, oneway: (fl & 4) !== 0, link: (fl & 8) !== 0 };
     }
     D.roads = { nodes, edges };
   }

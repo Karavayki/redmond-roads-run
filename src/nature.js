@@ -5,12 +5,20 @@ import { patch, hashInt, U } from './shared.js';
 export class Trees {
   constructor(D, terrain) {
     this.T = terrain; this.mask = D.treemask; this.t = D.meta.terrain;
-    this.real = D.trees;
+    this.real = D.trees; this.block = null;
     this.realGrid = new Map(); const C = 32;
     for (let i = 0; i < this.real.length / 4; i++) {
       const key = Math.floor(this.real[4 * i] / C) * 100003 + Math.floor(this.real[4 * i + 1] / C);
       let l = this.realGrid.get(key); if (!l) this.realGrid.set(key, l = []); l.push(i);
     }
+  }
+  // drop the mapped trees whose trunk would stand on a road or in a junction
+  setBlock(f) {
+    this.block = f; const keep = [];
+    for (let i = 0; i < this.real.length / 4; i++) { const x = this.real[4 * i], z = this.real[4 * i + 1]; if (!f(x, z)) keep.push(x, z, this.real[4 * i + 2], this.real[4 * i + 3]); }
+    this.realRemoved = this.real.length / 4 - keep.length; this.real = Float32Array.from(keep);
+    this.realGrid = new Map(); const C = 32;
+    for (let i = 0; i < this.real.length / 4; i++) { const key = Math.floor(this.real[4 * i] / C) * 100003 + Math.floor(this.real[4 * i + 1] / C); let l = this.realGrid.get(key); if (!l) this.realGrid.set(key, l = []); l.push(i); }
   }
   // the scattered trees of mask cell (i, j): deterministic, so drawing and collisions agree
   cellTrees(i, j, out) {
@@ -23,6 +31,7 @@ export class Trees {
       const hx = hashInt(i * 7 + k, j * 13 + 1), hz = hashInt(i * 11 + 3, j * 5 + k), ht = hashInt(i + k * 31, j * 3 + 7);
       const x = t.x0 + (j - 0.5 + hx) * t.cell, z = t.z0 + (i - 0.5 + hz) * t.cell;
       let type = v === 1 ? (ht < 0.8 ? 2 : 1) : (ht < (v === 3 ? 0.78 : 0.68) ? 0 : 1);
+      if (this.block && this.block(x, z)) continue;     // no trunk stands on a road
       out.push(x, z, type, 0.75 + hashInt(j, i * 3) * 0.75);
     }
   }

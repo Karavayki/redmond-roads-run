@@ -44,6 +44,106 @@ export class Roads {
   }
   nodePos(i) { return [this.nodes[2 * i], this.nodes[2 * i + 1]]; }
   name(e) { return this.names[e.name] || ''; }
+  // drawn and carriageway half widths [gL, cL, gR, cR] at piece k, fraction t (left faces oncoming traffic)
+  sideAt(e, k, t, out = [0, 0, 0, 0]) {
+    const sd = e.side;
+    if (!sd) { const h = e.w / 2; out[0] = out[1] = out[2] = out[3] = h; return out; }
+    const n = e.pts.length / 2, a = Math.min(k, n - 1), b = Math.min(k + 1, n - 1);
+    for (let i = 0; i < 4; i++) out[i] = sd[4 * a + i] + (sd[4 * b + i] - sd[4 * a + i]) * t;
+    return out;
+  }
+  // the same by arc length
+  sideAtS(e, s, out) {
+    const cum = e.cum; let k = 0; while (k < cum.length - 2 && cum[k + 1] < s) k++;
+    const L = cum[k + 1] - cum[k] || 1; return this.sideAt(e, k, Math.min(1, Math.max(0, (s - cum[k]) / L)), out);
+  }
+  // Is (x, z) on a drivable surface (a carriageway or a junction), with a margin? Returns what it is on, or null.
+  // Medians wide enough to stand on (1.6 m or more) are not drivable.
+  blocks(x, z, margin = 0.5, filter = (e) => e.code <= 7) {
+    const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL);
+    const sd = this._bsd || (this._bsd = [0, 0, 0, 0]); let best = null;
+    for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+      const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
+      for (let i = 0; i < l.length; i += 2) {
+        const ei = l[i], k = l[i + 1], e = this.edges[ei]; if (!filter(e)) continue;
+        const p = e.pts, ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
+        const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz); if (L < 0.05) continue;
+        const ux = dx / L, uz = dz / L;
+        const al = (x - ax) * ux + (z - az) * uz; if (al < -0.01 || al > L + 0.01) continue;
+        const t = al / L; this.sideAt(e, k, t, sd);
+        const across = (x - ax) * -uz + (z - az) * ux;
+        const medL = sd[0] - sd[1] >= 1.6 ? sd[1] : sd[0], medR = sd[2] - sd[3] >= 1.6 ? sd[3] : sd[2];
+        if (across > -medL - margin && across < medR + margin) {
+          const depth = Math.min(across + medL + margin, medR + margin - across);
+          if (!best || depth > best.depth) best = { kind: 'road', e, ei, k, t, across, depth, ux, uz, out: across < 0 ? -(sd[1] + margin) : sd[3] + margin, px: ax + ux * al, pz: az + uz * al };
+        }
+        for (const ni of [e.a, e.b]) {
+          if (this.deg[ni] < 3) continue;
+          const r = this.junctionR(ni) + margin, nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1], d = Math.hypot(x - nx, z - nz);
+          if (r > margin && d < r && (!best || r - d > best.depth)) best = { kind: 'junction', ni, d, r, depth: r - d, nx, nz };
+        }
+      }
+    }
+    return best;
+  }
+  // radius of the junction disc drawn at node ni (0 when none is drawn)
+  junctionR(ni) {
+    if (this._jr === undefined) this._jr = new Float32Array(this.deg.length).fill(-1);
+    if (this._jr[ni] >= 0) return this._jr[ni];
+    let w = 0, bridge = false;
+    if (this.deg[ni] >= 3) for (const ei of this.adj[ni]) { const e = this.edges[ei]; if (e.code > 7) continue; w = Math.max(w, e.w); if (e.fl & 2) bridge = true; }
+    return (this._jr[ni] = bridge ? 0 : w * 0.55);
+  }
+  // Height of the topmost road surface as it is drawn at (x, z): the ribbon triangles and junction discs, exactly
+  // as the meshes are built. Surfaces more than `above` over yHint are ignored, so a car under a bridge stays
+  // under it. Returns null where no road is drawn.
+  drawnY(x, z, yHint = Infinity, above = 1.6) {
+    const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL);
+    let best = -Infinity; const seen = this._seen || (this._seen = new Set()); seen.clear();
+    const T = this.T, lim = yHint + above;
+    const tri = (a, b, c) => {     // height on triangle abc (vertices [x, y, z]) at (x, z), or NaN outside
+      const v0x = b[0] - a[0], v0z = b[2] - a[2], v1x = c[0] - a[0], v1z = c[2] - a[2], v2x = x - a[0], v2z = z - a[2];
+      const den = v0x * v1z - v1x * v0z; if (Math.abs(den) < 1e-9) return NaN;
+      const u = (v2x * v1z - v1x * v2z) / den, v = (v0x * v2z - v2x * v0z) / den;
+      if (u < -1e-4 || v < -1e-4 || u + v > 1 + 1e-4) return NaN;
+      return a[1] + (b[1] - a[1]) * u + (c[1] - a[1]) * v;
+    };
+    for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+      const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
+      for (let i = 0; i < l.length; i += 2) {
+        const ei = l[i]; if (seen.has(ei)) continue; seen.add(ei);
+        const e = this.edges[ei];
+        const p = e.pts; let near = false;
+        for (let k = 0; k < p.length / 2 - 1 && !near; k++) {
+          const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
+          const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-6; let t = ((x - ax) * dx + (z - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+          if ((x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 < (e.w + 8) ** 2) near = true;
+        }
+        if (near) {
+          const { L, Rr } = this.ribbon(e);
+          for (let j = 0; j < L.length - 1; j++) {
+            const a = L[j], b = Rr[j], c = L[j + 1], d = Rr[j + 1];
+            const mnx = Math.min(a[0], b[0], c[0], d[0]), mxx = Math.max(a[0], b[0], c[0], d[0]); if (x < mnx || x > mxx) continue;
+            const mnz = Math.min(a[2], b[2], c[2], d[2]), mxz = Math.max(a[2], b[2], c[2], d[2]); if (z < mnz || z > mxz) continue;
+            let y = tri(a, b, c); if (y !== y) y = tri(c, b, d);
+            if (y === y && y <= lim && y > best) best = y;
+          }
+        }
+        for (const ni of [e.a, e.b]) {
+          const r = this.junctionR(ni); if (r <= 0) continue;
+          const nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1], dd = Math.hypot(x - nx, z - nz); if (dd >= r) continue;
+          // same 14-sided disc as junctionGeometry
+          const S = 14, hc = T.H(nx, nz), ang = (Math.atan2(z - nz, x - nx) + Math.PI * 2) % (Math.PI * 2), k = Math.floor(ang / (Math.PI * 2) * S) % S;
+          const vtx = (q) => { const a2 = q / S * Math.PI * 2, vx = nx + Math.cos(a2) * r, vz = nz + Math.sin(a2) * r; return [vx, Math.max(T.H(vx, vz), hc - 0.3) + 0.09, vz]; };
+          const y = tri([nx, hc + 0.09, nz], vtx(k), vtx((k + 1) % S));
+          if (y === y && y <= lim && y > best) best = y;
+        }
+      }
+    }
+    return best === -Infinity ? null : best;
+  }
+  // may traffic go along e leaving node u?
+  allowed(e, u) { return !e.oneway || e.a === u; }
   // surface height of edge e at arc length s (bridges are flat lines, others follow the ground)
   edgeY(e, s, x, z) {
     if (e.fl & 2) return e.ya + (e.yb - e.ya) * (s / Math.max(1, e.len));
@@ -69,8 +169,11 @@ export class Roads {
   }
   // road under the car: deck height if on a bridge and not below it
   surface(x, z, y) {
-    const n = this.nearest(x, z, 9);
-    if (!n || n.d > n.e.w / 2 + 0.8) return { onRoad: false, y: null, n };
+    const n = this.nearest(x, z, 12);
+    if (!n) return { onRoad: false, y: null, n };
+    const sd = this.sideAt(n.e, n.k, n.t, this._sd || (this._sd = [0, 0, 0, 0]));
+    const across = (x - n.px) * -n.dirz + (z - n.pz) * n.dirx;      // > 0: right of the centre line
+    if (across > sd[2] + 0.8 || across < -sd[0] - 0.8) return { onRoad: false, y: null, n };
     let yy = null;
     if (n.e.fl & 2) { const dy = this.edgeY(n.e, n.s); if (y === undefined || y > dy - 3.5) yy = dy; }
     return { onRoad: true, y: yy, n };
@@ -81,7 +184,7 @@ export class Roads {
     return n.s < n.e.len / 2 ? n.e.a : n.e.b;
   }
   // A* over the road graph. Returns {pts:[x,z,...], len} from node s to node g.
-  route(s, g, filter = this.driveable) {
+  route(s, g, filter = this.driveable, wrongWay = 0) {
     if (s < 0 || g < 0) return null;
     const N = this.nodes, gx = N[2 * g], gz = N[2 * g + 1];
     const dist = new Map([[s, 0]]), prev = new Map(), heap = new Heap(); heap.push(0, s);
@@ -93,15 +196,17 @@ export class Roads {
       for (const ei of this.adj[u]) {
         const e = this.edges[ei]; if (!filter(e) && u !== s && (e.a !== g && e.b !== g)) continue;
         const v = e.a === u ? e.b : e.a; if (closed.has(v)) continue;
+        const against = e.oneway && e.a !== u;
+        if (against && !wrongWay) continue;                       // never route the player the wrong way down a one-way road
         const sp = Math.max(15, e.mph) + (e.code <= 2 ? 8 : 0);
-        const nd = du + e.len / sp;
+        const nd = du + e.len / sp * (against ? 40 : 1);
         if (nd < (dist.get(v) ?? Infinity)) {
           dist.set(v, nd); prev.set(v, ei);
           heap.push(nd + Math.hypot(N[2 * v] - gx, N[2 * v + 1] - gz) / 68, v);
         }
       }
     }
-    if (!prev.has(g) && s !== g) return null;
+    if (!prev.has(g) && s !== g) return wrongWay ? null : this.route(s, g, filter, 1);
     const chain = []; let v = g;
     while (v !== s) { const ei = prev.get(v); chain.push([ei, v]); const e = this.edges[ei]; v = e.a === v ? e.b : e.a; }
     chain.reverse();
@@ -117,22 +222,24 @@ export class Roads {
   // ribbon vertices of one edge (left and right rows), exactly as drawn
   ribbon(e) {
     if (e._rib) return e._rib;
-    const T = this.T; const p = e.pts, n = p.length / 2; const hw = e.w / 2;
+    const T = this.T; const p = e.pts, n = p.length / 2;
     const P = [];
     for (let k = 0; k < n - 1; k++) {
       const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
       const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 5));
-      for (let j = 0; j < m; j++) P.push([ax + (bx - ax) * j / m, az + (bz - az) * j / m, e.cum[k] + L * j / m]);
+      for (let j = 0; j < m; j++) P.push([ax + (bx - ax) * j / m, az + (bz - az) * j / m, e.cum[k] + L * j / m, k, j / m]);
     }
-    P.push([p[2 * n - 2], p[2 * n - 1], e.len]);
+    P.push([p[2 * n - 2], p[2 * n - 1], e.len, n - 2, 1]);
     const lift = 0.1 + 0.012 * (9 - e.code);
-    const L = [], Rr = [], D = [];
+    const L = [], Rr = [], D = [], S = [];
     for (let j = 0; j < P.length; j++) {
-      const [x, z, s] = P[j];
+      const [x, z, s, k, t] = P[j];
       const a = P[Math.max(0, j - 1)], b = P[Math.min(P.length - 1, j + 1)];
       let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
       const rx = -dz, rz = dx;
+      const sd = this.sideAt(e, k, t, []);
       for (const side of [-1, 1]) {
+        const hw = side < 0 ? sd[0] : sd[2];
         const vx = x + rx * hw * side, vz = z + rz * hw * side;
         let y;
         if (e.fl & 2) y = this.edgeY(e, s);
@@ -143,24 +250,25 @@ export class Roads {
         }
         (side < 0 ? L : Rr).push([vx, y + lift, vz]);
       }
-      D.push([s, dx, dz]);
+      D.push([s, dx, dz]); S.push(sd);
     }
-    return (e._rib = { P, L, Rr, D, lift });
+    return (e._rib = { P, L, Rr, D, S, lift });
   }
   buildGeometry(list) {
-    const pos = [], nor = [], uv = [], info = [], idx = [];
+    const pos = [], nor = [], uv = [], info = [], edge = [], idx = [];
     const T = this.T; const nrm = new THREE.Vector3();
     let base = 0;
     for (const ei of list) {
-      const e = this.edges[ei]; const { P, L, Rr } = this.ribbon(e);
+      const e = this.edges[ei]; const { P, L, Rr, S } = this.ribbon(e);
       const fadeA = this.deg[e.a] >= 3 ? 0 : 999, fadeB = this.deg[e.b] >= 3 ? 0 : 999;
+      const mk = e.mode + e.lanes * 8;
       for (let j = 0; j < P.length; j++) {
-        const s = P[j][2]; const de = Math.min(s + fadeA, e.len - s + fadeB);
+        const s = P[j][2]; const de = Math.min(s + fadeA, e.len - s + fadeB); const sd = S[j];
         for (const side of [-1, 1]) {
           const v = side < 0 ? L[j] : Rr[j];
           pos.push(v[0], v[1], v[2]);
           if (e.fl & 2) nor.push(0, 1, 0); else { T.normal(v[0], v[2], nrm); nor.push(nrm.x, nrm.y, nrm.z); }
-          uv.push(s, side); info.push(e.code, de, e.w);
+          uv.push(s, side < 0 ? -sd[0] : sd[2]); info.push(e.code, de, e.w, mk); edge.push(sd[1], sd[3], sd[0], sd[2]);
         }
         if (j > 0) { const q = base + 2 * j; idx.push(q - 2, q - 1, q, q, q - 1, q + 1); }
       }
@@ -170,7 +278,8 @@ export class Roads {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 3));
+    g.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 4));
+    g.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 4));
     g.setIndex(idx); g.computeBoundingSphere();
     return g;
   }
@@ -229,30 +338,46 @@ export class Roads {
 export function roadMaterial() {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   return patch(m, {
-    vert: 'attribute vec3 aInfo; varying vec3 vInfo; varying vec2 vRUv;',
-    frag: 'varying vec3 vInfo; varying vec2 vRUv;\nfloat band(float x, float c, float w){ return 1.0 - smoothstep(w*0.5, w*0.5 + 0.06, abs(x - c)); }',
+    vert: 'attribute vec4 aInfo; attribute vec4 aEdge; varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv;',
+    frag: 'varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv;\nfloat band(float x, float c, float w){ return 1.0 - smoothstep(w*0.5, w*0.5 + 0.06, abs(x - c)); }',
     colorFrag: /* glsl */`
-      float code = vInfo.x, de = vInfo.y, w = vInfo.z;
-      float across = vRUv.y * w * 0.5, along = vRUv.x;
+      float code = vInfo.x, de = vInfo.y, w = vInfo.z, mk = vInfo.w;
+      float mode = mod(mk, 8.0), lanes = floor(mk / 8.0 + 0.01);
+      float across = vRUv.y, along = vRUv.x;          // metres; left of the centre line is negative
+      float cL = vEdge.x, cR = vEdge.y, gL = vEdge.z, gR = vEdge.w;
       float n = fbm(vWP.xz * 0.35);
       vec3 asph = vec3(0.075, 0.078, 0.085) * (0.85 + 0.3 * n);
-      asph *= 1.0 - 0.18 * smoothstep(0.55, 1.0, abs(vRUv.y));     // worn edges
-      asph *= 1.0 + 0.12 * band(across, w * 0.22, 1.2) + 0.12 * band(across, -w * 0.22, 1.2);  // tyre polish
+      float rel = across < 0.0 ? -across / max(cL, 0.5) : across / max(cR, 0.5);
+      asph *= 1.0 - 0.18 * smoothstep(0.55, 1.0, rel);     // worn edges
       float fade = smoothstep(w * 0.55, w * 0.55 + 3.0, de);
       vec3 col = asph;
-      if (code <= 3.5) {
-        float edgeL = band(abs(across), w * 0.5 - 0.45, 0.15);
-        float centre = band(abs(across), 0.17, 0.11);
-        float lanes = (w >= 9.5) ? band(abs(across), w * 0.25, 0.13) * step(0.55, fract(along / 12.0)) : 0.0;
-        col = mix(col, vec3(0.85), edgeL * fade);
-        col = mix(col, vec3(0.9, 0.68, 0.12), centre * fade);
-        col = mix(col, vec3(0.82), lanes * fade);
-      } else if (code < 4.5) {
-        float centre = band(across, 0.0, 0.12) * step(0.5, fract(along / 9.0));
-        col = mix(col, vec3(0.9, 0.7, 0.15), centre * fade);
+      vec3 white = vec3(0.85), yellow = vec3(0.9, 0.68, 0.12);
+      float dash12 = step(0.55, fract(along / 12.0));
+      if (mode > 0.5 && mode < 1.5) {               // two-way main road: double yellow centre, white edges, lane lines
+        float per = max(1.0, floor(lanes / 2.0 + 0.01));
+        col = mix(col, white, (band(across, -cL + 0.45, 0.15) + band(across, cR - 0.45, 0.15)) * fade);
+        col = mix(col, yellow, band(abs(across), 0.17, 0.11) * fade);
+        if (per > 1.5) col = mix(col, white, (band(across, cR * 0.5, 0.13) + band(across, -cL * 0.5, 0.13)) * dash12 * fade);
+      } else if (mode > 1.5 && mode < 2.5) {        // collector: dashed yellow centre
+        col = mix(col, yellow, band(across, 0.0, 0.12) * step(0.5, fract(along / 9.0)) * fade);
+      } else if (mode > 2.5 && mode < 3.5) {        // one-way carriageway: yellow on the left edge, white on the right, white lane dashes
+        col = mix(col, yellow, band(across, -cL + 0.35, 0.14) * fade);
+        col = mix(col, white, band(across, cR - 0.4, 0.15) * fade);
+        float lw = (cL + cR) / max(1.0, lanes);
+        for (int i = 1; i < 4; i++) { if (float(i) < lanes) col = mix(col, white, band(across, -cL + lw * float(i), 0.13) * dash12 * fade); }
+      } else if (mode > 3.5 && mode < 4.5) {        // two-way ramp: white edges only
+        col = mix(col, white, (band(across, -cL + 0.35, 0.14) + band(across, cR - 0.35, 0.14)) * fade);
       }
+      // median: the strip between this carriageway's left edge and the middle of a divided road
+      float med = gL - cL;
+      if (across < -cL - 0.02 && med > 1.0) {
+        float kerb = 1.0 - smoothstep(0.0, 0.25, -cL - across);
+        vec3 conc = vec3(0.17, 0.17, 0.16) * (0.85 + 0.25 * fbm(vWP.xz * 1.7));
+        col = mix(conc, vec3(0.32, 0.32, 0.3), kerb * 0.8);
+      }
+      if (across > cR + 0.02 && gR - cR > 1.0) col = vec3(0.17, 0.17, 0.16) * (0.85 + 0.25 * fbm(vWP.xz * 1.7));
       // crosswalk stripes just before busy junctions
-      if (code <= 4.5 && de < w * 0.55 + 4.0 && de > w * 0.55 + 1.0) col = mix(col, vec3(0.8), step(0.5, fract(across / 1.2)) * 0.85);
+      if (code <= 4.5 && mode > 0.5 && de < w * 0.55 + 4.0 && de > w * 0.55 + 1.0 && across > -cL && across < cR) col = mix(col, vec3(0.8), step(0.5, fract(across / 1.2)) * 0.85);
       diffuseColor.rgb = col;`,
     emissive: 'totalEmissiveRadiance += lampLight(vWP) * (diffuseColor.rgb * 3.0 + 0.3);',
   });
@@ -262,7 +387,7 @@ export function patchRoadUv(m) {
   const old = m.onBeforeCompile;
   m.onBeforeCompile = (sh) => {
     old(sh);
-    sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vInfo = aInfo; vRUv = uv;');
+    sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vInfo = aInfo; vEdge = aEdge; vRUv = uv;');
   };
   return m;
 }

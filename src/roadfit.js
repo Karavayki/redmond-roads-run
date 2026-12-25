@@ -89,7 +89,7 @@ export function seatRoads(T, R) {
         const a = Math.min(1, Math.max(0, ((x - m0[0]) * ux + (z - m0[1]) * uz) / ul));
         const b = Math.min(1, Math.max(0, (((x - m0[0]) * -uz + (z - m0[1]) * ux) / hw + 1) / 2));
         const y = (q[0][1] * (1 - b) + q[1][1] * b) * (1 - a) + (q[2][1] * (1 - b) + q[3][1] * b) * a;
-        lower(i * nx + jj, Math.min(y, ymin + 0.25) - 0.08);
+        lower(i * nx + jj, y - 0.08);
       }
     }
   }

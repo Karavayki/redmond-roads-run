@@ -16,7 +16,7 @@ export class World {
     this.D = D; this.scene = scene;
     this.fitted = /[?&]nofit/.test(location.search) ? 0 : fitTerrainToRoads(D.heights, D.meta.terrain, D.roads.edges);   // before anything reads the ground (?nofit: raw lidar, for comparison)
     this.T = new Terrain(D); this.R = new Roads(D, this.T); this.seated = /[?&]nofit/.test(location.search) ? 0 : seatRoads(this.T, this.R); this.B = new Buildings(D, this.T);
-    this.trees = new Trees(D, this.T); this.water = new WaterIndex(D.water);
+    this.trees = new Trees(D, this.T); this.trees.setBlock((x, z) => !!this.R.blocks(x, z, 0.9)); this.water = new WaterIndex(D.water);
     this.props = new Props(D, this.T, this.R, scene); this.SW = new Sidewalks(D, this.T, this.R);
     const [x0, z0, x1, z1] = D.meta.extent; this.ext = D.meta.extent;
     U.uExtent.value.set(x0, z0, x1 - x0, z1 - z0);
@@ -43,9 +43,13 @@ export class World {
     this.terrainGroup = new THREE.Group(); scene.add(this.terrainGroup);
   }
   // car physics hooks ----------------------------------------------------
+  // the height of what is drawn at (x, z): ground, or the topmost road surface not far over yHint
+  surfaceY(x, z, yHint = Infinity) {
+    const g = this.T.H(x, z), r = this.R.drawnY(x, z, yHint);
+    return r !== null && r > g - 0.5 ? Math.max(r, g) : g;
+  }
   ground(x, z, y) {
-    let gy = this.T.H(x, z); const s = this.R.surface(x, z, y);
-    if (s.y !== null) gy = s.y;
+    let gy = this.surfaceY(x, z, y === undefined ? Infinity : y + 1.2); const s = this.R.surface(x, z, y);
     const res = { y: gy, onRoad: s.onRoad, water: false, waterLevel: 0, road: s.n };
     if (!s.onRoad || (s.n && !(s.n.e.fl & 2) && s.y === null)) {
       if (!s.onRoad) { const w = this.water.at(x, z); if (w && w.kind !== 1 && gy < w.level + 0.6) { res.water = true; res.waterLevel = w.level; res.y = Math.min(gy, w.level) - 0.9; } }
