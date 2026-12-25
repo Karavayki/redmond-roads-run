@@ -20,6 +20,25 @@ export class Terrain {
     out.set(this.H(x - e, z) - this.H(x + e, z), 2 * e, this.H(x, z - e) - this.H(x, z + e)).normalize();
     return out;
   }
+  // height of a vertex of the coarser meshes (2, 4 or 8 cells per quad): the lowest lidar node within one
+  // coarse cell around it, so a far-away coarse triangle never rises above the detailed ground (or a road on it)
+  coarseVertex(i, j, step) {
+    const nx = this.nx, nz = this.nz; i = Math.min(Math.max(i, 0), nz - 1); j = Math.min(Math.max(j, 0), nx - 1);
+    if (step <= 1) return this.h[i * nx + j];
+    if (!this._coarse) this._coarse = {};
+    let C = this._coarse[step];
+    if (!C) {
+      const cw = Math.floor((nx - 1) / step) + 2, ch = Math.floor((nz - 1) / step) + 2; C = this._coarse[step] = { cw, a: new Float32Array(cw * ch).fill(NaN) };
+    }
+    const I = Math.round(i / step), J = Math.round(j / step), key = I * C.cw + J;
+    let v = C.a[key];
+    if (v !== v) {
+      v = Infinity; const h = this.h;
+      for (let a = Math.max(0, i - step); a <= Math.min(nz - 1, i + step); a++) for (let b = Math.max(0, j - step); b <= Math.min(nx - 1, j + step); b++) { const y = h[a * nx + b]; if (y < v) v = y; }
+      C.a[key] = v;
+    }
+    return v;
+  }
   inside(x, z, m = 0) { const [a, b, c, d] = this.ext; return x > a + m && x < c - m && z > b + m && z < d - m; }
   // Mesh for the cells [i0..i0+n) x [j0..j0+n) at the given step (1, 2, 4 or 8 cells per quad), with a skirt.
   chunkGeometry(i0, j0, n, step) {
@@ -31,7 +50,7 @@ export class Terrain {
     const H = (i, j) => h[Math.min(i, nz - 1) * nx + Math.min(j, nx - 1)];
     let p = 0;
     const put = (i, j, drop) => {
-      const y = H(i, j); pos[p] = this.x0 + j * c; pos[p + 1] = y - drop; pos[p + 2] = this.z0 + i * c;
+      const y = step > 1 ? this.coarseVertex(i, j, step) : H(i, j); pos[p] = this.x0 + j * c; pos[p + 1] = y - drop; pos[p + 2] = this.z0 + i * c;
       const dx = H(i, Math.max(j - 1, 0)) - H(i, j + 1), dz = H(Math.max(i - 1, 0), j) - H(i + 1, j);
       const l = Math.hypot(dx, 2 * c, dz); nor[p] = dx / l; nor[p + 1] = 2 * c / l; nor[p + 2] = dz / l; p += 3;
     };

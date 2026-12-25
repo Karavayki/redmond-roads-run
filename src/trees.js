@@ -51,9 +51,9 @@ function drawAtlas() {
       const ex = x + Math.cos(ang) * len, ey = y + Math.sin(ang) * len;
       g.strokeStyle = col(depth ? 96 : 84, depth ? 132 : 118, depth ? 52 : 46, 0.25); g.lineWidth = depth === 0 ? 5 : depth === 1 ? 4 : 3.2; g.lineCap = 'round';
       g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo((x + ex) / 2, (y + ey) / 2 + len * 0.12, ex, ey); g.stroke();
-      if (depth < 3) { const n = depth === 0 ? 7 : 4; for (let k = 1; k <= n; k++) { const t = k / (n + 1); const px = x + (ex - x) * t, py = y + (ey - y) * t + len * 0.06; frond(px, py, ang + (k % 2 ? 0.8 : -0.8) + (R() - 0.5) * 0.3, len * (0.42 - depth * 0.06) * (1.1 - t * 0.5), depth + 1); } }
+      if (depth < 3) { const n = depth === 0 ? 7 : 4; for (let k = 1; k <= n; k++) { const t = k / (n + 1); const px = x + (ex - x) * t, py = y + (ey - y) * t + len * 0.06; frond(px, py, ang + (k % 2 ? 0.75 : -0.75) + (R() - 0.5) * 0.25, len * (0.3 - depth * 0.05) * (1.1 - t * 0.5), depth + 1); } }
     };
-    frond(6, 70, 0.32, 250, 0); frond(10, 150, 0.12, 240, 0); frond(4, 200, -0.05, 200, 0);
+    frond(6, 80, 0.2, 230, 0); frond(10, 128, 0.04, 236, 0); frond(4, 176, -0.12, 214, 0);
   });
   // 2: pine: long needles in round tufts at the ends of forking twigs
   at(T.tuft, () => {
@@ -74,7 +74,11 @@ function drawAtlas() {
   at(T.leaves, () => { leafClump(128, 128, 112, 260, [70, 112, 48], 13); });
   // 4, 5: bark (red-brown furrowed for cedar / fir / pine; grey smooth for alder and maple)
   at(T.barkRed, () => { g.fillStyle = '#5a3a28'; g.fillRect(0, 0, TILE, TILE); for (let k = 0; k < 140; k++) { const x = R() * TILE; line(x, 0, x + (R() - 0.5) * 20, TILE, 2 + R() * 5, R() < 0.5 ? 'rgba(30,18,12,0.55)' : 'rgba(140,90,60,0.35)'); } });
-  at(T.barkGrey, () => { g.fillStyle = '#7d7a70'; g.fillRect(0, 0, TILE, TILE); for (let k = 0; k < 90; k++) { const y = R() * TILE; line(0, y, TILE, y + (R() - 0.5) * 10, 1 + R() * 3, R() < 0.5 ? 'rgba(40,40,36,0.35)' : 'rgba(200,200,190,0.3)'); } });
+  at(T.barkGrey, () => {     // smooth grey bark with soft lichen patches and faint vertical streaks (alder, maple, spruce)
+    g.fillStyle = '#7a776e'; g.fillRect(0, 0, TILE, TILE);
+    for (let k = 0; k < 160; k++) { const x = R() * TILE, y = R() * TILE, r = 6 + R() * 22; const gr = g.createRadialGradient(x, y, 0, x, y, r); const lt = R() < 0.5; gr.addColorStop(0, lt ? 'rgba(170,170,155,0.22)' : 'rgba(70,72,64,0.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    for (let k = 0; k < 40; k++) { const x = R() * TILE; line(x, 0, x + (R() - 0.5) * 8, TILE, 1 + R() * 1.5, 'rgba(50,50,45,0.12)'); }
+  });
   // 6: bigleaf maple: big lobed leaves
   at(T.maple, () => {
     for (let k = 0; k < 70; k++) {
@@ -179,7 +183,7 @@ function conifer(name, detail) {
       // two cards crossed in an X along the branch, so it never shows edge-on as a thin plate
       for (const rr of (detail ? [R() < 0.5 ? -0.75 : 0.75] : [-0.75, 0.75])) { const a = rr + roll; card(G, spine, norm([sideFlat[0] * Math.cos(a), Math.sin(a), sideFlat[2] * Math.cos(a)]), w, S.tile, cC, color, R() < 0.5); }    // upright card so branches never vanish edge-on
       if (S.droop > 0.5 && !detail) {   // cedar: hanging sprays along the branch
-        for (let k = 2; k < spine.length; k += 1) { const p = spine[k]; card(G, [p, [p[0] + dx * 0.15, p[1] - 0.8 * (1 - k / spine.length * 0.4), p[2] + dz * 0.15], [p[0] + dx * 0.3, p[1] - 1.5, p[2] + dz * 0.3]], sideFlat, w * 0.55, T.lace, cC, color); }
+        for (let k = 1; k < spine.length - 1; k += 1) { const p = spine[k]; card(G, [p, [p[0] + dx * 0.1, p[1] - 0.5, p[2] + dz * 0.1], [p[0] + dx * 0.18, p[1] - 0.95, p[2] + dz * 0.18]], sideFlat, w * 0.6, T.lace, cC, color); }
       }
     }
   }

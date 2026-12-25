@@ -50,6 +50,8 @@ await ev(() => { window.__rr.paused = true; });
 const counts = await ev(() => { const w = window.__rr.world; return { b: w.B.list.length, e: w.R.edges.length, props: w.props.n, trees: w.trees.real.length / 4, water: w.D.water.length, places: window.__rr.game.pickups.length, dests: window.__rr.game.dests.length, hmin: w.D.heights.reduce((a, b) => Math.min(a, b), 1e9), hmax: w.D.heights.reduce((a, b) => Math.max(a, b), -1e9) }; });
 check(counts.b > 40000 && counts.e > 30000 && counts.props > 10000, 'Overture data loaded', `${counts.b} buildings, ${counts.e} road pieces, ${counts.props} street props`);
 check(counts.places > 300 && counts.dests > 2000, 'pickups and destinations snapped to roads', `${counts.places} pickups, ${counts.dests} destinations`);
+const cover = await ev(() => window.__rr.world.coverReport([1, 2, 4], 0.03));
+check([1, 2, 4].every((l) => cover[l].covered === 0 && cover[l].samples > 1e6), 'no ground pokes through any road or sidewalk at any terrain detail level', `${cover[1].samples} samples near, ${cover[2].samples} far; covered ${cover[1].covered}/${cover[2].covered}/${cover[4].covered}${cover[1].covered ? ' worst ' + JSON.stringify(cover[1].worst.slice(0, 3)) : ''}`);
 check(counts.hmin > 0 && counts.hmax < 260 && counts.hmax - counts.hmin > 40, 'lidar terrain decoded with real relief', `${counts.hmin.toFixed(1)}..${counts.hmax.toFixed(1)} m`);
 check(await p.isVisible('#menu'), 'main menu shows');
 await shot('01-menu');

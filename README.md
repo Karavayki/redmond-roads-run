@@ -152,6 +152,10 @@ land_use, water, infrastructure, place and division_area.
   doors, cornices and rooftop units), trees, street furniture,
   traffic and people walking on the sidewalks.
   Street lamps are baked into a light map so thousands of them can light the roads for free.
+- The lidar ground is fitted to the roads when the game starts: ground near a road takes the road's
+  height, smoothed along it, and any ground a road crosses is seated just under it, so no hump ever
+  covers a road. The far, coarser terrain is built from the lowest nearby ground for the same reason.
+  The play-test samples about 4 million points on every road and sidewalk to check this.
 - Trees are generated in the browser: Douglas fir, western red cedar, western hemlock, Sitka
   spruce and shore pine, plus bigleaf maple, red alder, small street trees and bushes. Each is built
   branch by branch from foliage and bark pictures that the game draws on a canvas at start-up, with

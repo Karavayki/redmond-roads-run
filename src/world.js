@@ -4,6 +4,7 @@ import { Roads, roadMaterial, patchRoadUv } from './roads.js';
 import { Buildings, buildingMaterial } from './buildings.js';
 import { Trees, waterMaterial, waterGeometry, WaterIndex } from './nature.js';
 import { TreeKit, buildTreeMeshes } from './trees.js';
+import { fitTerrainToRoads, seatRoads, coverReport } from './roadfit.js';
 import { Props } from './props.js';
 import { Sidewalks, sidewalkMaterial } from './sidewalks.js';
 import { U, hashInt } from './shared.js';
@@ -13,7 +14,8 @@ export const CH = 64;   // terrain cells per chunk (512 m)
 export class World {
   constructor(D, scene, landTex) {
     this.D = D; this.scene = scene;
-    this.T = new Terrain(D); this.R = new Roads(D, this.T); this.B = new Buildings(D, this.T);
+    this.fitted = /[?&]nofit/.test(location.search) ? 0 : fitTerrainToRoads(D.heights, D.meta.terrain, D.roads.edges);   // before anything reads the ground (?nofit: raw lidar, for comparison)
+    this.T = new Terrain(D); this.R = new Roads(D, this.T); this.seated = /[?&]nofit/.test(location.search) ? 0 : seatRoads(this.T, this.R); this.B = new Buildings(D, this.T);
     this.trees = new Trees(D, this.T); this.water = new WaterIndex(D.water);
     this.props = new Props(D, this.T, this.R, scene); this.SW = new Sidewalks(D, this.T, this.R);
     const [x0, z0, x1, z1] = D.meta.extent; this.ext = D.meta.extent;
@@ -113,5 +115,6 @@ export class World {
     this.kit.near.forEach((g, i) => { const im = new THREE.InstancedMesh(g, this.kit.mat, 1); const px = x + dx * gap * i, pz = z + dz * gap * i; m4.makeTranslation(px, this.T.H(px, pz) - 0.2, pz); im.setMatrixAt(0, m4); im.castShadow = true; grp.add(im); });
     this.scene.add(grp); return grp;
   }
+  coverReport(levels, tol) { return coverReport(this, levels, tol); }
   rebuildAll() { for (const c of this.chunks) if (c.built) this.unbuild(c); }
 }

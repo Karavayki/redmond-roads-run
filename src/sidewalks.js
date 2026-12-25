@@ -7,6 +7,19 @@ const HW = 0.95, TOP = 0.3, DROP = 0.9;   // curb faces reach well below the gro
 
 export class Sidewalks {
   constructor(D, terrain, roads) { this.list = D.sidewalks || []; this.kinds = D.sidewalkKinds || new Uint8Array(this.list.length); this.T = terrain; this.R = roads; }
+  // drawn top centre line of one sidewalk or path, as [[A, B], ...] segments (test hook)
+  tops(id) {
+    const T = this.T, R = this.R, p = this.list[id], n = p.length / 2, kind = this.kinds[id];
+    const hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8, top = kind === 0 ? TOP : 0.1; const P = []; let s = 0;
+    for (let k = 0; k < n - 1; k++) { const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3]; const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 3)); for (let j = 0; j < m; j++) P.push([ax + (bx - ax) * j / m, az + (bz - az) * j / m]); s += L; }
+    P.push([p[2 * n - 2], p[2 * n - 1]]);
+    const ok = P.map(([x, z]) => { const r = R.nearest(x, z, 12, (e) => e.code <= 7 && !(e.fl & 3)); return !r || r.d > r.e.w / 2 + hw + 0.15; });
+    const out = [];
+    for (let j = 0; j < P.length - 1; j++) if (ok[j] && ok[j + 1]) out.push([[P[j][0], this.y(P[j][0], P[j][1], top), P[j][1]], [P[j + 1][0], this.y(P[j + 1][0], P[j + 1][1], top), P[j + 1][1]]]);
+    return out;
+  }
+  // top height at a vertex: the ground envelope half way to the neighbours (1.5 m) plus the slab height
+  y(x, z, top) { const T = this.T; let m = T.H(x, z); for (let k = 0; k < 8; k++) { const a = k * 0.785; m = Math.max(m, T.H(x + Math.cos(a) * 2, z + Math.sin(a) * 2)); } return m + top; }
   buildGeometry(ids) {
     const T = this.T, R = this.R; const pos = [], nor = [], uv = [], idx = []; let base = 0;
     const quad = (a, b, c, d, n, u0, u1, v0, v1) => {
@@ -30,7 +43,7 @@ export class Sidewalks {
         const [ax, az, sa] = P[j], [bx, bz, sb] = P[j + 1];
         let dx = bx - ax, dz = bz - az; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
         const rx = -dz * hw, rz = dx * hw;
-        const ya = T.H(ax, az) + top, yb = T.H(bx, bz) + top;
+        const ya = this.y(ax, az, top), yb = this.y(bx, bz, top);
         const aL = [ax - rx, ya, az - rz], aR = [ax + rx, ya, az + rz], bL = [bx - rx, yb, bz - rz], bR = [bx + rx, yb, bz + rz];
         if (kind > 0) { quad(aL, aR, bR, bL, [0, 1, 0], kind === 2 ? 4 : 3, kind === 2 ? 4 : 3, sa, sb); continue; }
         quad(aL, aR, bR, bL, [0, 1, 0], -1, 1, sa, sb);

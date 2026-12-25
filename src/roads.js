@@ -114,39 +114,56 @@ export class Roads {
     return { pts, len, edges: chain.map((c) => c[0]) };
   }
   // ribbon geometry for a set of edges
+  // ribbon vertices of one edge (left and right rows), exactly as drawn
+  ribbon(e) {
+    if (e._rib) return e._rib;
+    const T = this.T; const p = e.pts, n = p.length / 2; const hw = e.w / 2;
+    const P = [];
+    for (let k = 0; k < n - 1; k++) {
+      const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
+      const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 5));
+      for (let j = 0; j < m; j++) P.push([ax + (bx - ax) * j / m, az + (bz - az) * j / m, e.cum[k] + L * j / m]);
+    }
+    P.push([p[2 * n - 2], p[2 * n - 1], e.len]);
+    const lift = 0.1 + 0.012 * (9 - e.code);
+    const L = [], Rr = [], D = [];
+    for (let j = 0; j < P.length; j++) {
+      const [x, z, s] = P[j];
+      const a = P[Math.max(0, j - 1)], b = P[Math.min(P.length - 1, j + 1)];
+      let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      const rx = -dz, rz = dx;
+      for (const side of [-1, 1]) {
+        const vx = x + rx * hw * side, vz = z + rz * hw * side;
+        let y;
+        if (e.fl & 2) y = this.edgeY(e, s);
+        else {
+          // envelope of the ground around the vertex (half way to the next vertex each way), so the
+          // straight edge to the next vertex never dips under a bump between them
+          y = Math.max(T.H(vx, vz), T.H(vx + dx * 2.5, vz + dz * 2.5), T.H(vx - dx * 2.5, vz - dz * 2.5), T.H(x, z) - 0.3);
+        }
+        (side < 0 ? L : Rr).push([vx, y + lift, vz]);
+      }
+      D.push([s, dx, dz]);
+    }
+    return (e._rib = { P, L, Rr, D, lift });
+  }
   buildGeometry(list) {
     const pos = [], nor = [], uv = [], info = [], idx = [];
     const T = this.T; const nrm = new THREE.Vector3();
     let base = 0;
-    const deckSides = [];
     for (const ei of list) {
-      const e = this.edges[ei]; const p = e.pts, n = p.length / 2; const hw = e.w / 2;
-      // densify to <= 5 m
-      const P = [];
-      for (let k = 0; k < n - 1; k++) {
-        const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
-        const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 5));
-        for (let j = 0; j < m; j++) P.push([ax + (bx - ax) * j / m, az + (bz - az) * j / m, e.cum[k] + L * j / m]);
-      }
-      P.push([p[2 * n - 2], p[2 * n - 1], e.len]);
+      const e = this.edges[ei]; const { P, L, Rr } = this.ribbon(e);
       const fadeA = this.deg[e.a] >= 3 ? 0 : 999, fadeB = this.deg[e.b] >= 3 ? 0 : 999;
-      const lift = 0.1 + 0.012 * (9 - e.code);
       for (let j = 0; j < P.length; j++) {
-        const [x, z, s] = P[j];
-        const a = P[Math.max(0, j - 1)], b = P[Math.min(P.length - 1, j + 1)];
-        let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-        const rx = -dz, rz = dx;
-        const de = Math.min(s + fadeA, e.len - s + fadeB);
+        const s = P[j][2]; const de = Math.min(s + fadeA, e.len - s + fadeB);
         for (const side of [-1, 1]) {
-          const vx = x + rx * hw * side, vz = z + rz * hw * side;
-          let y = (e.fl & 2) ? this.edgeY(e, s) : Math.max(T.H(vx, vz), T.H(x, z) - 0.3);
-          pos.push(vx, y + lift, vz);
-          if (e.fl & 2) nor.push(0, 1, 0); else { T.normal(vx, vz, nrm); nor.push(nrm.x, nrm.y, nrm.z); }
+          const v = side < 0 ? L[j] : Rr[j];
+          pos.push(v[0], v[1], v[2]);
+          if (e.fl & 2) nor.push(0, 1, 0); else { T.normal(v[0], v[2], nrm); nor.push(nrm.x, nrm.y, nrm.z); }
           uv.push(s, side); info.push(e.code, de, e.w);
         }
         if (j > 0) { const q = base + 2 * j; idx.push(q - 2, q - 1, q, q, q - 1, q + 1); }
       }
-      if (e.fl & 2) deckSides.push(P.map(([x, z, s]) => [x, z, s]), e);
       base += 2 * P.length;
     }
     const g = new THREE.BufferGeometry();
