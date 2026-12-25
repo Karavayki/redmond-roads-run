@@ -6,6 +6,7 @@ import { Trees, waterMaterial, waterGeometry, WaterIndex } from './nature.js';
 import { TreeKit, buildTreeMeshes } from './trees.js';
 import { fitTerrainToRoads, seatRoads, coverReport } from './roadfit.js';
 import { roundRoads, roundPaths } from './bends.js';
+import { buildSkyMap } from './skylight.js';
 import { Props } from './props.js';
 import { Sidewalks, sidewalkMaterial } from './sidewalks.js';
 import { U, hashInt } from './shared.js';
@@ -22,6 +23,8 @@ export class World {
     this.trees = new Trees(D, this.T); // no trunk on a road or inside a building
     this.trees.setBlock((x, z) => !!this.R.blocks(x, z, 0.9) || !!this.B.insideAny(x, z, null)); this.water = new WaterIndex(D.water);
     this.props = new Props(D, this.T, this.R, scene, this.B); this.SW = new Sidewalks(D, this.T, this.R); this.swSeated = /[?&]nofit/.test(location.search) ? 0 : this.SW.seat();
+    // open sky and tree crowns over every spot, for the sky light of the ground, roads and sidewalks
+    { const t0 = performance.now(); const sk = buildSkyMap(this.T, this.B, this.trees); U.uSkyMap.value = sk.tex; U.uSkyExt.value.copy(sk.ext); this.sky = sk; this.skyMs = Math.round(performance.now() - t0); }
     const [x0, z0, x1, z1] = D.meta.extent; this.ext = D.meta.extent;
     U.uExtent.value.set(x0, z0, x1 - x0, z1 - z0);
     const lamp = this.props.lampLight(this.ext, D); U.uLampMap.value = lamp.tex; this.lampGlow = lamp.glow; scene.add(lamp.glow);

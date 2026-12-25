@@ -98,7 +98,7 @@ export class Sidewalks {
 
 export function sidewalkMaterial() {
   const m = new THREE.MeshLambertMaterial({ color: 0xb9b6ad, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 });
-  const mat = patch(m, {
+  const mat = patch(m, { sky: 1,
     vert: 'varying vec2 vSUv;',
     frag: 'varying vec2 vSUv;',
     colorFrag: /* glsl */`

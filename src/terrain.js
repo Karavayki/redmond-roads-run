@@ -79,7 +79,7 @@ export class Terrain {
 
 export function groundMaterial(landTex) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  return patch(m, {
+  return patch(m, { sky: 1,
     uniforms: { uLand: { value: landTex } },
     colorFrag: /* glsl */`
       vec2 jit = vec2(vnoise(vWP.xz * 0.11), vnoise(vWP.zx * 0.11 + 7.0)) - 0.5;    // wobble the 3 m texels so edges look organic, not blurred

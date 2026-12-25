@@ -44,7 +44,7 @@ export function propGeometries() {
 }
 export function propMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
-  return patch(m, {
+  return patch(m, { sky: 1,
     vert: 'varying float vEm;',
     vertMain: 'vEm = color.a;',
     frag: 'varying float vEm;',

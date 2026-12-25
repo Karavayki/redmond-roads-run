@@ -539,7 +539,7 @@ export function junctionMaterial() {
 }
 export function roadMaterial() {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -20 });   // in front of junction discs and the ground
-  return patch(m, {
+  return patch(m, { sky: 1,
     vert: 'attribute vec4 aInfo; attribute vec4 aEdge; varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv;',
     frag: 'varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv;\nfloat band(float x, float c, float w){ return 1.0 - smoothstep(w*0.5, w*0.5 + 0.06, abs(x - c)); }',
     colorFrag: /* glsl */`
