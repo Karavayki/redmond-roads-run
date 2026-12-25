@@ -237,13 +237,19 @@ await ev(() => window.__rr.applyQuality('auto'));
 
 // browsers that block site storage can still play
 {
-  const p2 = await browser.newPage({ viewport: { width: 640, height: 360 } }); p2.setDefaultTimeout(300000); const err2 = [];
+  // a far-east time zone (UTC+14), where the local date and the UTC date differ for most of the day
+  const ctx2 = await browser.newContext({ viewport: { width: 640, height: 360 }, timezoneId: 'Pacific/Kiritimati' }); const p2 = await ctx2.newPage(); p2.setDefaultTimeout(300000); const err2 = [];
   p2.on('pageerror', (e) => err2.push(e.message));
   await p2.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('The operation is insecure.', 'SecurityError'); } }); });
   await p2.goto(`http://127.0.0.1:${port}/index.html`);
-  let ok = false; try { await p2.waitForFunction(() => window.__rr && document.querySelector('#menu.show'), null, { timeout: 240000 }); ok = await p2.evaluate(async () => { const r = window.__rr; r.paused = true; await r.startRun('rush'); r.hud && r.audio.setMuted(true); return r.state === 'play'; }); } catch (e) { err2.push(String(e.message || e)); }
+  let ok = false; try { await p2.waitForFunction(() => window.__rr && document.querySelector('#menu.show'), null, { timeout: 240000 }); ok = await p2.evaluate(async () => { const r = window.__rr; r.paused = true; await r.startRun('rush'); r.audio.setMuted(true); return r.state === 'play'; }); } catch (e) { err2.push(String(e.message || e)); }
   check(ok && err2.length === 0, 'with site storage blocked the game still starts and plays', err2.slice(0, 2).join(' | '));
-  await p2.close();
+  // the daily route's seed and its saved best use the same local day
+  const d = ok ? await p2.evaluate(async () => { const r = window.__rr, g = r.game; await r.startRun('daily'); g.score = 4321; g.time = 0; r.sim(0.1, {});
+    const local = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    return { saved: g.save.daily && g.save.daily.date, local, utc: new Date().toISOString().slice(0, 10) }; }) : {};
+  check(d.saved === d.local, 'the daily best is saved under the local day the route was seeded from', JSON.stringify(d));
+  await ctx2.close();
 }
 check(foreign.length === 0, 'no requests leave the site (all data is bundled)', foreign.slice(0, 3).join(' '));
 check(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));

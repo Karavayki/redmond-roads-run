@@ -3,6 +3,8 @@ import { mulberry } from './shared.js';
 import { PROP_INFO } from './props.js';
 import { CARS } from './car.js';
 import { store } from './store.js';
+// the player's local calendar day as YYYY-MM-DD: the daily route's seed and the key its best score is saved under
+export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export const RANKS = [[0, 'New Courier'], [2500, 'Redmond Regular'], [6000, 'Overlake Express'], [11000, 'Education Hill Hero'], [18000, 'Marymoor Legend'], [28000, 'Sammamish Valley Ace'], [42000, '520 Royalty']];
 export const ACHIEVEMENTS = [
@@ -72,7 +74,7 @@ export class Game {
   // ------------------------------------------------------------------ runs
   start(mode, car) {
     this.mode = mode; this.car = car; this.state = 'playing';
-    const today = new Date(); const dseed = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
+    const dseed = +dayKey().replace(/-/g, '');   // the same local day as the saved daily best
     this.rng = mulberry(mode === 'daily' ? dseed : (Math.random() * 1e9) | 0);
     this.score = 0; this.cash = 0; this.time = mode === 'free' ? Infinity : 120; this.elapsed = 0;
     this.deliveries = 0; this.nightDeliveries = 0; this.mult = 1; this.chain = 0; this.chainT = 0; this.driftAcc = 0; this.driftT = 0; this.condition = 100;
@@ -309,7 +311,7 @@ export class Game {
     this.state = 'over'; this.clearBeacons(); this.routeMesh.visible = false; this.clearCups();
     const s = this.save; const prevCash = s.cash || 0; s.cash = prevCash + this.score;
     const key = this.mode === 'daily' ? 'daily' : 'rush';
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dayKey();
     let best = false;
     if (key === 'daily') { if (!s.daily || s.daily.date !== today || this.score > s.daily.score) { best = !s.daily || s.daily.date !== today || this.score > s.daily.score; s.daily = { date: today, score: Math.max(this.score, s.daily && s.daily.date === today ? s.daily.score : 0) }; } }
     else if (this.score > (s.best || 0)) { s.best = this.score; best = true; }

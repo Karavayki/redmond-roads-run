@@ -4,7 +4,7 @@ import { World } from './world.js';
 import { Sky } from './sky.js';
 import { Car, CARS, PAINTS, buildCarModel } from './car.js';
 import { Traffic } from './traffic.js';
-import { Game, ACHIEVEMENTS, RANKS } from './game.js';
+import { Game, ACHIEVEMENTS, RANKS, dayKey } from './game.js';
 import { Hud } from './hud.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
@@ -210,7 +210,7 @@ async function boot() {
     $('#paints').innerHTML = PAINTS.map((p) => `<button class="pt${(save.paint ?? c.color) === p ? ' on' : ''}" data-p="${p}" style="background:#${p.toString(16).padStart(6, '0')}" aria-label="paint"></button>`).join('');
     const rank = RANKS.filter((r) => r[0] <= (save.best || 0)).pop()[1];
     $('#career').textContent = `Best run ${Math.round(save.best || 0).toLocaleString('en-US')} · ${rank} · ${Object.keys(save.ach).length}/${ACHIEVEMENTS.length} achievements`;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dayKey();
     $('#daily').textContent = save.daily && save.daily.date === today ? `Daily route (best ${save.daily.score.toLocaleString('en-US')})` : 'Daily route';
     $('#achs').innerHTML = ACHIEVEMENTS.map(([id, n, d]) => `<div class="${save.ach[id] ? 'got' : ''}"><b>${n}</b><span>${d}</span></div>`).join('');
   }
