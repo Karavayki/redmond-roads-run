@@ -113,7 +113,11 @@ export class Buildings {
       const hsh = hashInt(bi, 7);
       c.setHex(pal[Math.floor(b.cr * pal.length) % pal.length]); rc.setHex(rp[Math.floor(hsh * rp.length) % rp.length]);
 
-      const y0 = b.mh > 0.5 ? b.base + b.mh : b.base - 1.6, top = b.base + b.h;
+      // walls reach below the lowest ground under the footprint, so a building on a slope never shows a gap under a wall
+      let gLo = b.base - 1.6; if (b.mh <= 0.5) for (const Rg of b.rings) { const m = Rg.length / 2; for (let k = 0; k < m; k++) {
+        const ax = Rg[2 * k], az = Rg[2 * k + 1], bx = Rg[(2 * k + 2) % (2 * m)], bz = Rg[(2 * k + 3) % (2 * m)], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4));
+        for (let j = 0; j < n; j++) gLo = Math.min(gLo, this.T.H(ax + (bx - ax) * j / n, az + (bz - az) * j / n) - 0.4); } }
+      const y0 = b.mh > 0.5 ? b.base + b.mh : gLo, top = b.base + b.h;
       let roofType = b.roof; let ob = null, roofH = 0;
       if ((roofType === 3 || roofType === 1 || roofType === 2) && b.rings.length === 1) {
         ob = obb(b.rings[0]);

@@ -53,7 +53,8 @@ export function propMaterial() {
 }
 
 export class Props {
-  constructor(D, terrain, roads, scene) {
+  constructor(D, terrain, roads, scene, buildings = null) {
+    this.B = buildings;
     this.T = terrain; this.roads = roads; this.scene = scene;
     this.p = this.clearRoads(D.props, roads); this.n = this.p.length / 3;
     this.broken = new Uint8Array(this.n);
@@ -94,6 +95,7 @@ export class Props {
         ok = !hit && !crowded(x, z) && Math.hypot(x - src[3 * i], z - src[3 * i + 1]) < 14;
         if (ok) moved++; else removed++;
       } else if (crowded(x, z)) { ok = false; }
+      if (ok && this.B && this.B.insideAny(x, z, null)) { ok = false; removed++; }   // never inside a building
       if (!ok) continue;
       out.push(x, z, t); const k = key(x, z); let l = placed.get(k); if (!l) placed.set(k, l = []); l.push([x, z]);
     }
