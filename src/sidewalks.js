@@ -99,6 +99,8 @@ export class Sidewalks {
 export function sidewalkMaterial() {
   const m = new THREE.MeshLambertMaterial({ color: 0xb9b6ad, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 });
   const mat = patch(m, { sky: 1,
+    // concrete: fine grain and a shallow joint every 1.5 m along both axes
+    bump: 'vec2 q = abs(fract(p / 1.5) - 0.5); float j = 1.0 - smoothstep(0.47, 0.495, max(q.x, q.y)); return 0.003 * vnoise(p * 20.0) - 0.006 * (1.0 - j);',
     vert: 'varying vec2 vSUv;',
     frag: 'varying vec2 vSUv;',
     colorFrag: /* glsl */`
