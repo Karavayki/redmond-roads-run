@@ -22,6 +22,7 @@ export class Audio {
     this.osc = [['sawtooth', 1], ['sawtooth', 1.006], ['square', 0.5]].map(([t, m]) => { const o = c.createOscillator(); o.type = t; o.m = m; const g = c.createGain(); g.gain.value = t === 'square' ? 0.35 : 0.5; o.connect(g); g.connect(ef); o.start(); return o; });
     const intake = this.loopNoise(1200, 0.7); intake.g.gain.value = 0; this.intake = intake;
     this.screech = this.loopNoise(2400, 6, 'bandpass'); this.wind = this.loopNoise(500, 0.5);
+    this.rumble = this.loopNoise(240, 0.8);   // tyres rolling over grass and dirt
     this.boostN = this.loopNoise(900, 1.5, 'bandpass');
     this.loading = this.loadSamples(base);      // recorded samples arrive in the background; synthesis covers until then
   }
@@ -61,7 +62,14 @@ export class Audio {
     this.engF.frequency.setTargetAtTime(300 + 1800 * this._rpm * load, t, 0.05);
     this.engGain.gain.setTargetAtTime(playing ? (spec.id === 'volt' ? 0.05 : 0.11) * (0.55 + load * 0.6) : 0.0, t, 0.08);
     this.intake.g.gain.setTargetAtTime(playing ? 0.05 * inp.throttle * this._rpm : 0, t, 0.1);
-    const slip = car.grounded && car.surface === 'road' ? Math.max(0, Math.min(1, (car.slip - 2.5) / 6)) : 0;
+    // tyre sound from the wheel records: a squeal for wheels sliding on the road, a low rumble and crunch for
+    // wheels on grass or dirt
+    const W4 = car.wheel; let roadSlip = 0, off = 0, offSlip = 0;
+    if (W4) for (const w of W4) { if (w.surf === 'road') roadSlip = Math.max(roadSlip, w.slip); else if (w.surf !== 'water') { off += 0.25; offSlip = Math.max(offSlip, w.slip); } }
+    else if (car.surface === 'road') roadSlip = car.slip;
+    const slip = car.grounded ? Math.max(0, Math.min(1, (roadSlip - 2.5) / 6)) : 0;
+    this.rumble.g.gain.setTargetAtTime(playing && car.grounded ? off * Math.min(1, sp / 25) * 0.22 + Math.min(1, offSlip / 8) * off * 0.18 : 0, t, 0.08);
+    this.rumble.f.frequency.setTargetAtTime(180 + sp * 4 + offSlip * 30, t, 0.1);
     this.screech.g.gain.setTargetAtTime(playing ? slip * (this.screech.rec ? 0.5 : 0.22) : 0, t, 0.05);
     if (this.screech.rec) this.screech.s.playbackRate.setTargetAtTime(0.85 + slip * 0.25 + Math.sin(t * 1.7) * 0.04, t, 0.1); else this.screech.f.frequency.setTargetAtTime(1900 + 900 * Math.sin(t * 7) * 0.3 + sp * 6, t, 0.05);
     this.wind.g.gain.setTargetAtTime(playing ? Math.min(0.25, sp / top * 0.25) : 0, t, 0.2); this.wind.f.frequency.setTargetAtTime(300 + sp * 12, t, 0.2);

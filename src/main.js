@@ -135,34 +135,57 @@ async function boot() {
   const skids = new THREE.Mesh(skGeo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -24,
     vertexShader: 'attribute float a; varying float vA; void main(){ vA = a; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'varying float vA; void main(){ gl_FragColor = vec4(0.02, 0.02, 0.02, vA * 0.55); }' }));
-  skids.frustumCulled = false; scene.add(skids); let skI = 0; const lastW = [null, null];
+  skids.frustumCulled = false; scene.add(skids); let skI = 0; const lastW = [null, null, null, null, null, null];
   const smokeN = 220, smPos = new Float32Array(smokeN * 3), smVel = new Float32Array(smokeN * 3), smLife = new Float32Array(smokeN);
   const smGeo = new THREE.BufferGeometry(); smGeo.setAttribute('position', new THREE.BufferAttribute(smPos, 3));
   const sc = document.createElement('canvas'); sc.width = sc.height = 64; const sx = sc.getContext('2d'); const sg = sx.createRadialGradient(32, 32, 0, 32, 32, 32); sg.addColorStop(0, 'rgba(230,230,230,0.6)'); sg.addColorStop(1, 'rgba(230,230,230,0)'); sx.fillStyle = sg; sx.fillRect(0, 0, 64, 64);
-  const smoke = new THREE.Points(smGeo, new THREE.PointsMaterial({ size: 4, map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false, opacity: 0.5 })); smoke.frustumCulled = false; scene.add(smoke);
+  const smCol = new Float32Array(smokeN * 3).fill(0.9); smGeo.setAttribute('color', new THREE.BufferAttribute(smCol, 3));
+  const smoke = new THREE.Points(smGeo, new THREE.PointsMaterial({ size: 4, map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false, opacity: 0.55, vertexColors: true })); smoke.frustumCulled = false; scene.add(smoke);
+  const smGrav = new Float32Array(smokeN);   // flecks of grass and soil fall, smoke and dust rise
   for (let i = 0; i < smokeN; i++) smPos[3 * i + 1] = -999;
   let smI = 0;
   const fc = document.createElement('canvas'); fc.width = fc.height = 64; const fx2 = fc.getContext('2d'); const fg = fx2.createRadialGradient(32, 32, 0, 32, 32, 32); fg.addColorStop(0, 'rgba(255,255,255,1)'); fg.addColorStop(0.3, 'rgba(120,180,255,0.9)'); fg.addColorStop(1, 'rgba(60,80,255,0)'); fx2.fillStyle = fg; fx2.fillRect(0, 0, 64, 64);
   const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(fc), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); flame.visible = false; scene.add(flame);
   function fx(dt) {
     const S = car.spec, fx_ = -Math.sin(car.yaw), fz = -Math.cos(car.yaw), rx = Math.cos(car.yaw), rz = -Math.sin(car.yaw);
-    const sliding = car.grounded && car.surface === 'road' && (car.slip > 3.5 || (input.state.throttle && car.speed < 6 && input.state.handbrake));
-    for (let w = 0; w < 2; w++) {
-      const s = w ? 1 : -1; const px = car.x - fx_ * S.len * 0.32 + rx * s * S.wid * 0.42, pz = car.z - fz * S.len * 0.32 + rz * s * S.wid * 0.42;
-      if (sliding) {
-        const py = world.ground(px, pz, car.y).y + 0.13;
-        if (lastW[w]) {
-          const [lx, ly, lz] = lastW[w]; const i = skI = (skI + 1) % SK; const o = i * 12;
-          skPos.set([lx - rx * 0.13, ly, lz - rz * 0.13, lx + rx * 0.13, ly, lz + rz * 0.13, px - rx * 0.13, py, pz - rz * 0.13, px + rx * 0.13, py, pz + rz * 0.13], o);
-          skA.fill(Math.min(1, car.slip / 9), i * 4, i * 4 + 4);
+    // one record per wheel: where it is, what it is on, how much it slides and how much weight it carries.
+    // Marks, smoke, dust and flecks read it here, and the tyre sound reads it in audio.drive()
+    const vf = car.fwd, vl = car.vx * rx + car.vz * rz, ax = (vf - (fx.vf0 ?? vf)) / Math.max(dt, 1e-3); fx.vf0 = vf;
+    const burn = input.state.throttle && car.speed < 6 && input.state.handbrake;
+    const W4 = car.wheel || (car.wheel = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, surf: 'road', slip: 0, load: 0.25 })));
+    for (let w = 0; w < 4; w++) {
+      const front = w < 2, side = w % 2 ? 1 : -1, off = (front ? 0.32 : -0.32) * S.len, rec = W4[w];
+      rec.x = car.x + fx_ * off + rx * side * S.wid * 0.42; rec.z = car.z + fz * off + rz * side * S.wid * 0.42;
+      const g = world.ground(rec.x, rec.z, car.y); rec.y = g.y;
+      rec.surf = g.water ? 'water' : g.onRoad ? 'road' : grass.grassAt(rec.x, rec.z) >= 0 ? 'grass' : 'dirt';
+      const lat = Math.abs(vl + car.w * off), lock = !front && input.state.handbrake ? Math.abs(vf) * 0.5 : 0, spin = !front && burn ? 8 : 0;
+      rec.slip = car.grounded ? Math.max(lat, lock, spin) : 0;
+      rec.load = Math.max(0, 0.25 + (front ? -1 : 1) * ax * 0.006 + side * (car.w * vf) * 0.004);
+    }
+    for (let w = 0; w < 4; w++) {
+      const rec = W4[w], front = w < 2, mark = rec.slip > 3.5 && car.grounded, dusty = rec.surf === 'dirt' && car.speed > 6 && !front;
+      const k = 2 + w;   // tyre mark trail index (lastW holds one per wheel)
+      if (mark && rec.surf !== 'water') {
+        const py = rec.y + 0.13;
+        if (lastW[k]) {
+          const [lx, ly, lz] = lastW[k]; const i = skI = (skI + 1) % SK; const o = i * 12;
+          skPos.set([lx - rx * 0.13, ly, lz - rz * 0.13, lx + rx * 0.13, ly, lz + rz * 0.13, rec.x - rx * 0.13, py, rec.z - rz * 0.13, rec.x + rx * 0.13, py, rec.z + rz * 0.13], o);
+          skA.fill(Math.min(1, rec.slip / 9) * (rec.surf === 'road' ? 1 : 0.45) * (0.6 + rec.load * 1.6), i * 4, i * 4 + 4);   // softer ruts off the road
         }
-        lastW[w] = [px, py, pz];
-        if (Math.random() < 0.6) { const i = smI = (smI + 1) % smokeN; smPos[3 * i] = px; smPos[3 * i + 1] = py + 0.3; smPos[3 * i + 2] = pz; smVel[3 * i] = car.vx * 0.2 + (Math.random() - 0.5); smVel[3 * i + 1] = 0.8 + Math.random(); smVel[3 * i + 2] = car.vz * 0.2 + (Math.random() - 0.5); smLife[i] = 1.4; }
-      } else lastW[w] = null;
+        lastW[k] = [rec.x, py, rec.z];
+      } else lastW[k] = null;
+      const emit = (r, g, b, up, grav, life, spread) => { const i = smI = (smI + 1) % smokeN; smPos[3 * i] = rec.x; smPos[3 * i + 1] = rec.y + 0.3; smPos[3 * i + 2] = rec.z;
+        smVel[3 * i] = car.vx * 0.2 + (Math.random() - 0.5) * spread; smVel[3 * i + 1] = up * (0.6 + Math.random()); smVel[3 * i + 2] = car.vz * 0.2 + (Math.random() - 0.5) * spread;
+        smCol[3 * i] = r; smCol[3 * i + 1] = g; smCol[3 * i + 2] = b; smGrav[i] = grav; smLife[i] = life; };
+      const rate = Math.min(1, rec.slip / 8) * (front ? 0.5 : 1);
+      if (mark && rec.surf === 'road' && Math.random() < 0.6 * rate + 0.1) emit(0.9, 0.9, 0.9, 1, 0, 1.4, 1);                 // tyre smoke
+      else if (mark && rec.surf === 'grass' && Math.random() < 0.7 * rate) emit(0.32, 0.42, 0.16, 3, 9, 0.7, 2.5);            // torn grass
+      else if ((mark || dusty) && rec.surf === 'dirt' && Math.random() < (mark ? 0.8 : 0.25 + car.speed / 80)) emit(0.62, 0.52, 0.38, 0.8, 0, 2.2, 2);   // dust
+      else if (rec.surf === 'water' && car.speed > 4 && Math.random() < 0.5) emit(0.95, 0.97, 1.0, 3.5, 9, 0.8, 3);      // spray
     }
     skGeo.attributes.position.needsUpdate = true; skGeo.attributes.a.needsUpdate = true;
-    for (let i = 0; i < smokeN; i++) { if (smLife[i] <= 0) continue; smLife[i] -= dt; smPos[3 * i] += smVel[3 * i] * dt; smPos[3 * i + 1] += smVel[3 * i + 1] * dt; smPos[3 * i + 2] += smVel[3 * i + 2] * dt; if (smLife[i] <= 0) smPos[3 * i + 1] = -999; }
-    smGeo.attributes.position.needsUpdate = true;
+    for (let i = 0; i < smokeN; i++) { if (smLife[i] <= 0) continue; smLife[i] -= dt; smVel[3 * i + 1] -= smGrav[i] * dt; smPos[3 * i] += smVel[3 * i] * dt; smPos[3 * i + 1] += smVel[3 * i + 1] * dt; smPos[3 * i + 2] += smVel[3 * i + 2] * dt; if (smLife[i] <= 0) smPos[3 * i + 1] = -999; }
+    smGeo.attributes.position.needsUpdate = true; smGeo.attributes.color.needsUpdate = true;
     flame.visible = car.boosting; if (car.boosting) { flame.position.set(car.x - fx_ * (S.len / 2 + 0.5), car.y + 0.45, car.z - fz * (S.len / 2 + 0.5)); flame.scale.setScalar(1.2 + Math.random() * 0.6); }
   }
 
