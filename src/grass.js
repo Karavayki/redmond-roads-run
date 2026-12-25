@@ -17,7 +17,7 @@ export class Grass {
     const e = world.ext; this.x0 = e[0]; this.z0 = e[1]; this.w = e[2] - e[0]; this.d = e[3] - e[1];
     // one tuft: three crossed blades, narrowing to a tip
     const pos = [], uv = [];
-    for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3, cxs = Math.cos(a) * 0.06, sn = Math.sin(a) * 0.06;
+    for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3, cxs = Math.cos(a) * 0.075, sn = Math.sin(a) * 0.075;
       pos.push(-cxs, 0, -sn, cxs, 0, sn, cxs * 0.2, 1, sn * 0.2, -cxs, 0, -sn, cxs * 0.2, 1, sn * 0.2, -cxs * 0.2, 1, -sn * 0.2);
       uv.push(0, 0, 1, 0, 0.6, 1, 0, 0, 0.6, 1, 0.4, 1); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -26,11 +26,11 @@ export class Grass {
     patch(m, { sky: 1,
       vertMain: `{ vec4 ip = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); float sw = sin(uTime * 1.9 + ip.x * 0.37 + ip.z * 0.23) + 0.5 * sin(uTime * 3.1 + ip.x * 0.9);
         transformed.xz += vec2(0.06, 0.04) * sw * uv.y * uv.y; }`,
-      colorFrag: 'diffuseColor.rgb *= mix(0.78, 1.18, vUv.y);',
+      colorFrag: 'diffuseColor.rgb *= mix(0.9, 1.1, vUv.y);',
       emissive: 'totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 2.4;' });   // street lamps light the blades like the ground
     m.onBeforeCompile = ((old) => (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvUv = uv;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);   // lit like the ground under it, from either side'); })(m.onBeforeCompile);
-    this.max = (2 * R + 1) * (2 * R + 1) * 140;
+    this.max = (2 * R + 1) * (2 * R + 1) * 260;
     this.mesh = new THREE.InstancedMesh(g, m, this.max); this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 3), 3);
     this.mesh.frustumCulled = false; this.mesh.count = 0; scene.add(this.mesh);
@@ -44,7 +44,7 @@ export class Grass {
     this.mesh.visible = this.on; if (!this.on) return;
     const ti = Math.floor(cx / TILE), tj = Math.floor(cz / TILE), key = ti + ',' + tj + ',' + this.density;
     if (key === this.key) return; this.key = key;
-    const W = this.W, per = Math.round(140 * this.density); let n = 0;
+    const W = this.W, per = Math.round(260 * this.density); let n = 0;
     for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
       const tx = ti + a, tz = tj + b; if (a * a + b * b > R * R + 1) continue;
       for (let k = 0; k < per; k++) {
@@ -52,7 +52,7 @@ export class Grass {
         const gk = this.grassAt(x, z); if (gk < 0) continue;
         if (W.R.blocks(x, z, 0.4) || W.B.insideAny(x, z, null) || W.water.at(x, z)) continue;
         if (W.SW.near(x, z, 0.5)) continue;
-        const hgt = 0.14 + 0.22 * hashInt(k * 7 + tx, tz * 3), rot = hashInt(tx, k * 11 + tz) * Math.PI;
+        const hgt = 0.16 + 0.3 * hashInt(k * 7 + tx, tz * 3), rot = hashInt(tx, k * 11 + tz) * Math.PI;
         this.q.setFromAxisAngle(this.v.set(0, 1, 0), rot); this.s.set(1, hgt, 1);
         this.m4.compose(this.v.set(x, W.T.H(x, z) - 0.03, z), this.q, this.s); this.mesh.setMatrixAt(n, this.m4);
         const r = this.col[3 * gk] / 255, g = this.col[3 * gk + 1] / 255, bl = this.col[3 * gk + 2] / 255, f = 0.9 + 0.3 * hashInt(k, tx * 5 + tz);

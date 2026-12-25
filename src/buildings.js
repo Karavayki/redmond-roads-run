@@ -327,6 +327,13 @@ export function buildingMaterial() {
       totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 1.2 * (1.0 - vB.z) * smoothstep(8.0, 0.0, vBUv.y);`,
   });
   const old = mat.onBeforeCompile;
-  mat.onBeforeCompile = (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vB = aB; vBUv = uv;'); };
+  mat.onBeforeCompile = (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vB = aB; vBUv = uv;');
+    // walls see less sky near the ground (the street and its neighbours block it), and sit in a soft contact
+    // shadow where they meet the ground; roofs are open to the sky
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      if (vB.z < 0.5) { float hh = vBUv.y, street = skyAt(vWP).r;
+        float ao = mix(0.32 + 0.4 * street, 1.0, smoothstep(-0.5, 9.0, hh));
+        reflectedLight.indirectDiffuse *= mix(1.0, ao, uSkyAmt);
+        reflectedLight.directDiffuse *= mix(1.0, mix(0.62, 1.0, smoothstep(0.0, 2.2, hh)), uSkyAmt); }`); };
   return mat;
 }

@@ -553,6 +553,21 @@ export function roadMaterial() {
       vec3 asph = vec3(0.075, 0.078, 0.085) * (0.85 + 0.3 * n);
       float rel = across < 0.0 ? -across / max(cL, 0.5) : across / max(cR, 0.5);
       asph *= 1.0 - 0.18 * smoothstep(0.55, 1.0, rel);     // worn edges
+      if (uBumpAmt > 0.0) {
+        // wheel tracks: two polished bands per lane, and an oily streak down the middle of each lane
+        float lp = fract(abs(across) / 3.5), trk = smoothstep(0.13, 0.04, min(abs(lp - 0.25), abs(lp - 0.75)));
+        float oil = smoothstep(0.09, 0.0, abs(lp - 0.5)) * (0.4 + 0.6 * vnoise(vec2(along * 0.25, across)));
+        asph *= 1.0 - 0.1 * trk * uBumpAmt - 0.22 * oil * uBumpAmt;
+        // repair patches: the odd rectangle of newer, darker asphalt with a sealed seam
+        vec2 cell = floor(vec2(along / 7.0, across / 3.5)); float ph = hash12(cell + 17.0);
+        vec2 cf = fract(vec2(along / 7.0, across / 3.5)); float inP = step(0.94, ph) * step(0.12, cf.x) * step(cf.x, 0.88) * step(0.15, cf.y) * step(cf.y, 0.85);
+        asph = mix(asph, asph * 0.62 + 0.004, inP * uBumpAmt);
+        // cracks: thin dark lines
+        float crk = 1.0 - smoothstep(0.0, 0.03, abs(vnoise(vWP.xz * 0.28) - 0.5));
+        asph *= 1.0 - 0.55 * crk * step(0.6, vnoise(vWP.xz * 0.05 + 4.0)) * uBumpAmt;
+        // lighter, sun-bleached grain far from the tracks
+        asph *= 0.92 + 0.16 * vnoise(vWP.xz * 2.3);
+      }
       float fade = smoothstep(w * 0.55, w * 0.55 + 3.0, de);
       vec3 col = asph;
       vec3 white = vec3(0.85), yellow = vec3(0.9, 0.68, 0.12);

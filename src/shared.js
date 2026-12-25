@@ -55,8 +55,8 @@ export function patch(mat, { vert = '', vertMain = '', frag = '', fragMain = '',
         reflectedLight.directSpecular += sp * vec3(1.0, 0.92, 0.8); }`);
     // sky light: the ambient light is what the spot sees of the sky; a tree crown overhead also dims the sun a little
     if (sky) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-      { vec2 sk = skyAt(vWP); float sv = mix(1.0, 0.18 + 0.92 * sk.r, uSkyAmt);
-        reflectedLight.indirectDiffuse *= sv; reflectedLight.directDiffuse *= 1.0 - ${(+sky).toFixed(2)} * 0.45 * sk.g * uSkyAmt; }`);
+      { vec2 sk = skyAt(vWP); float sv = mix(1.0, 0.08 + 1.0 * pow(sk.r, 1.5), uSkyAmt);
+        reflectedLight.indirectDiffuse *= sv; reflectedLight.directDiffuse *= 1.0 - ${(+sky).toFixed(2)} * 0.72 * sk.g * uSkyAmt; }`);
   };
   mat.customProgramCacheKey = () => (frag + colorFrag + emissive + vert + vertMain).length + ':' + colorFrag.slice(0, 60) + vertMain.slice(0, 40) + ':s' + sky + ':b' + bump.length + ':h' + sheen;
   return mat;
