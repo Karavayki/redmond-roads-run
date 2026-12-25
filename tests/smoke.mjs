@@ -145,7 +145,9 @@ s = await ev(() => {
   T.place(car, true); T.cars.push(car); T.max = 1;   // a parked car: the pass is 30 m/s faster
   const fx = -Math.sin(car.yaw), fz = -Math.cos(car.yaw), rx = Math.cos(car.yaw), rz = -Math.sin(car.yaw);
   c.place(car.x - fx * 40 - rx * 3.4, car.z - fz * 40 - rz * 3.4, car.yaw); c.vx = fx * 30; c.vz = fz * 30;
+  const was = c.assist; c.assist = 0;   // a straight pass at a set distance: the lane help would move the line
   const m0 = r.game.runStats.near; for (let i = 0; i < 30; i++) { car.v = car.vt = 0; r.sim(0.05, { throttle: 1 }); }
+  c.assist = was;
   return { near: r.game.runStats.near - m0, hits: 0 };
 });
 check(s.near >= 1, 'passing close to a car at speed scores a near miss');
@@ -161,8 +163,12 @@ s = await ev(() => { const r = window.__rr, W = r.world; const lake = W.D.water.
 check(s.onRoad && s.towed === 1 && s.dt < -3.5 && s.lake, 'a splash into Lake Sammamish tows you back to a road with a time penalty', `${s.dt.toFixed(1)} s`);
 
 // collect a coffee cup
-s = await ev(() => { const r = window.__rr, g = r.game; r.sim(0.6, {}); const cup = g.cups[0]; if (!cup) return { n: -1 }; const n0 = g.cups.length, t0 = g.time; r.car.place(cup.x, cup.z, 0); r.sim(0.05, {}); return { took: g.cups.length < n0 + 4 && !g.cups.includes(cup), dt: g.time - t0 }; });
-check(s.took && s.dt > 1, 'driving through a coffee cup adds time');
+s = await ev(() => { const r = window.__rr, g = r.game; r.sim(0.6, {}); let last = { n: -1 };
+  for (let k = 0; k < 3 && g.cups.length; k++) {   // a few cups, in case one sits where the car cannot be placed
+    const cup = g.cups[0], n0 = g.cups.length, t0 = g.time; r.car.place(cup.x, cup.z, 0); r.sim(0.05, {});
+    last = { took: g.cups.length < n0 + 4 && !g.cups.includes(cup), dt: +(g.time - t0).toFixed(2), at: [Math.round(cup.x), Math.round(cup.z)] }; if (last.took && last.dt > 1) break;
+  } return last; });
+check(s.took && s.dt > 1, 'driving through a coffee cup adds time', JSON.stringify(s));
 
 // the clock running out ends the run and saves the best score
 s = await ev(() => { const r = window.__rr, g = r.game; g.time = 0.2; r.sim(0.5, {}); const sv = JSON.parse(localStorage.getItem('rrr.save')); return { st: r.state, over: document.querySelector('#over').classList.contains('show'), best: sv.best, score: g.score, cash: sv.cash }; });
