@@ -167,6 +167,16 @@ land_use, water, infrastructure, place and division_area.
   its lanes. Where the two carriageways run close together the gap between them becomes a kerbed median;
   where any two parallel roads would overlap, both stop where they meet. Traffic and delivery routes
   keep to the allowed direction.
+- Water: lakes and ponds are one flat surface each. Rivers and creeks from Overture (river areas, and
+  stream lines drawn at their width) are water too: level across, falling gently along the valley,
+  with small moving ripples. The ground under every water surface is lowered in the bake so the water
+  always shows, except under roads, paths and buildings, where a creek passes underneath like a culvert.
+  Islands are land. Storm-water basins, which are mostly dry, are not drawn as open water. Driving into
+  a river or a lake gets you towed back to the road.
+- Bridges: Overture marks a bridge, or a raised level, over part of a road segment; only that part is
+  drawn as a deck. A bridge made of several pieces rests on the ground at its two ends, with its deck
+  heights spread evenly between them, and never dips under the ground. A road under a bridge stays on
+  the ground: the car never jumps up onto the deck above it.
 - Street lamps, signals, signs, hydrants, benches and tree trunks never stand on a road or in a junction:
   one that would is moved just past the kerb, or left out. Cars sit on the road surface exactly as it is
   drawn, with each wheel's suspension taking up uneven ground.

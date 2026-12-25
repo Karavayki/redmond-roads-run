@@ -176,7 +176,7 @@ export class Car {
   wheels(yHint) {
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), fx = -sy, fz = -cy, rx = cy, rz = -sy, h = this.wh;
     let k = 0;
-    for (const f of [this.wz, -this.wz]) for (const r of [-this.tw, this.tw]) h[k++] = this.W.surfaceY(this.x + fx * f + rx * r, this.z + fz * f + rz * r, yHint);
+    for (const f of [this.wz, -this.wz]) for (const r of [-this.tw, this.tw]) h[k++] = this.W.surfaceY(this.x + fx * f + rx * r, this.z + fz * f + rz * r, yHint, 0.5);
     // tilt so the rotated wheels rise exactly by the height difference (asin, not atan: steep drives stay exact)
     this.pitchT = Math.asin(Math.max(-0.9, Math.min(0.9, ((h[0] + h[1]) - (h[2] + h[3])) / (4 * this.wz))));
     this.rollT = Math.asin(Math.max(-0.9, Math.min(0.9, ((h[1] + h[3]) - (h[0] + h[2])) / (4 * this.tw * Math.cos(this.pitchT)))));
@@ -185,7 +185,13 @@ export class Car {
     res[0] = tw; res[1] = -tw; res[2] = -tw; res[3] = tw;
     return (h[0] + h[1] + h[2] + h[3]) / 4;
   }
-  place(x, z, yaw) { this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.y = this.wheels(this.W.ground(x, z, 9999).y + 0.5); this.pitch = this.pitchT; this.roll = this.rollT; this.grounded = true; this.air = 0; this.inWater = 0; }
+  place(x, z, yaw) {
+    // put the car on the road at ground level, or on the deck when (x, z) is on a bridge, never on a deck above it
+    const R = this.W.R, sf = R.surface(x, z), lowRoad = R.nearest(x, z, 12, (e) => e.code <= 8 && !(e.fl & 2));
+    const onDeck = sf.onRoad && sf.n && (sf.n.e.fl & 2) && Math.hypot(sf.n.px - x, sf.n.pz - z) < sf.n.e.w / 2 + 0.5 && !(lowRoad && Math.hypot(lowRoad.px - x, lowRoad.pz - z) < lowRoad.e.w / 2 + 0.5);   // a road under the deck wins
+    const g = this.W.T.H(x, z), low = R.drawnY(x, z, g + 4, 0);   // a road on a low embankment counts; a deck high overhead does not
+    const hint = onDeck ? R.edgeY(sf.n.e, sf.n.s) + 1 : Math.max(g, low === null ? g : low) + 0.5;
+    this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.y = this.wheels(hint); this.pitch = this.pitchT; this.roll = this.rollT; this.grounded = true; this.air = 0; this.inWater = 0; }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwd() { return -(this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw)); }
   step(dt, inp) {
@@ -253,7 +259,7 @@ export class Car {
     this.W.collide(this, ox, oz);
     // vertical
     const ng = this.W.ground(this.x, this.z, this.y);
-    const wy = this.wheels(this.y + 1.2);
+    const wy = this.wheels(this.y + 0.6);
     if (!ng.water) ng.y = wy;
     const G = 16;
     if (this.grounded) {

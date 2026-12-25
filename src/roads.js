@@ -35,9 +35,28 @@ export class Roads {
       }
     }
     this.deg = new Uint8Array(nn); for (let i = 0; i < nn; i++) this.deg[i] = Math.min(255, this.adj[i].length);
-    // bridge decks: straight interpolation between the end heights (lidar is bare earth, bridges are removed from it)
+    // bridge decks (lidar is bare earth, bridges are removed from it). A bridge is often several pieces end to
+    // end: its ends rest on the ground where it meets an ordinary road, and the joints in between take heights
+    // spread evenly along the chain, so a deck never dips to the river or road below at a joint.
+    const ny = new Float32Array(nn), fixed = new Uint8Array(nn);
+    for (let i = 0; i < nn; i++) { ny[i] = terrain.H(this.nodes[2 * i], this.nodes[2 * i + 1]); fixed[i] = this.adj[i].some((j) => !(this.edges[j].fl & 2)) || this.adj[i].length === 1 ? 1 : 0; }
+    const deckNodes = []; for (let i = 0; i < nn; i++) if (!fixed[i] && this.adj[i].some((j) => this.edges[j].fl & 2)) deckNodes.push(i);
+    for (let it = 0; it < 300 && deckNodes.length; it++) for (const i of deckNodes) {
+      let sw = 0, sy = 0; for (const j of this.adj[i]) { const e = this.edges[j]; if (!(e.fl & 2)) continue; const o = e.a === i ? e.b : e.a, w = 1 / Math.max(1, e.len); sw += w; sy += ny[o] * w; }
+      if (sw) ny[i] = sy / sw;
+    }
     for (const e of this.edges) {
-      if (e.fl & 2) { const p = e.pts, n = p.length / 2; e.ya = terrain.H(p[0], p[1]); e.yb = terrain.H(p[2 * n - 2], p[2 * n - 1]); }
+      if (!(e.fl & 2)) continue;
+      e.ya = ny[e.a]; e.yb = ny[e.b];
+      // never under the ground: where the ground under a deck rises above the straight line, the deck follows it
+      const p = e.pts, n = p.length / 2; e.deckY = new Float32Array(n);
+      const hw = e.w / 2 + 0.6;   // across the whole deck, edges included
+      for (let k = 0; k < n; k++) {
+        const k0 = Math.max(0, k - 1), k1 = Math.min(n - 1, k + 1); let dx = p[2 * k1] - p[2 * k0], dz = p[2 * k1 + 1] - p[2 * k0 + 1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+        let g = -Infinity;   // highest ground within 2.5 m along and across the deck's width
+        for (const a of [-2.5, 0, 2.5]) { const x = p[2 * k] + dx * a, z = p[2 * k + 1] + dz * a; g = Math.max(g, terrain.H(x, z), terrain.H(x - dz * hw, z + dx * hw), terrain.H(x + dz * hw, z - dx * hw)); }
+        e.deckY[k] = Math.max(e.ya + (e.yb - e.ya) * (e.cum[k] / Math.max(1, e.len)), g);
+      }
     }
     this.driveable = (e) => e.code <= 6;
     this.anyRoad = (e) => e.code <= 8;
@@ -242,7 +261,7 @@ export class Roads {
   allowed(e, u) { return !e.oneway || e.a === u; }
   // surface height of edge e at arc length s (bridges are flat lines, others follow the ground)
   edgeY(e, s, x, z) {
-    if (e.fl & 2) return e.ya + (e.yb - e.ya) * (s / Math.max(1, e.len));
+    if (e.fl & 2) { const c = e.cum, d = e.deckY; let k = 0; while (k < c.length - 2 && c[k + 1] < s) k++; const t = Math.min(1, Math.max(0, (s - c[k]) / ((c[k + 1] - c[k]) || 1))); return d[k] + (d[k + 1] - d[k]) * t; }
     return this.T.H(x, z);
   }
   // nearest road point. filter(e) optional.
@@ -312,7 +331,7 @@ export class Roads {
       if (e.b === to) for (let k = 1; k < n; k++) pts.push(p[2 * k], p[2 * k + 1]);
       else for (let k = n - 2; k >= 0; k--) pts.push(p[2 * k], p[2 * k + 1]);
     }
-    return { pts, len, edges: chain.map((c) => c[0]) };
+    return { pts, len, edges: chain.map((c) => c[0]), againstFlow: !!wrongWay };   // againstFlow: no legal way exists in the data
   }
   // ribbon geometry for a set of edges
   // ribbon vertices of one edge (left and right rows), exactly as drawn

@@ -44,13 +44,14 @@ class Buf:
         z = zlib.compress(bytes(self.b), 9)          # all .bin files are zlib streams (DecompressionStream "deflate")
         open(f"{OUT}/{name}", "wb").write(z); stats[name + " bytes"] = len(z)
 
-# ---------------------------------------------------------------- terrain (USGS 3DEP lidar: the one non-Overture input, approved by An)
+# ---------------------------------------------------------------- terrain (USGS 3DEP lidar: the one input that is not Overture data)
 G, (gx0, gz0, gnx, gnz) = lidar.build()
 TQ = 20     # 5 cm steps
-C = np.round(G * TQ).astype(np.int32)
-D = np.diff(C, axis=1, prepend=0).astype("<i2")
-open(f"{OUT}/terrain.bin", "wb").write(zlib.compress(D.tobytes(), 9))
-stats["terrain grid"] = [gnx, gnz]; stats["terrain.bin bytes"] = os.path.getsize(f"{OUT}/terrain.bin")
+def write_terrain():   # written after the water section, which lowers the ground under rivers and lakes
+    C = np.round(G * TQ).astype(np.int32)
+    D = np.diff(C, axis=1, prepend=0).astype("<i2")
+    open(f"{OUT}/terrain.bin", "wb").write(zlib.compress(D.tobytes(), 9))
+    stats["terrain grid"] = [gnx, gnz]; stats["terrain.bin bytes"] = os.path.getsize(f"{OUT}/terrain.bin")
 class terrain: CELL = lidar.CELL
 
 def H(x, z):
@@ -88,7 +89,13 @@ def fill_geom(g, col, width=0, draw=None):
     t = g.geom_type
     if t == "Polygon":
         if len(g.exterior.coords) > 2:
-            draw.polygon(ip(g.exterior.coords), fill=col)
+            if len(g.interiors) == 0: draw.polygon(ip(g.exterior.coords), fill=col)
+            else:   # holes (islands in a lake) keep what is already painted under them
+                im = draw._image; m = Image.new("L", im.size, 0); mdr = ImageDraw.Draw(m)
+                mdr.polygon(ip(g.exterior.coords), fill=255)
+                for r in g.interiors:
+                    if len(r.coords) > 2: mdr.polygon(ip(r.coords), fill=0)
+                im.paste(col, mask=m)
     elif t in ("LineString", "LinearRing"):
         draw.line(ip(g.coords), fill=col, width=max(1, int(round(width))))
     elif t == "Point":
@@ -139,7 +146,9 @@ for c, g in zip(infra["class"], infra["geometry"]):
         if geom.geom_type in ("Polygon", "MultiPolygon"): fill_geom(geom, PAL["parking"])
 
 water = read("water", ["class", "subtype", "geometry", "names", "is_intermittent"])
-water_polys = []
+water_polys = []; water_lines = []
+for c, g, nm, inter in zip(water["class"], water["geometry"], water["names"], water["is_intermittent"]):
+    if shapely.from_wkb(g).geom_type in ("LineString", "MultiLineString"): water_lines.append((c, tr(shapely.from_wkb(g)), bool(inter)))
 for c, g, nm in zip(water["class"], water["geometry"], water["names"]):
     geom = tr(shapely.from_wkb(g))
     if geom.geom_type in ("Polygon", "MultiPolygon"):
@@ -213,12 +222,15 @@ for sid, sub, cl, subc, cons, flags, lv, spd, nm, g, ar in zip(seg["id"], seg["s
     fill_geom(geom, 127, width / PX, rdr)
     road_lines_for_trees.append(geom.buffer(width / 2 + 2.5, quad_segs=2))
     fl = 0
+    # bridges, raised levels and tunnels can cover only part of a segment (the rule's "between" range, as
+    # fractions of its length): collect those ranges and flag only the pieces inside them
+    ranges = []                                   # (start, end, bit)
     for f in flags or []:
-        if "is_tunnel" in f["values"] and not f["between"]: fl |= 1
-        if "is_bridge" in f["values"]: fl |= 2
-    if lv:
-        for r in lv:
-            if r.get("value", 0) > 0: fl |= 2
+        bw = f.get("between") or [0.0, 1.0]
+        if "is_tunnel" in f["values"]: ranges.append((bw[0], bw[1], 1))
+        if "is_bridge" in f["values"]: ranges.append((bw[0], bw[1], 2))
+    for r in lv or []:
+        if r.get("value", 0) > 0: bw = r.get("between") or [0.0, 1.0]; ranges.append((bw[0], bw[1], 2))
     if ow: fl |= 4
     if link: fl |= 8
     mph = 0
@@ -231,15 +243,31 @@ for sid, sub, cl, subc, cons, flags, lv, spd, nm, g, ar in zip(seg["id"], seg["s
     cons = sorted(cons or [], key=lambda c: c["at"])
     if len(cons) < 2:
         continue
-    for a, b in zip(cons[:-1], cons[1:]):
-        if b["at"] - a["at"] <= 1e-9: continue
-        part = shapely.ops.substring(geom, a["at"] * L, b["at"] * L)
+    # cut points: the connectors, plus the ends of every bridge / tunnel range (new nodes with no connector)
+    cuts = [(c["at"], c["connector_id"]) for c in cons]
+    for r0, r1, _ in ranges:
+        for t in (r0, r1):
+            if cons[0]["at"] + 1e-6 < t < cons[-1]["at"] - 1e-6 and all(abs(t - c[0]) * L > 0.5 for c in cuts): cuts.append((t, f"{sid}@{t:.6f}"))
+    cuts.sort()
+    if ranges: stats["road pieces split at the ends of a bridge or tunnel"] = stats.get("road pieces split at the ends of a bridge or tunnel", 0) + len(cuts) - len(cons)
+    for (ta, ca), (tb, cb) in zip(cuts[:-1], cuts[1:]):
+        if tb - ta <= 1e-9: continue
+        part = shapely.ops.substring(geom, ta * L, tb * L)
         coords = list(part.coords)
         coords = [c for i, c in enumerate(coords) if i == 0 or math.hypot(c[0] - coords[i - 1][0], c[1] - coords[i - 1][1]) > 0.05]   # no zero-length pieces
         if len(coords) < 2: continue
-        na = nid(a["connector_id"], coords[0]); nb = nid(b["connector_id"], coords[-1])
+        mid = (ta + tb) / 2; pf = fl
+        for r0, r1, bit in ranges:
+            if r0 <= mid <= r1: pf |= bit
+        if pf & 2:   # bridge decks get a point every 4 m, so the deck can be kept above the ground all along
+            dc = [coords[0]]
+            for q in coords[1:]:
+                p0 = dc[-1]; n_ = max(1, int(math.ceil(math.hypot(q[0] - p0[0], q[1] - p0[1]) / 4.0)))
+                dc += [(p0[0] + (q[0] - p0[0]) * k / n_, p0[1] + (q[1] - p0[1]) * k / n_) for k in range(1, n_ + 1)]
+            coords = dc
+        na = nid(ca, coords[0]); nb = nid(cb, coords[-1])
         if ow < 0: coords = coords[::-1]; na, nb = nb, na
-        edges.append([na, nb, code, fl, mph, ni, width, coords, mode | (min(lanes, 31) << 3)])
+        edges.append([na, nb, code, pf, mph, ni, width, coords, mode | (min(lanes, 31) << 3)])
 stats["road edges"] = len(edges); stats["road nodes"] = len(node_ids)
 stats["one-way road edges"] = sum(1 for e in edges if e[3] & 4)
 
@@ -269,36 +297,6 @@ sb = Buf(); sb.u32(len(sw))
 for kind, c in sw: sb.u8(kind); sb.u16(len(c)); sb.pts(c)
 stats["sidewalk lines"] = sum(1 for k, _ in sw if k == 0); stats["path lines"] = sum(1 for k, _ in sw if k)
 sb.save("sidewalks.bin")
-
-# ---------------------------------------------------------------- water bodies (flat meshes + splash zones)
-wb = Buf()
-wlist = []
-for c, geom, nm in water_polys:
-    kind = 1 if c == "swimming_pool" else 2 if c == "lake" else 0     # 0 water, 1 pool, 2 lake
-    for p in (geom.geoms if geom.geom_type == "MultiPolygon" else [geom]):
-        p = p.simplify(0.6)
-        if p.is_empty or p.area < 15: continue
-        p = p.intersection(WORLD)
-        if p.is_empty: continue
-        for pp in (p.geoms if hasattr(p, "geoms") else [p]):
-            if pp.geom_type != "Polygon" or pp.area < 15: continue
-            ext = list(pp.exterior.coords)[:-1]
-            xs = np.array([c_[0] for c_ in ext]); zs = np.array([c_[1] for c_ in ext])
-            # lowest ground inside the outline: the flat surface never floats above the lidar ground;
-            # where a river runs downhill the rest shows as blue ground under the shader
-            mnx, mnz, mxx, mxz = pp.bounds; st = max(6.0, math.sqrt((mxx - mnx) * (mxz - mnz) / 4000))
-            gx_, gz_ = np.meshgrid(np.arange(mnx, mxx, st), np.arange(mnz, mxz, st)); gx_, gz_ = gx_.ravel(), gz_.ravel()
-            ins = shapely.contains_xy(pp, gx_, gz_)
-            hs = H(np.r_[xs, gx_[ins]], np.r_[zs, gz_[ins]])
-            level = float(hs.min()) + 0.18
-            if kind == 1: level = float(hs.max()) + 0.05
-            wlist.append((kind, level, ext, [list(r.coords)[:-1] for r in pp.interiors], nm if pp.area > 20000 else None))
-wb.u32(len(wlist))
-for kind, level, ext, holes, nm in wlist:
-    wb.u8(kind); wb.f32(level); wb.u8(len(holes)); wb.u16(len(ext)); wb.pts(ext)
-    for h in holes: wb.u16(len(h)); wb.pts(h)
-wb.save("water.bin")
-stats["water polys"] = len(wlist)
 
 # ---------------------------------------------------------------- buildings
 bd = read("building", ["id", "names", "height", "min_height", "num_floors", "subtype", "class", "roof_shape", "roof_color", "facade_color", "geometry", "is_underground"])
@@ -344,6 +342,24 @@ for k, h, mh, roof, base, rings, cr in blist:
     for r in rings: bb.u16(len(r)); bb.pts(r)
 bb.save("buildings.bin")
 stats["buildings"] = len(blist)
+
+# ---------------------------------------------------------------- water: flat lakes, rivers and creeks that fall with the valley
+import waterbake
+# the ground stays where it is under roads (a creek passes under them like a culvert) and buildings, but
+# not under bridges, where the water must show. 8 m is one terrain cell: a lowered cell never tilts a road.
+keep_dry = shapely.union_all([shapely.LineString(e[7]).buffer(e[6] / 2 + 8.0, quad_segs=1) for e in edges if not (e[3] & 2)] + [shapely.Point(e[7][k]).buffer(e[6] / 2 + 4.0, quad_segs=2) for e in edges if e[3] & 2 for k in (0, -1)] + [q.buffer(1.5, quad_segs=1) for q in bpolys] + [shapely.LineString(c_).buffer(3.0, quad_segs=1) for _, c_ in sw])   # and paths
+shapely.prepare(keep_dry)
+wlist = waterbake.build(water_polys, water_lines, H, G, (gx0, gz0, lidar.CELL), keep_dry, stats, WORLD)
+wb = Buf()
+wb.u32(len(wlist))
+for kind, level, ext, holes, nm, levels in wlist:
+    wb.u8(kind); wb.f32(level); wb.u8(len(holes)); wb.u16(len(ext)); wb.pts(ext)
+    for h in holes: wb.u16(len(h)); wb.pts(h)
+    if kind == 3:
+        for v in levels: wb.i16(int(round(v * 20)))
+wb.save("water.bin")
+stats["water polys"] = len(wlist)
+write_terrain()
 
 # ---------------------------------------------------------------- trees (real tree points, tree rows, trees scattered inside Overture wood/scrub areas)
 trees = []   # (x, z, type, scale)  type 0 conifer, 1 broadleaf, 2 bush

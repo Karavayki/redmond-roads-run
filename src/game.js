@@ -85,7 +85,7 @@ export class Game {
     const R = this.world.R; let n = null;
     for (let tries = 0; tries < 60 && !n; tries++) {
       const a = this.rng() * 6.28, d = 150 + this.rng() * (mode === 'daily' ? 2200 : 1400);
-      const cand = R.nearest(-2500 + Math.cos(a) * d, 200 + Math.sin(a) * d, 60, (e) => e.code >= 3 && e.code <= 5 && e.len > 60);
+      const cand = R.nearest(-2500 + Math.cos(a) * d, 200 + Math.sin(a) * d, 60, (e) => e.code >= 3 && e.code <= 5 && e.len > 60 && !(e.fl & 3));   // never start on a bridge or in a tunnel
       if (cand) n = cand;
     }
     if (!n) n = R.nearest(-2500, 200, 400, R.driveable);

@@ -61,8 +61,28 @@ check(rc.overlap.inside <= 12, 'parallel roads do not overlap', `${rc.overlap.in
 check(rc.onRoad.props === 0 && rc.onRoad.trees === 0, 'no lamp post, sign, hydrant, bench or tree trunk stands on a road or in a junction', `${rc.onRoad.propsChecked} props and ${rc.onRoad.treesChecked} trees checked; on a road: ${rc.onRoad.props} props, ${rc.onRoad.trees} trees`);
 check(rc.playerTyres.sunk === 0 && rc.playerTyres.floating === 0, "the player's tyres sit on the drawn road on streets, slopes, junctions, bridges and under bridges", `${rc.playerTyres.spots} spots ${JSON.stringify(rc.playerTyres.kinds)}; sunk ${rc.playerTyres.sunk}, floating ${rc.playerTyres.floating}, worst ${rc.playerTyres.worstSunk}/${rc.playerTyres.worstFloat} m${rc.playerTyres.bad.length ? ' ' + JSON.stringify(rc.playerTyres.bad.slice(0, 2)) : ''}`);
 check(rc.trafficTyres.sunk === 0 && rc.trafficTyres.floating === 0 && rc.trafficTyres.cars > 20, 'traffic tyres sit on the drawn road', `${rc.trafficTyres.cars} cars; sunk ${rc.trafficTyres.sunk}, floating ${rc.trafficTyres.floating}`);
-check(rc.trafficWrongWay.wrong === 0 && rc.routes && rc.routes.against === 0 && rc.routes.routes > 25, 'traffic and delivery routes follow one-way roads', `${rc.trafficWrongWay.oneway} cars on one-way roads, ${rc.trafficWrongWay.wrong} wrong way; ${rc.routes ? rc.routes.routes : 0} routes, ${rc.routes ? rc.routes.against : '?'} legs against the flow`);
+check(rc.trafficWrongWay.wrong === 0 && rc.routes && rc.routes.against === 0 && rc.routes.routes > 40, 'traffic and delivery routes follow one-way roads', `${rc.trafficWrongWay.oneway} cars on one-way roads, ${rc.trafficWrongWay.wrong} wrong way; ${rc.routes ? rc.routes.routes : 0} routes, ${rc.routes ? rc.routes.against : '?'} legs against the flow`);
 await ev(() => { window.__rr.toMenu && window.__rr.toMenu(); });
+// bridges: decks never under the ground; a car can drive over every drivable bridge of 25 m or more and
+// under every bridge that crosses a road, without dropping through the deck or being lifted onto it
+const BC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'bridgechecks.js'), 'utf8');
+const bc = await p.evaluate(`(${BC.slice(BC.indexOf('(async')).trim().replace(/;$/, '')})({})`);
+check(bc.buried.pieces === 0 && bc.buried.samples > 500, 'no bridge deck lies under the ground', `${bc.buried.samples} deck samples; ${bc.buried.pieces} pieces under the ground${bc.buried.list.length ? ' ' + JSON.stringify(bc.buried.list.slice(0, 2)) : ''}`);
+check(bc.over.bridges >= 40 && bc.over.dropped === 0, 'a car drives over every drivable bridge without dropping through it', `${bc.over.bridges} bridges, ${bc.over.dropped} drops${bc.over.list.length ? ' ' + JSON.stringify(bc.over.list.slice(0, 2)) : ''}`);
+check(bc.under.crossings >= 20 && bc.under.lifted === 0, 'a car on a road under a bridge stays on that road', `${bc.under.crossings} crossings, ${bc.under.lifted} lifted onto the deck${bc.under.list.length ? ' ' + JSON.stringify(bc.under.list.slice(0, 2)) : ''}`);
+// water: lakes are drawn whole at any distance; rivers and creeks are water surfaces with the ground below them
+const wq = await ev(() => { const W = window.__rr.world, R = W.R, T = W.T, D = W.D.water;
+  const lake = D.filter((w) => w.kind === 2).sort((a, b) => (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1]) - (a.bb[2] - a.bb[0]) * (a.bb[3] - a.bb[1]))[0];
+  const flow = D.filter((w) => w.kind === 3); let n = 0, under = 0, k = 0;
+  for (const w of flow) { if (n >= 400) break; const e = w.ext; for (let v = 0; v < e.length && n < 400; v += 14) { k++;
+      const j = (v + Math.floor(e.length / 2)) % e.length, x = (e[v] * 0.5 + e[j] * 0.5), z = (e[v + 1] * 0.5 + e[j + 1] * 0.5);   // between two outline points
+      if (W.water.at(x, z) !== w || R.nearest(x, z, 14)) continue;
+      let best = 0, bd = Infinity; for (let q = 0; q < e.length; q += 2) { const d = (e[q] - x) ** 2 + (e[q + 1] - z) ** 2; if (d < bd) { bd = d; best = q / 2; } }
+      n++; if (T.H(x, z) < w.levels[best] - 0.05) under++; } }
+  return { lakeWhole: W.bigWater.includes(lake) && !!W.bigWaterMesh, flows: flow.length, n, under }; });
+check(wq.lakeWhole, 'Lake Sammamish is drawn whole, whatever part of the map the car is in');
+check(wq.flows > 300 && wq.n > 100 && wq.under / wq.n > 0.85, 'rivers and creeks are drawn as water, with the ground below the surface (they pass under paths and drives)', `${wq.flows} rivers and creeks; ground below the water at ${wq.under} of ${wq.n} points`);
+
 // steering help: lane keeping with no key pressed, recovery from off-line starts, progressive keys
 const AC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'assistchecks.js'), 'utf8');
 const ac = await p.evaluate(`(${AC.slice(AC.indexOf('(async')).trim().replace(/;$/, '')})({})`);
@@ -180,7 +200,7 @@ s = await ev(() => { const r = window.__rr, W = r.world; const lake = W.D.water.
 check(s.onRoad && s.towed === 1 && s.dt < -3.5 && s.lake, 'a splash into Lake Sammamish tows you back to a road with a time penalty', `${s.dt.toFixed(1)} s`);
 
 // collect a coffee cup
-s = await ev(() => { const r = window.__rr, g = r.game; r.sim(0.6, {}); let last = { n: -1 };
+s = await ev(() => { const r = window.__rr, g = r.game; for (let k = 0; k < 20 && g.cups.length < 3; k++) r.sim(0.6, {}); let last = { n: -1 };
   for (let k = 0; k < 3 && g.cups.length; k++) {   // a few cups, in case one sits where the car cannot be placed
     const cup = g.cups[0], n0 = g.cups.length, t0 = g.time; r.car.place(cup.x, cup.z, 0); r.sim(0.05, {});
     last = { took: g.cups.length < n0 + 4 && !g.cups.includes(cup), dt: +(g.time - t0).toFixed(2), at: [Math.round(cup.x), Math.round(cup.z)] }; if (last.took && last.dt > 1) break;

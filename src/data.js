@@ -72,7 +72,9 @@ export async function loadAll(base, onProgress) {
     for (let i = 0; i < n; i++) {
       const kind = R.u8(), level = R.f32(), nh = R.u8(); const ext = R.pts(R.u16()); const holes = [];
       for (let k = 0; k < nh; k++) holes.push(R.pts(R.u16()));
-      list.push({ kind, level, ext, holes });
+      let levels = null;   // flowing water (kind 3): a surface level for every vertex, outline first, then holes
+      if (kind === 3) { const nv = (ext.length + holes.reduce((a, h) => a + h.length, 0)) / 2; levels = new Float32Array(nv); for (let k = 0; k < nv; k++) levels[k] = R.i16() / 20; }
+      list.push({ kind, level, ext, holes, levels });
     }
     D.water = list;
   }

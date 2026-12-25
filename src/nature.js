@@ -76,12 +76,13 @@ export function waterMaterial() {
       float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f); return mix(mix(h2(i), h2(i+vec2(1,0)), u.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), u.x), u.y); }
       float wav(vec2 p){ return vn(p * 0.25 + vec2(uTime * 0.12, uTime * 0.05)) * 0.6 + vn(p * 0.7 - vec2(uTime * 0.2, -uTime * 0.13)) * 0.3 + vn(p * 2.1 + uTime * 0.4) * 0.1; }
       void main(){
-        vec2 p = vWP.xz; float e = 0.6;
+        vec2 p = vWP.xz * (abs(vKind - 3.0) < 0.5 ? 1.8 : 1.0); float e = 0.6;   // rivers and creeks: smaller, busier ripples
         vec3 n = normalize(vec3(wav(p - vec2(e, 0.0)) - wav(p + vec2(e, 0.0)), 1.2, wav(p - vec2(0.0, e)) - wav(p + vec2(0.0, e))));
         vec3 v = normalize(cameraPosition - vWP);
-        float fr = pow(1.0 - max(dot(n, v), 0.0), 4.0) * 0.85 + 0.12;
-        vec3 deep = abs(vKind - 1.0) < 0.5 ? vec3(0.1, 0.55, 0.62) : vec3(0.03, 0.12, 0.16);
-        vec3 sky = mix(uSkyCol * 0.8, uSkyCol * 1.15, n.y);
+        bool flow = abs(vKind - 3.0) < 0.5;
+        float fr = flow ? pow(1.0 - max(dot(n, v), 0.0), 5.0) * 0.5 + 0.08 : pow(1.0 - max(dot(n, v), 0.0), 4.0) * 0.85 + 0.12;   // rivers seen low down stay blue, not sky-white
+        vec3 deep = abs(vKind - 1.0) < 0.5 ? vec3(0.1, 0.55, 0.62) : abs(vKind - 3.0) < 0.5 ? vec3(0.06, 0.22, 0.30) : vec3(0.03, 0.12, 0.16);
+        vec3 sky = mix(uSkyCol * 0.8, uSkyCol * 1.15, n.y) * (flow ? 0.75 : 1.0);
         vec3 col = mix(deep, sky, fr);
         vec3 h = normalize(normalize(uSunDir) + v);
         col += pow(max(dot(n, h), 0.0), 220.0) * vec3(1.0, 0.95, 0.85) * 2.5 * (1.0 - uNight) * step(0.0, uSunDir.y);
@@ -103,7 +104,7 @@ export function waterGeometry(polys) {
     const ext = toV(w.ext), holes = w.holes.map(toV);
     let tris; try { tris = THREE.ShapeUtils.triangulateShape(ext, holes); } catch (e) { continue; }
     const all = ext.concat(...holes);
-    for (const v of all) { pos.push(v.x, w.level, v.y); kind.push(w.kind); }
+    all.forEach((v, k) => { pos.push(v.x, w.levels ? w.levels[k] : w.level, v.y); kind.push(w.kind); });   // rivers: level per vertex
     for (const [a, b, c] of tris) {
       const ax = all[a].x, az = all[a].y, bx = all[b].x, bz = all[b].y, cx = all[c].x, cz = all[c].y;
       const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);

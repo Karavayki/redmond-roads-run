@@ -37,22 +37,31 @@ export class World {
     for (let i = 0; i < this.R.nodes.length / 2; i++) chunkOf(this.R.nodes[2 * i], this.R.nodes[2 * i + 1]).nodes.push(i);
     this.B.list.forEach((b, i) => chunkOf(b.cx, b.cz).buildings.push(i));
     for (let i = 0; i < this.props.n; i++) chunkOf(this.props.p[3 * i], this.props.p[3 * i + 1]).props.push(i);
-    D.water.forEach((w, i) => chunkOf(w.ext[0], w.ext[1]).water.push(i));
+    // water larger than a chunk (Lake Sammamish, the river) is built once and always drawn; smaller shapes go
+    // with the chunk that holds them, so they stream in and out with it
+    const span = CH * t.cell, big = [];
+    D.water.forEach((w, i) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let k = 0; k < w.ext.length; k += 2) { x0 = Math.min(x0, w.ext[k]); x1 = Math.max(x1, w.ext[k]); z0 = Math.min(z0, w.ext[k + 1]); z1 = Math.max(z1, w.ext[k + 1]); }
+      if (x1 - x0 > span || z1 - z0 > span) big.push(w); else chunkOf((x0 + x1) / 2, (z0 + z1) / 2).water.push(i); });
+    this.bigWater = big;
     this.SW.list.forEach((p, i) => chunkOf(p[0], p[1]).sidewalks.push(i));
     this.queue = []; this.viewDist = 2200; this.treeNear = 420; this.treeDensity = 1;
     this.terrainGroup = new THREE.Group(); scene.add(this.terrainGroup);
+    if (big.length) { const bw = new THREE.Mesh(waterGeometry(big), this.mats.water); bw.frustumCulled = true; scene.add(bw); this.bigWaterMesh = bw; }
   }
   // car physics hooks ----------------------------------------------------
   // the height of what is drawn at (x, z): ground, or the topmost road surface not far over yHint
-  surfaceY(x, z, yHint = Infinity) {
-    const g = this.T.H(x, z), r = this.R.drawnY(x, z, yHint);
+  surfaceY(x, z, yHint = Infinity, above = 1.6) {
+    const g = this.T.H(x, z), r = this.R.drawnY(x, z, yHint, above);
     return r !== null && r > g - 0.5 ? Math.max(r, g) : g;
   }
   ground(x, z, y) {
-    let gy = this.surfaceY(x, z, y === undefined ? Infinity : y + 1.2); const s = this.R.surface(x, z, y);
+    // the drawn surface at most about 1 m above the car: a kerb or a steep ramp, never a deck overhead
+    let gy = this.surfaceY(x, z, y === undefined ? Infinity : y + 0.6, 0.5); const s = this.R.surface(x, z, y);
     const res = { y: gy, onRoad: s.onRoad, water: false, waterLevel: 0, road: s.n };
     if (!s.onRoad || (s.n && !(s.n.e.fl & 2) && s.y === null)) {
-      if (!s.onRoad) { const w = this.water.at(x, z); if (w && w.kind !== 1 && gy < w.level + 0.6) { res.water = true; res.waterLevel = w.level; res.y = Math.min(gy, w.level) - 0.9; } }
+      if (!s.onRoad) { const w = this.water.at(x, z);
+        if (w && w.kind === 3) { res.water = true; res.waterLevel = gy + 0.75; res.y = gy - 0.3; }   // a river or creek: the ground under it is already lowered
+        else if (w && w.kind !== 1 && gy < w.level + 0.6) { res.water = true; res.waterLevel = w.level; res.y = Math.min(gy, w.level) - 0.9; } }
     }
     return res;
   }

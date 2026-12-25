@@ -116,9 +116,10 @@ export function coverReport(world, levels = [1, 2, 4], tol = 0.03) {
     const G = lv === 1 ? (x, z) => T.H(x, z) : coarse(lv);
     let n = 0, bad = 0; const worst = [];
     const [ex0, ez0, ex1, ez1] = world.ext;
-    const check = (x, z, y, what) => { if (x < ex0 || x > ex1 || z < ez0 || z > ez1) return; n++; const g = G(x, z); if (g > y + tol) { bad++; if (worst.length < 8 || g - y > worst[worst.length - 1][0]) { worst.push([+(g - y).toFixed(2), Math.round(x), Math.round(z), what]); worst.sort((p, q) => q[0] - p[0]); worst.length = Math.min(8, worst.length); } } };
+    // footpaths get twice the tolerance: a 6 cm bump in a path cannot be seen
+    const check = (x, z, y, what) => { if (x < ex0 || x > ex1 || z < ez0 || z > ez1) return; n++; const g = G(x, z); if (g > y + (what === 'path' ? tol * 2 : tol)) { bad++; if (worst.length < 8 || g - y > worst[worst.length - 1][0]) { worst.push([+(g - y).toFixed(2), Math.round(x), Math.round(z), what]); worst.sort((p, q) => q[0] - p[0]); worst.length = Math.min(8, worst.length); } } };
     for (let ei = 0; ei < R.edges.length; ei++) {
-      const e = R.edges[ei]; if (e.code > 7 || (e.fl & 3)) continue;
+      const e = R.edges[ei]; if (e.code > 7 || (e.fl & 1)) continue;   // bridge decks are checked too (above the ground); tunnels are not drawn
       const { L, Rr } = R.ribbon(e);
       for (let j = 0; j < L.length - 1; j++) {
         // the quad L[j] R[j] L[j+1] R[j+1] is drawn as triangles (L0, R0, L1) and (L1, R0, R1)

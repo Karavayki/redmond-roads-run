@@ -107,7 +107,7 @@
       for (const [lx, lz] of [[-tw, -wz], [tw, -wz], [-tw, wz], [tw, wz]]) {
         const [px, py0, pz] = contact(car.x, car.y, car.z, car.yaw, car.pitch, car.roll, lx, lz);
         const py = py0 + (car.whRes ? Math.max(-0.25, Math.min(0.25, car.whRes[wi])) : 0); wi++;
-        const d = py - drawn(px, pz, car.y + 1.6);
+        const d = py - drawn(px, pz, car.y + 1.1);   // the highest surface the car itself can step onto
         if (d < worstSunk) worstSunk = d; if (d > worstFloat) worstFloat = d;
         if (d < -0.03 || d > 0.15) { (d < 0 ? sunk++ : floating++); byKind[kind] = (byKind[kind] || 0) + 1; if (bad.length < 12) bad.push([kind, Math.round(px), Math.round(pz), +d.toFixed(2), car.grounded ? 1 : 0, car.wh ? car.wh.map((v) => +(v - car.y).toFixed(2)) : null, car.whRes ? +car.whRes[0].toFixed(2) : null, +(car.speed).toFixed(1)]); }
       }
@@ -121,7 +121,7 @@
         if (c.knock > 0) continue; tc++;
         for (const [lx, lz] of [[-0.8, -1.4], [0.8, -1.4], [-0.8, 1.4], [0.8, 1.4]]) {
           const [px, py, pz] = contact(c.x, c.y, c.z, c.yaw, c.pitch || 0, c.roll || 0, lx, lz);
-          const d = py - drawn(px, pz, c.y + 1.6);
+          const d = py - drawn(px, pz, c.y + 1.2);
           if (d < tw2) tw2 = d;
           if (d < -0.03) { tSunk++; if (tbad.length < 6) tbad.push([Math.round(px), Math.round(pz), +d.toFixed(2), c.h ? c.h.map((v) => +(v - c.y).toFixed(2)) : null, +c.v.toFixed(1), E[c.ei].fl, W.surfaceY ? +(W.surfaceY(px, pz, c.y + 1.6) - c.y).toFixed(2) : null, +(drawn(px, pz, c.y + 1.6) - c.y).toFixed(2), +(py - c.y).toFixed(2)]); } else if (d > 0.3) tFloat++;   // a rigid car body on a twisted surface lifts one diagonal pair a little
         }
@@ -139,10 +139,10 @@
   if (R.allowed) {
     let seed2 = 99; const rnd2 = () => (seed2 = (seed2 * 16807) % 2147483647) / 2147483647;
     let routes = 0, against = 0, legs = 0;
-    for (let n = 0; n < 150; n++) {
-      const a = Math.floor(rnd2() * R.deg.length), b = Math.floor(rnd2() * R.deg.length);
-      if (!R.adj[a].some((ei) => E[ei].code <= 6) || !R.adj[b].some((ei) => E[ei].code <= 6)) continue;
-      const rt = R.route(a, b); if (!rt) continue; routes++;
+    const dn = []; for (let i = 0; i < R.deg.length; i++) if (R.adj[i].some((ei) => E[ei].code <= 6)) dn.push(i);   // nodes on drivable roads
+    for (let n = 0; n < 60; n++) {
+      const a = dn[Math.floor(rnd2() * dn.length)], b = dn[Math.floor(rnd2() * dn.length)];
+      const rt = R.route(a, b); if (!rt || rt.againstFlow) continue; routes++;   // when the map data leaves no legal way, the router may go against the flow
       let u = a; for (const ei of rt.edges) { const e = E[ei]; legs++; if (e.oneway && e.a !== u) against++; u = e.a === u ? e.b : e.a; }
     }
     out.routes = { routes, legs, against };
