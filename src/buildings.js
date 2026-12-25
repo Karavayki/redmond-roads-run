@@ -59,12 +59,12 @@ export class Buildings {
   collide(x, z, r, y = null) {
     let best = null;
     const cx0 = Math.floor((x - this.x0) / CELL), cz0 = Math.floor((z - this.z0) / CELL);
-    const seen = new Set();
+    const ins = new Map();   // is the point inside building bi? (asked once per building, used for every edge)
     for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
       const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
       for (let i = 0; i < l.length; i += 3) {
         const bi = l[i], ri = l[i + 1], k = l[i + 2]; const b = this.list[bi];
-        if (y !== null && (y > b.base + b.h + 0.3 || y + 1.4 < b.base + b.mh)) continue;
+        if (y !== null && (y > b.base + b.h + 0.3 || (b.mh > 0.5 && y + 1.4 < b.base + b.mh))) continue;
         const R = b.rings[ri], m = R.length / 2;
         const ax = R[2 * k], az = R[2 * k + 1], bx = R[(2 * k + 2) % (2 * m)], bz = R[(2 * k + 3) % (2 * m)];
         const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-6;
@@ -74,8 +74,7 @@ export class Buildings {
           let nx, nz;
           if (d > 1e-4) { nx = ddx / d; nz = ddz / d; } else { const L = Math.sqrt(L2); nx = dz / L; nz = -dx / L; }
           // if the centre is inside this building, push out through this edge
-          let inside = false;
-          if (!seen.has(bi)) { seen.add(bi); inside = this.pointIn(b, x, z); }
+          let inside = ins.get(bi); if (inside === undefined) { inside = this.pointIn(b, x, z); ins.set(bi, inside); }
           const depth = inside ? r + d : r - d;
           if (inside) { nx = -nx; nz = -nz; }
           if (!best || depth > best.depth) best = { nx, nz, depth, b };
@@ -83,6 +82,17 @@ export class Buildings {
       }
     }
     return best;
+  }
+  // is (x, z) inside any building at height y?
+  insideAny(x, z, y = null) {
+    const cx0 = Math.floor((x - this.x0) / CELL), cz0 = Math.floor((z - this.z0) / CELL), seen = new Set();
+    for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+      const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
+      for (let i = 0; i < l.length; i += 3) { const bi = l[i]; if (seen.has(bi)) continue; seen.add(bi); const b = this.list[bi];
+        if (y !== null && (y > b.base + b.h + 0.3 || (b.mh > 0.5 && y + 1.4 < b.base + b.mh))) continue;
+        if (this.pointIn(b, x, z)) return b; }
+    }
+    return null;
   }
   pointIn(b, x, z) {
     let c = false;

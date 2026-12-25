@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { patch } from './shared.js';
 
 const CELL = 24;
-export const CLASS_NAMES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'local', 'service', 'track'];
 
 class Heap {
   constructor() { this.a = []; }
@@ -61,7 +60,6 @@ export class Roads {
     this.driveable = (e) => e.code <= 6;
     this.anyRoad = (e) => e.code <= 8;
   }
-  nodePos(i) { return [this.nodes[2 * i], this.nodes[2 * i + 1]]; }
   name(e) { return this.names[e.name] || ''; }
   // drawn and carriageway half widths [gL, cL, gR, cR] at piece k, fraction t (left faces oncoming traffic)
   sideAt(e, k, t, out = [0, 0, 0, 0]) {
@@ -96,8 +94,7 @@ export class Roads {
           const depth = Math.min(across + medL + margin, medR + margin - across);
           if (!best || depth > best.depth) best = { kind: 'road', e, ei, k, t, across, depth, ux, uz, out: across < 0 ? -(sd[1] + margin) : sd[3] + margin, px: ax + ux * al, pz: az + uz * al };
         }
-        for (const ni of [e.a, e.b]) {
-          if (this.deg[ni] < 3) continue;
+        for (const ni of [e.a, e.b]) {   // junction and dead-end discs (junctionR is 0 where none is drawn)
           const r = this.junctionR(ni) + margin, nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1], d = Math.hypot(x - nx, z - nz);
           if (r > margin && d < r && (!best || r - d > best.depth)) best = { kind: 'junction', ni, d, r, depth: r - d, nx, nz };
         }
@@ -105,18 +102,30 @@ export class Roads {
     }
     return best;
   }
+  // height of the middle of the disc at node ni: the ground, and at a dead end the road's own end (so the turning
+  // disc meets the road instead of sitting in a dip below it)
+  junctionY(ni) {
+    if (!this._jy) this._jy = new Map();
+    let y = this._jy.get(ni); if (y !== undefined) return y;
+    const nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1]; let lo = Infinity;
+    if (this.deg[ni] !== 1) { y = this.T.H(nx, nz); this._jy.set(ni, y); return y; }
+    for (const ei of this.adj[ni]) { const e = this.edges[ei]; if (e.code > 7 || (e.fl & 3)) continue;
+      const rb = this.ribbon(e), k = e.a === ni ? 0 : rb.L.length - 1; lo = Math.min(lo, (rb.L[k][1] + rb.Rr[k][1]) / 2 - rb.lift); }
+    y = Math.max(this.T.H(nx, nz), lo === Infinity ? -Infinity : lo - 0.02); this._jy.set(ni, y); return y;
+  }
   // radius of the junction disc drawn at node ni (0 when none is drawn)
   junctionR(ni) {
     if (this._jr === undefined) this._jr = new Float32Array(this.deg.length).fill(-1);
     if (this._jr[ni] >= 0) return this._jr[ni];
     let w = 0, bridge = false;
-    if (this.deg[ni] >= 3) for (const ei of this.adj[ni]) { const e = this.edges[ei]; if (e.code > 7) continue; w = Math.max(w, e.w); if (e.fl & 2) bridge = true; }
+    // a disc where three or more roads meet, and a turning disc at a dead end (traffic turns there)
+    if (this.deg[ni] >= 3 || this.deg[ni] === 1) for (const ei of this.adj[ni]) { const e = this.edges[ei]; if (e.code > 7) continue; w = Math.max(w, e.w); if (e.fl & 2) bridge = true; }
     return (this._jr[ni] = bridge ? 0 : w * 0.55);
   }
   // Height of the topmost road surface as it is drawn at (x, z): the ribbon triangles and junction discs, exactly
   // as the meshes are built. Surfaces more than `above` over yHint are ignored, so a car under a bridge stays
   // under it. Returns null where no road is drawn.
-  drawnY(x, z, yHint = Infinity, above = 1.6) {
+  drawnY(x, z, yHint = Infinity, above = 1.6, noDecks = false) {   // noDecks: leave bridge decks out
     const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL);
     let best = -Infinity; const seen = this._seen || (this._seen = new Set()); seen.clear();
     const T = this.T, lim = yHint + above;
@@ -131,7 +140,7 @@ export class Roads {
       const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
       for (let i = 0; i < l.length; i += 2) {
         const ei = l[i]; if (seen.has(ei)) continue; seen.add(ei);
-        const e = this.edges[ei];
+        const e = this.edges[ei]; if (noDecks && (e.fl & 2)) continue;
         const p = e.pts; let near = false;
         for (let k = 0; k < p.length / 2 - 1 && !near; k++) {
           const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
@@ -152,7 +161,7 @@ export class Roads {
           const r = this.junctionR(ni); if (r <= 0) continue;
           const nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1], dd = Math.hypot(x - nx, z - nz); if (dd >= r) continue;
           // same 14-sided disc as junctionGeometry
-          const S = 14, hc = T.H(nx, nz), ang = (Math.atan2(z - nz, x - nx) + Math.PI * 2) % (Math.PI * 2), k = Math.floor(ang / (Math.PI * 2) * S) % S;
+          const S = 14, hc = this.junctionY(ni), ang = (Math.atan2(z - nz, x - nx) + Math.PI * 2) % (Math.PI * 2), k = Math.floor(ang / (Math.PI * 2) * S) % S;
           const vtx = (q) => { const a2 = q / S * Math.PI * 2, vx = nx + Math.cos(a2) * r, vz = nz + Math.sin(a2) * r; return [vx, Math.max(T.H(vx, vz), hc - 0.3) + 0.09, vz]; };
           const y = tri([nx, hc + 0.09, nz], vtx(k), vtx((k + 1) % S));
           if (y === y && y <= lim && y > best) best = y;
@@ -335,6 +344,13 @@ export class Roads {
   }
   // ribbon geometry for a set of edges
   // ribbon vertices of one edge (left and right rows), exactly as drawn
+  // height of the drawn surface of edge e itself at distance s along it (the middle of the ribbon there)
+  ribbonY(e, s) {
+    const { P, L, Rr } = this.ribbon(e); let lo = 0, hi = P.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m][2] <= s) lo = m; else hi = m; }
+    const L0 = P[lo][2], L1 = P[hi][2], t = L1 > L0 ? Math.min(1, Math.max(0, (s - L0) / (L1 - L0))) : 0;
+    const y0 = (L[lo][1] + Rr[lo][1]) / 2, y1 = (L[hi][1] + Rr[hi][1]) / 2; return y0 + (y1 - y0) * t;
+  }
   ribbon(e) {
     if (e._rib) return e._rib;
     const T = this.T; const p = e.pts, n = p.length / 2;
@@ -402,12 +418,10 @@ export class Roads {
   junctionGeometry(nodes) {
     const pos = [], nor = [], idx = []; const T = this.T; let base = 0; const S = 14;
     for (const ni of nodes) {
-      if (this.deg[ni] < 3) continue;
-      let w = 0, bridge = false; for (const ei of this.adj[ni]) { const e = this.edges[ei]; if (e.code > 7) continue; w = Math.max(w, e.w); if (e.fl & 2) bridge = true; }
-      if (!w || bridge) continue;
-      const x = this.nodes[2 * ni], z = this.nodes[2 * ni + 1], r = w * 0.55;
-      pos.push(x, T.H(x, z) + 0.09, z); nor.push(0, 1, 0);
-      for (let k = 0; k < S; k++) { const a = k / S * Math.PI * 2, vx = x + Math.cos(a) * r, vz = z + Math.sin(a) * r; pos.push(vx, Math.max(T.H(vx, vz), T.H(x, z) - 0.3) + 0.09, vz); nor.push(0, 1, 0); }
+      const r = this.junctionR(ni); if (r <= 0) continue;   // the same discs that drawnY and onRoad know
+      const x = this.nodes[2 * ni], z = this.nodes[2 * ni + 1], hc = this.junctionY(ni);
+      pos.push(x, hc + 0.09, z); nor.push(0, 1, 0);
+      for (let k = 0; k < S; k++) { const a = k / S * Math.PI * 2, vx = x + Math.cos(a) * r, vz = z + Math.sin(a) * r; pos.push(vx, Math.max(T.H(vx, vz), hc - 0.3) + 0.09, vz); nor.push(0, 1, 0); }
       for (let k = 0; k < S; k++) idx.push(base, base + 1 + ((k + 1) % S), base + 1 + k);
       base += S + 1;
     }

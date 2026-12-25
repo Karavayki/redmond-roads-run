@@ -115,6 +115,7 @@ export class World {
     }
     c.treeLod = lod;
   }
+  restoreProps() { const cs = new Set(this.props.restore().map(([x, z]) => this.chunkOf(x, z))); for (const c of cs) if (c.built) this.unbuild(c); }
   unbuild(c) {
     if (!c.group) return;
     this.scene.remove(c.group);
@@ -129,5 +130,4 @@ export class World {
     this.scene.add(grp); return grp;
   }
   coverReport(levels, tol) { return coverReport(this, levels, tol); }
-  rebuildAll() { for (const c of this.chunks) if (c.built) this.unbuild(c); }
 }

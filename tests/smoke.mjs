@@ -32,13 +32,17 @@ let failed = 0;
   const badNames = P.places.filter((p) => cred.test(p[0])).map((p) => p[0]);
   const streets = new Set(JSON.parse(fs.readFileSync(path.join(root, 'data/meta.json'), 'utf8')).roadNames);
   const numbered = (P.homes || []).filter((h) => !streets.has(h[0]));   // a home is labelled with a street name and nothing else
-  const allowed = new Set(['building', 'restaurant', 'casual_eatery', 'coffee_shop', 'cafe', 'fast_food_restaurant', 'bar', 'brewery', 'winery', 'food_and_beverage_store', 'convenience_store', 'non_alcoholic_beverage_venue', 'smoothie_juice_bar', 'food_truck_stand', 'food_court', 'food_service', 'food_and_drink', 'farmers_market']);
+  // the public category lists are the bake's own (tools/bake.py FOOD_CATS and DEST_CATS): every shipped place must be on one
+  const bakeSrc = fs.readFileSync(path.join(root, '..', 'tools', 'bake.py'), 'utf8');
+  const catSet = (name) => { const m = bakeSrc.match(new RegExp(name + '\\s*=\\s*\\{([^}]*)\\}')); return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : []; };
+  const allowed = new Set([...catSet('FOOD_CATS'), ...catSet('DEST_CATS'), 'building']);   // 'building': named buildings, added on their own
+  const offList = P.places.filter((p) => !allowed.has(p[1])).map((p) => p[1]);
   const health = P.places.filter((p) => /health|clinic|medical|dental|therap|counsel|chiropract|massage|real_estate|attorney|legal|personal|beauty|home_service|professional_service|financial_service/.test(p[1]));
   console.log((badNames.length ? 'FAIL ' : 'ok   ') + 'no place name carries a personal title or credential' + (badNames.length ? `  (${badNames.slice(0, 3).join(', ')})` : ''));
   console.log((numbered.length || P.addresses ? 'FAIL ' : 'ok   ') + 'home drop-offs name only a street, no house numbers' + `  (${(P.homes || []).length} streets points)`);
   console.log((health.length ? 'FAIL ' : 'ok   ') + 'no health, personal-service or practitioner places are shipped');
-  failed += (badNames.length ? 1 : 0) + (numbered.length || P.addresses ? 1 : 0) + (health.length ? 1 : 0);
-  void allowed;
+  console.log((offList.length || allowed.size < 40 ? 'FAIL ' : 'ok   ') + 'every shipped place is in a category on the public list' + `  (${allowed.size} categories${offList.length ? '; not on it: ' + [...new Set(offList)].slice(0, 5).join(', ') : ''})`);
+  failed += (badNames.length ? 1 : 0) + (numbered.length || P.addresses ? 1 : 0) + (health.length ? 1 : 0) + (offList.length || allowed.size < 40 ? 1 : 0);
 }
 const check = (ok, what, extra = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + what + (extra ? `  (${extra})` : '')); if (!ok) failed++; };
 const ev = (fn, arg) => p.evaluate(fn, arg);
@@ -60,7 +64,7 @@ check(rc.centreLinePairs === 0, 'no divided road is drawn as two side-by-side ro
 check(rc.overlap.inside <= 12, 'parallel roads do not overlap', `${rc.overlap.inside} of ${rc.overlap.samples} edge samples inside another road${rc.overlap.inside ? ', e.g. ' + JSON.stringify(rc.overlap.worst.slice(0, 2)) : ''}`);
 check(rc.onRoad.props === 0 && rc.onRoad.trees === 0, 'no lamp post, sign, hydrant, bench or tree trunk stands on a road or in a junction', `${rc.onRoad.propsChecked} props and ${rc.onRoad.treesChecked} trees checked; on a road: ${rc.onRoad.props} props, ${rc.onRoad.trees} trees`);
 check(rc.playerTyres.sunk === 0 && rc.playerTyres.floating === 0, "the player's tyres sit on the drawn road on streets, slopes, junctions, bridges and under bridges", `${rc.playerTyres.spots} spots ${JSON.stringify(rc.playerTyres.kinds)}; sunk ${rc.playerTyres.sunk}, floating ${rc.playerTyres.floating}, worst ${rc.playerTyres.worstSunk}/${rc.playerTyres.worstFloat} m${rc.playerTyres.bad.length ? ' ' + JSON.stringify(rc.playerTyres.bad.slice(0, 2)) : ''}`);
-check(rc.trafficTyres.sunk === 0 && rc.trafficTyres.floating === 0 && rc.trafficTyres.cars > 20, 'traffic tyres sit on the drawn road', `${rc.trafficTyres.cars} cars; sunk ${rc.trafficTyres.sunk}, floating ${rc.trafficTyres.floating}`);
+check(rc.trafficTyres.sunk === 0 && rc.trafficTyres.floating === 0 && rc.trafficTyres.cars > 20, 'traffic tyres sit on the drawn road', `${rc.trafficTyres.cars} cars; sunk ${rc.trafficTyres.sunk}, floating ${rc.trafficTyres.floating}${rc.trafficTyres.bad.length ? ' ' + JSON.stringify(rc.trafficTyres.bad.slice(0, 2)) : ''}`);
 check(rc.trafficWrongWay.wrong === 0 && rc.routes && rc.routes.against === 0 && rc.routes.routes > 40, 'traffic and delivery routes follow one-way roads', `${rc.trafficWrongWay.oneway} cars on one-way roads, ${rc.trafficWrongWay.wrong} wrong way; ${rc.routes ? rc.routes.routes : 0} routes, ${rc.routes ? rc.routes.against : '?'} legs against the flow`);
 await ev(() => { window.__rr.toMenu && window.__rr.toMenu(); });
 // bridges: decks never under the ground; a car can drive over every drivable bridge of 25 m or more and
@@ -108,7 +112,10 @@ const life = await ev(() => { const r = window.__rr, k = r.world.SW.kinds; let s
 check(life.sw > 1000 && life.paths > 1000 && life.cars > 5, 'sidewalks, paths and traffic are in the city', `${life.sw} sidewalk lines, ${life.paths} paths, ${life.cars} cars`);
 
 // driving
-s = await ev(() => { const c0 = window.__rr.car, was = c0.assist; c0.assist = 0;   // pure acceleration: the help would ease off before a bend
+s = await ev(() => { const c0 = window.__rr.car, was = c0.assist, R = window.__rr.world.R; c0.assist = 0;   // pure acceleration: the help would ease off before a bend
+  // from rest on a long straight street with no traffic, so a hill, a car or a wall ahead never decides the result
+  const straight = (e) => e.code >= 2 && e.code <= 4 && e.len > 250 && !(e.fl & 3) && Math.hypot(e.pts[0] - e.pts[e.pts.length - 2], e.pts[1] - e.pts[e.pts.length - 1]) > e.len * 0.98;
+  const n = R.nearest(c0.x, c0.z, 1500, straight) || R.nearest(-2500, 200, 4000, straight); c0.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); window.__rr.traffic.clear();
   window.__rr.game.startHour = 11; window.__rr.sim(2.5, { throttle: 1 }); const c = window.__rr.car; c.assist = was; return { v: c.speed, y: c.y, h: window.__rr.world.surfaceY(c.x, c.z, c.y + 1.2), grounded: c.grounded }; });   // against the drawn road, which can stand above the terrain
 check(s.v > 12, 'the car accelerates', `${(s.v * 2.237).toFixed(0)} mph after 2.5 s`);
 check(Math.abs(s.y - s.h) < 1, 'the car stays on the ground', `${(s.y - s.h).toFixed(2)} m above the surface`);
@@ -134,6 +141,20 @@ s = await ev(() => {
   return { inside, tried };
 });
 check(s.inside === 0, 'driving flat out at buildings never ends up inside one', `${s.tried} buildings`);
+// corners at full speed: aim at building corners from all sides, the car is never inside a building at any step
+s = await ev(() => {
+  const r = window.__rr, c = r.car, W = r.world, was = c.assist, t0 = r.game.time; c.assist = 0; r.game.time = 1e9; let tried = 0, hits = 0; const bad = [];
+  const big = W.B.list.filter((b) => b.area > 300 && b.kind !== 6 && b.rings[0].length >= 8);
+  for (let k = 0; k < 160; k++) {
+    const b = big[(k * 37) % big.length], R = b.rings[0], m = R.length / 2, v = (k * 7) % m, cx = R[2 * v], cz = R[2 * v + 1];
+    const a = k * 2.39996, sx = cx + Math.sin(a) * 50, sz = cz + Math.cos(a) * 50; if (W.B.insideAny(sx, sz, null)) continue;
+    const yaw = Math.atan2(-(cx - sx), -(cz - sz)); c.place(sx, sz, yaw); c.vx = -Math.sin(yaw) * 45; c.vz = -Math.cos(yaw) * 45; tried++;
+    let inside = false; for (let t = 0; t < 2.5 && !inside; t += 0.05) { r.sim(0.05, { throttle: 1 }); if (W.B.insideAny(c.x, c.z, c.y)) inside = true; }
+    if (inside) { hits++; if (bad.length < 3) bad.push([Math.round(cx), Math.round(cz)]); }
+  }
+  c.assist = was; r.game.time = t0; return { tried, hits, bad };
+});
+check(s.tried > 100 && s.hits === 0, 'crashing into building corners at 100 mph never leaves the car inside a building', `${s.tried} corners, ${s.hits} inside${s.bad.length ? ' ' + JSON.stringify(s.bad) : ''}`);
 
 // pick up an order
 s = await ev(() => { const r = window.__rr, g = r.game, o = g.offers[0]; r.car.place(o.x + 4, o.z, 0); r.sim(0.2, {}); r.sim(0.2, {}); return { ph: g.phase, dest: g.order && g.order.dest.name, len: g.order && g.order.len, route: g.route && g.route.len, t: g.time }; });
@@ -271,6 +292,49 @@ await ev(() => window.__rr.applyQuality('auto'));
   check(d.saved === d.local, 'the daily best is saved under the local day the route was seeded from', JSON.stringify(d));
   await ctx2.close();
 }
+// review rows 14 to 21, 29, 30 and the open questions, one check each
+s = await ev(async () => {
+  const r = window.__rr, g = r.game, c = r.car, W = r.world, o = {};
+  // a tow that empties the clock ends the run
+  await r.startRun('rush'); g.time = 2; c.inWater = 2; g.update(0.05); o.towEnd = [g.state, g.time];
+  // a new run brings smashed props back and clears the order hint timer
+  await r.startRun('free'); const pi = [...Array(W.props.n).keys()].find((i) => !W.props.broken[i]);
+  W.props.smash(pi, 1, 1); g._hintT = 99; await r.startRun('free'); o.restored = W.props.broken[pi] === 0 && W.props.debris.length === 0; o.hint = g._hintT;
+  // km/h on the results card
+  const u = r.hud.units; r.hud.units = 'km/h';
+  r.hud.over({ score: 1, deliveries: 0, best: false, bestScore: 1, rank: 'x', stats: { near: 0, smash: 0 }, air: 0, combo: 1, speed: 100, unlocked: [], cash: 0, daily: false });
+  o.kmh = [...document.querySelectorAll('.ostats div')].map((d) => d.textContent).find((t) => t.startsWith('Top speed')); r.hud.units = u;
+  // M keeps the menu's sound label true
+  const was = r.audio.muted, wp = r.paused; r.paused = false; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM' }));
+  await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyM' })); r.paused = wp;
+  o.mute = [r.audio.muted !== was, document.querySelector('#sbtn').textContent === (r.audio.muted ? 'Sound: off' : 'Sound: on')];
+  if (r.audio.muted !== was) r.audio.setMuted(was);
+  // shake fades even while paused
+  r.hud.shakeAmt = 1; r.render(0.5); o.shake = r.hud.shakeAmt;
+  // quality step keeps the view distance in line with the level
+  r.applyQuality('low'); const farLow = r.camera.far; r.applyQuality('high'); o.far = [farLow, r.camera.far];
+  // Free roam: a delivery's pay goes into the career total at once
+  const cash0 = g.save.cash || 0; g.order = { left: 30, promise: 60, len: 1000, dest: { name: 'Test' } }; g.deliver(); o.career = (g.save.cash || 0) - cash0;
+  const saved = JSON.parse(localStorage.getItem('rrr.save') || 'null'); o.persisted = saved && saved.cash === g.save.cash;
+  return o;
+});
+check(s.towEnd[0] === 'over' && s.towEnd[1] === 0, 'a tow that uses up the last seconds ends the run (row 14)', JSON.stringify(s.towEnd));
+check(s.restored, 'a new run brings back everything smashed in the last one (row 15)');
+check(s.hint === 0, 'a new run clears the "slow down" hint timer (row 17)', String(s.hint));
+check(/km\/h/.test(s.kmh || ''), 'the results card shows top speed in km/h when km/h is chosen (row 18)', s.kmh);
+check(s.mute[0] && s.mute[1], 'M mutes and the menu sound label follows (row 19)', JSON.stringify(s.mute));
+check(s.shake < 0.5, 'screen shake dies away even with the game paused (row 20)', s.shake.toFixed(2));
+check(s.far[0] < s.far[1], 'Low and High quality set different view distances through one path (row 30)', JSON.stringify(s.far));
+check(s.career > 0 && s.persisted, 'a Free roam delivery adds its pay to the career total and saves it', JSON.stringify([s.career, s.persisted]));
+// changing cars in the garage frees the old car's model
+s = await ev(async () => { const r = window.__rr; r.toMenu(); const nx = document.querySelector('#next'); const fr = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+  for (let k = 0; k < 8; k++) { nx.click(); await fr(); } const a = r.renderer.info.memory.geometries;
+  for (let k = 0; k < 16; k++) { nx.click(); await fr(); } const b = r.renderer.info.memory.geometries; return [a, b]; });
+check(s[1] <= s[0] + 4, 'flipping through cars does not pile up old car models (row 21)', JSON.stringify(s));
+s = await ev(async () => { const r = window.__rr; await r.startRun('free'); Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+  document.dispatchEvent(new Event('visibilitychange')); const st = r.state; delete document.hidden; Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+  document.dispatchEvent(new Event('visibilitychange')); return st; });
+check(s === 'pause', 'switching to another tab pauses the run (row 16)', s);
 check(foreign.length === 0, 'no requests leave the site (all data is bundled)', foreign.slice(0, 3).join(' '));
 check(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
 await browser.close(); server.close();

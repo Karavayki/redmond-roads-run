@@ -49,7 +49,8 @@ request stays on the site.
   new cars: a van that customers give extra time, a heavy pickup that smashes for more points, a
   very fast GT and an electric coupe with instant torque.
 - **Daily route** gives everyone the same start, orders and time of day each day. **Free roam** has
-  no clock: explore Redmond and press T to move the time of day along.
+  no clock: explore Redmond and press T to move the time of day along. Deliveries there still pay
+  into your career total, saved after each one, since a free roam never ends.
 
 Twelve achievements, a rank for your best run, and time of day that moves on as your shift goes:
 start in the afternoon and you finish under street lamps with lit office windows.

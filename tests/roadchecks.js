@@ -49,7 +49,7 @@
   }
   // drivable surface test, written out here so it matches what is drawn in any build
   const jr = new Map();
-  const junction = (ni) => { if (jr.has(ni)) return jr.get(ni); let w = 0, br = false; if (R.deg[ni] >= 3) for (const ei of R.adj[ni]) { const e = E[ei]; if (e.code > 7) continue; w = Math.max(w, e.w); if (e.fl & 2) br = true; } const v = br ? 0 : w * 0.55; jr.set(ni, v); return v; };
+  const junction = (ni) => { if (jr.has(ni)) return jr.get(ni); let w = 0, br = false; if (R.deg[ni] >= 3 || R.deg[ni] === 1) for (const ei of R.adj[ni]) { const e = E[ei]; if (e.code > 7) continue; w = Math.max(w, e.w); if (e.fl & 2) br = true; } const v = br ? 0 : w * 0.55; jr.set(ni, v); return v; };
   const onRoad = (x, z, m) => {
     let hit = false;
     near(x, z, 20, (ei, k) => {
@@ -79,7 +79,7 @@
       near(x, z, 20, (ei) => {
         if (seen.has(ei)) return; seen.add(ei); const e = E[ei]; const { L, Rr } = R.ribbon(e);
         for (let j = 0; j < L.length - 1; j++) { let y = tri(x, z, L[j], Rr[j], L[j + 1]); if (y !== y) y = tri(x, z, L[j + 1], Rr[j], Rr[j + 1]); if (y === y && y <= lim && y > best) best = y; }
-        for (const ni of [e.a, e.b]) { const rr = junction(ni); if (rr <= 0) continue; const nx = N[2 * ni], nz = N[2 * ni + 1]; if (Math.hypot(x - nx, z - nz) >= rr) continue; const S = 14, hc = T.H(nx, nz), ang = (Math.atan2(z - nz, x - nx) + Math.PI * 2) % (Math.PI * 2), kk = Math.floor(ang / (Math.PI * 2) * S) % S; const vt = (q) => { const a2 = q / S * Math.PI * 2, vx = nx + Math.cos(a2) * rr, vz = nz + Math.sin(a2) * rr; return [vx, Math.max(T.H(vx, vz), hc - 0.3) + 0.09, vz]; }; const y = tri(x, z, [nx, hc + 0.09, nz], vt(kk), vt((kk + 1) % S)); if (y === y && y <= lim && y > best) best = y; }
+        for (const ni of [e.a, e.b]) { const rr = junction(ni); if (rr <= 0) continue; const nx = N[2 * ni], nz = N[2 * ni + 1]; if (Math.hypot(x - nx, z - nz) >= rr) continue; const S = 14, hc = R.junctionY(ni), ang = (Math.atan2(z - nz, x - nx) + Math.PI * 2) % (Math.PI * 2), kk = Math.floor(ang / (Math.PI * 2) * S) % S; const vt = (q) => { const a2 = q / S * Math.PI * 2, vx = nx + Math.cos(a2) * rr, vz = nz + Math.sin(a2) * rr; return [vx, Math.max(T.H(vx, vz), hc - 0.3) + 0.09, vz]; }; const y = tri(x, z, [nx, hc + 0.09, nz], vt(kk), vt((kk + 1) % S)); if (y === y && y <= lim && y > best) best = y; }
       }, gridAll);
       return best;
     };
@@ -123,7 +123,7 @@
           const [px, py, pz] = contact(c.x, c.y, c.z, c.yaw, c.pitch || 0, c.roll || 0, lx, lz);
           const d = py - drawn(px, pz, c.y + 1.2);
           if (d < tw2) tw2 = d;
-          if (d < -0.03) { tSunk++; if (tbad.length < 6) tbad.push([Math.round(px), Math.round(pz), +d.toFixed(2), c.h ? c.h.map((v) => +(v - c.y).toFixed(2)) : null, +c.v.toFixed(1), E[c.ei].fl, W.surfaceY ? +(W.surfaceY(px, pz, c.y + 1.6) - c.y).toFixed(2) : null, +(drawn(px, pz, c.y + 1.6) - c.y).toFixed(2), +(py - c.y).toFixed(2)]); } else if (d > 0.3) tFloat++;   // a rigid car body on a twisted surface lifts one diagonal pair a little
+          if (d < -0.03) { tSunk++; if (tbad.length < 6) tbad.push([Math.round(px), Math.round(pz), +d.toFixed(2), c.h ? c.h.map((v) => +(v - c.y).toFixed(2)) : null, +c.v.toFixed(1), E[c.ei].fl, W.surfaceY ? +(W.surfaceY(px, pz, c.y + 1.6) - c.y).toFixed(2) : null, +(drawn(px, pz, c.y + 1.6) - c.y).toFixed(2), +(py - c.y).toFixed(2)]); } else if (d > 0.3) { tFloat++; if (tbad.length < 6) tbad.push(['float', Math.round(px), Math.round(pz), +d.toFixed(2), c.h ? c.h.map((v) => +(v - c.y).toFixed(2)) : null, +c.v.toFixed(1), E[c.ei].fl, c.ei, +(c.pitch || 0).toFixed(2), +(c.roll || 0).toFixed(2)]); }   // a rigid car body on a twisted surface lifts one diagonal pair a little
         }
       }
     }

@@ -125,6 +125,14 @@ export class Props {
     }
     return res;
   }
+  // a new run: everything smashed stands again. Returns the positions of what was broken, so the chunks
+  // that hold them can be built again with it standing.
+  restore() {
+    const at = [];
+    for (let i = 0; i < this.n; i++) if (this.broken[i]) { at.push([this.p[3 * i], this.p[3 * i + 1]]); this.broken[i] = 0; }
+    for (const d of this.debris) this.scene.remove(d.mesh); this.debris.length = 0; this.geysers.length = 0;
+    return at;
+  }
   smash(i, vx, vz, vy = 3) {
     if (this.broken[i]) return; this.broken[i] = 1;
     const s = this.slot.get(i);

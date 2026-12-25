@@ -1,11 +1,10 @@
-import { CLASS_NAMES } from './roads.js';
 import { store } from './store.js';
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
 export class Hud {
   constructor() {
-    this.el = { score: $('#score'), mult: $('#mult'), timer: $('#timer'), order: $('#order'), speed: $('#speed'), unit: $('#unit'), nitro: $('#nitrow i'), street: $('#street'), hood: $('#hood'), toasts: $('#toasts'), pops: $('#pops'), arrow: $('#arrow'), dist: $('#dist'), map: $('#minimap'), hud: $('#hud'), cond: $('#cond'), shake: $('#shake') };
+    this.el = { score: $('#score'), mult: $('#mult'), timer: $('#timer'), order: $('#order'), speed: $('#speed'), unit: $('#unit'), nitro: $('#nitrow i'), street: $('#street'), hood: $('#hood'), toasts: $('#toasts'), pops: $('#pops'), arrow: $('#arrow'), dist: $('#dist'), map: $('#minimap'), hud: $('#hud'), cond: $('#cond') };
     this.mctx = this.el.map.getContext('2d'); this.shakeAmt = 0; this.units = store.get('rrr.units', 'mph');
   }
   prerenderMap(world) {
@@ -71,7 +70,6 @@ export class Hud {
       const rel = Math.atan2(dx * c - dz * s, -dx * s - dz * c); e.arrow.style.transform = `rotate(${rel}rad)`; e.arrow.style.display = 'block';
       const d = Math.hypot(target.x - car.x, target.z - car.z); e.dist.textContent = this.units === 'mph' ? (d > 400 ? `${(d / 1609).toFixed(1)} mi` : `${Math.round(d * 3.281 / 10) * 10} ft`) : (d > 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d / 10) * 10} m`);
     } else { e.arrow.style.display = 'none'; e.dist.textContent = ''; }
-    if (this.shakeAmt > 0.01) { this.shakeAmt *= 0.88; }
   }
   setHood(h) { this.el.hood.textContent = h; }
   toast(msg, cls = '') {
@@ -93,7 +91,7 @@ export class Hud {
     const o = $('#over'); o.querySelector('.os').textContent = fmt(r.score);
     o.querySelector('.ob').textContent = r.best ? (r.daily ? 'New best for today!' : 'New personal best!') : `Best: ${fmt(r.bestScore || 0)}`;
     o.querySelector('.or').textContent = r.rank;
-    o.querySelector('.ostats').innerHTML = [['Deliveries', r.deliveries], ['Near misses', r.stats.near], ['Things smashed', r.stats.smash], ['Longest air', `${r.air.toFixed(1)} s`], ['Best combo', `x${r.combo}`], ['Top speed', `${Math.round(r.speed)} mph`]].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
+    o.querySelector('.ostats').innerHTML = [['Deliveries', r.deliveries], ['Near misses', r.stats.near], ['Things smashed', r.stats.smash], ['Longest air', `${r.air.toFixed(1)} s`], ['Best combo', `x${r.combo}`], ['Top speed', this.units === 'mph' ? `${Math.round(r.speed)} mph` : `${Math.round(r.speed * 1.609)} km/h`]].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
     o.querySelector('.ou').innerHTML = r.unlocked.length ? `Unlocked: ${r.unlocked.map((c) => esc(c.name)).join(', ')}!` : '';
     o.classList.add('show'); this.el.hud.classList.add('hidden');
   }

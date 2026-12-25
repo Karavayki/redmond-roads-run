@@ -45,7 +45,6 @@ export class Terrain {
     const nx = this.nx, nz = this.nz, h = this.h, c = this.cell;
     const i1 = Math.min(i0 + n, nz - 1), j1 = Math.min(j0 + n, nx - 1);
     const rows = Math.floor((i1 - i0) / step) + 1, cols = Math.floor((j1 - j0) / step) + 1;
-    const vcount = rows * cols + 2 * (rows + cols) * 1;
     const pos = new Float32Array((rows * cols + 2 * (rows + cols)) * 3), nor = new Float32Array(pos.length);
     const H = (i, j) => h[Math.min(i, nz - 1) * nx + Math.min(j, nx - 1)];
     let p = 0;

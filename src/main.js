@@ -72,7 +72,7 @@ async function boot() {
   let assistName = store.get('rrr.assist', 'full'); if (!(assistName in ASSIST)) assistName = 'full';
   let carModel = null, car = null;
   const makeCar = () => {
-    if (carModel) scene.remove(carModel);
+    if (carModel) { scene.remove(carModel); carModel.remove(headlight); carModel.remove(headlight.target); carModel.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (!m.userData || !m.userData.shared) m.dispose(); }); }); }
     carModel = buildCarModel(spec, save.paint ?? spec.color); scene.add(carModel);
     const old = car; car = new Car(spec, world); car.assist = ASSIST[assistName]; if (old) { car.place(old.x, old.z, old.yaw); }
     car.world = world; world.collide = collide;
@@ -94,6 +94,12 @@ async function boot() {
         const vn = c.vx * hit.nx + c.vz * hit.nz;
         if (vn < 0) { c.vx -= 1.3 * vn * hit.nx; c.vz -= 1.3 * vn * hit.nz; c.vx *= 0.82; c.vz *= 0.82; c.w += (off > 0 ? 1 : -1) * vn * 0.04 * Math.sign(fx * hit.nz - fz * hit.nx); if (-vn > 3) events.push({ type: 'crash', speed: -vn }); }
       }
+    }
+    // last guard: the car's middle or either end inside a building (a corner taken at speed) puts it back where
+    // it was this step, outside, bouncing off; the car can never end up inside a building
+    const inB = (x, z) => world.B.insideAny(x, z, c.y);
+    if (inB(c.x, c.z) || inB(c.x + fx * S.len * 0.3, c.z + fz * S.len * 0.3) || inB(c.x - fx * S.len * 0.3, c.z - fz * S.len * 0.3)) {
+      if (!inB(ox, oz)) { const sp0 = Math.hypot(c.vx, c.vz); c.x = ox; c.z = oz; c.vx *= -0.25; c.vz *= -0.25; if (sp0 > 3) events.push({ type: 'crash', speed: sp0 }); }
     }
     const tn = world.trees.near(c.x, c.z, 6);
     for (let ti = 0; ti < tn.length; ti += 3) {
@@ -168,7 +174,7 @@ async function boot() {
       camera.position.copy(camPos); camera.lookAt(car.x, car.y + 1.2, car.z); camYaw = Math.atan2(car.x - camPos.x, car.z - camPos.z) + Math.PI; camera.fov = 50; camera.updateProjectionMatrix(); return;
     }
     const sp = car.speed; const fx_ = -Math.sin(car.yaw), fz = -Math.cos(car.yaw);
-    let tYaw = car.yaw; if (car.fwd < -3) tYaw += 0; // keep behind when reversing slowly
+    const tYaw = car.yaw;
     let dy = tYaw - camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); camYaw += dy * Math.min(1, dt * (car.drift > 0.3 ? 2.2 : 4));
     const cfx = -Math.sin(camYaw), cfz = -Math.cos(camYaw);
     if (camMode === 2) {
@@ -180,6 +186,7 @@ async function boot() {
       camPos.lerp(want, Math.min(1, dt * 10)); camPos.x = want.x + (camPos.x - want.x) * 0.5; camPos.z = want.z + (camPos.z - want.z) * 0.5;
       const gy = world.T.H(camPos.x, camPos.z) + 1.2; if (camPos.y < gy) camPos.y = gy;
       camera.position.copy(camPos);
+      hud.shakeAmt = hud.shakeAmt > 0.01 ? hud.shakeAmt * Math.pow(0.88, dt * 60) : 0;   // fades in every state, paused too
       if (hud.shakeAmt > 0.02) camera.position.add(new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)).multiplyScalar(hud.shakeAmt * 0.6));
       camLook.set(car.x + cfx * 4, car.y + 1.3, car.z + cfz * 4); camera.lookAt(camLook);
     }
@@ -188,15 +195,19 @@ async function boot() {
   }
 
   // ---------------- quality
-  const applyQuality = (name) => {
-    qName = name; store.set('rrr.quality', name); q = QUALITY[name === 'auto' ? guessQuality() : name];
+  // one place sets everything a quality level controls: the Graphics button and the automatic step-down both use it
+  const setLevel = (lv) => {
+    q = lv;
     renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow);
     world.viewDist = q.view; world.treeNear = q.treeNear; const td = q === QUALITY.low ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
     traffic.max = q.traffic; camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
+  };
+  const applyQuality = (name) => {
+    qName = name; store.set('rrr.quality', name); setLevel(QUALITY[name === 'auto' ? guessQuality() : name]);
     $('#qbtn').textContent = `Graphics: ${name === 'auto' ? 'Auto' : name[0].toUpperCase() + name.slice(1)}`;
   };
   applyQuality(qName);
-  let slowT = 0, frameAvg = 16;
+  let slowT = 0;
 
   // ---------------- menus
   const menu = $('#menu'), over = $('#over'), pause = $('#pause');
@@ -241,6 +252,11 @@ async function boot() {
   $('#play').onclick = () => startRun('rush'); $('#daily').onclick = () => startRun('daily'); $('#free').onclick = () => startRun('free');
   $('#again').onclick = () => startRun(game.mode); $('#tomenu').onclick = () => toMenu(); $('#resume').onclick = () => togglePause(); $('#quit').onclick = () => toMenu(); $('#restart').onclick = () => startRun(game.mode);
   function toMenu() { state = 'menu'; game.state = 'menu'; game.clearBeacons(); game.routeMesh.visible = false; game.clearCups(); over.classList.remove('show'); pause.classList.remove('show'); menu.classList.add('show'); $('#hud').classList.add('hidden'); sky.hour = 18.4; placeShowcase(); refreshMenu(); }
+  // a hidden tab: pause the run and silence the sound until the player comes back
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (state === 'play') togglePause(); if (audio.ctx && audio.ctx.state === 'running') audio.ctx.suspend(); }
+    else audio.resume();
+  });
   function togglePause() { if (state === 'play') { state = 'pause'; pause.classList.add('show'); } else if (state === 'pause') { state = 'play'; pause.classList.remove('show'); } }
   refreshMenu(); sky.hour = 18.4; placeShowcase();
   for (let i = 0; i < 6; i++) world.update(car.x, car.z, 60);
@@ -288,7 +304,7 @@ async function boot() {
         if (input.was('KeyC')) camMode = (camMode + 1) % 3;
         if (input.was('KeyR')) game.respawn();
         if (input.was('KeyH')) audio.play('horn');
-        if (input.was('KeyM')) { audio.setMuted(!audio.muted); }
+        if (input.was('KeyM')) { audio.setMuted(!audio.muted); $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on'; }
         if (input.was('KeyT') && game.mode === 'free') game.startHour += 1.5;
       } else if (state === 'over' && (input.was('Enter') || input.was('KeyR'))) startRun(game.mode);
       const inp = simulate(state === 'pause' ? 0 : dt);
@@ -300,8 +316,7 @@ async function boot() {
     world.update(camera.position.x, camera.position.z, 5);
     renderer.render(scene, camera);
     input.endFrame();
-    frameAvg += ((performance.now() - now) - frameAvg) * 0.05;
-    if (qName === 'auto' && state === 'play') { const ft = dt * 1000; slowT = ft > 36 ? slowT + dt : Math.max(0, slowT - dt * 0.5); if (slowT > 3) { slowT = 0; const cur = Object.keys(QUALITY).find((k) => QUALITY[k] === q); const nxt = cur === 'high' ? 'med' : 'low'; if (cur !== 'low') { q = QUALITY[nxt]; renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow); world.viewDist = q.view; world.treeNear = q.treeNear; world.treeDensity = q.density; world.treeDetail = q === QUALITY.low ? 1 : 0; for (const c of world.chunks) c.treeLod = -1; traffic.max = q.traffic; hud.toast(`Graphics lowered to ${nxt === 'med' ? 'Medium' : 'Low'} for speed`); } } }
+    if (qName === 'auto' && state === 'play') { const ft = dt * 1000; slowT = ft > 36 ? slowT + dt : Math.max(0, slowT - dt * 0.5); if (slowT > 3) { slowT = 0; const cur = Object.keys(QUALITY).find((k) => QUALITY[k] === q); const nxt = cur === 'high' ? 'med' : 'low'; if (cur !== 'low') { setLevel(QUALITY[nxt]); hud.toast(`Graphics lowered to ${nxt === 'med' ? 'Medium' : 'Low'} for speed`); } } }
     requestAnimationFrame(frame);
   }
   let rnT = 0, rn = '';

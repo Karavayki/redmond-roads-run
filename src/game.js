@@ -78,7 +78,8 @@ export class Game {
     this.rng = mulberry(mode === 'daily' ? dseed : (Math.random() * 1e9) | 0);
     this.score = 0; this.cash = 0; this.time = mode === 'free' ? Infinity : 120; this.elapsed = 0;
     this.deliveries = 0; this.nightDeliveries = 0; this.mult = 1; this.chain = 0; this.chainT = 0; this.driftAcc = 0; this.driftT = 0; this.condition = 100;
-    this.order = null; this.phase = 'choose'; this.offers = []; this.route = null; this.routeT = 0; this.routeTarget = null;
+    this.order = null; this.phase = 'choose'; this.offers = []; this.route = null; this.routeT = 0; this.routeTarget = null; this._hintT = 0;
+    if (this.world.restoreProps) this.world.restoreProps();   // smashed hydrants and signs stand again for the new run
     this.cups = []; this.cupT = 0; this.best = { air: 0, combo: 1, speed: 0 }; this.lastHood = null; this.hoodT = 0;
     this.runStats = { hydrants: 0, near: 0, smash: 0, crashes: 0, drift: 0, towed: 0 };
     // start somewhere near downtown Redmond, on a real street
@@ -178,7 +179,7 @@ export class Game {
     car.nitro = Math.min(100, car.nitro + dt * 1.2 * (car.spec.nitroRate || 1));
     // water
     if (car.inWater > 0.05 && !this._splashed) { this._splashed = true; this.audio.play('splash'); const w = this.world.water.at(car.x, car.z); if (w && w.kind === 2 && (w.bb[2] - w.bb[0]) * (w.bb[3] - w.bb[1]) > 1e6) this.achieve('lake'); }
-    if (car.inWater > 1.6) { this.runStats.towed++; this.respawn(); this.hud.toast('Splash! Towed back to the road (-4 s)', 'warn'); if (this.mode !== 'free') this.time -= 4; this._splashed = false; }
+    if (car.inWater > 1.6) { this.runStats.towed++; this.respawn(); this.hud.toast('Splash! Towed back to the road (-4 s)', 'warn'); if (this.mode !== 'free') { this.time -= 4; if (this.time <= 0) { this.time = 0; this.end(); return; } } this._splashed = false; }   // a tow that empties the clock ends the run at once
     if (car.inWater === 0) this._splashed = false;
     // beacons
     const night = this.sky.night;
@@ -251,7 +252,7 @@ export class Game {
     for (let k = 0; k < 8 && !r; k++) { dest = cands.length ? cands[Math.floor(this.rng() * cands.length)] : this.dests[Math.floor(this.rng() * this.dests.length)]; r = R.route(p.node, dest.node) || R.route(p.node, dest.node, R.anyRoad); }
     const len = r ? r.len : Math.hypot(dest.x - p.x, dest.z - p.z) * 1.4;
     const promise = (len / 17.5 + 14) * (1 + (car.spec.timeBonus || 0)) * Math.max(0.72, 1 - this.deliveries * 0.025);
-    this.order = { from: p, dest, len, promise, left: promise, night: this.sky.night > 0.5 };
+    this.order = { from: p, dest, len, promise, left: promise };
     this.condition = 100; this.phase = 'deliver';
     this.clearBeacons(); this.addBeacon(dest, 'drop'); this.routeT = 0; this.routeTarget = dest;
     if (this.mode !== 'free') this.time += 4;
@@ -272,6 +273,11 @@ export class Game {
     if (onTime && this.condition >= 99.5) this.achieve('perfect');
     if (this.sky.night > 0.5) { this.nightDeliveries++; if (this.nightDeliveries >= 5) this.achieve('night'); }
     this.save.stats.deliveries = (this.save.stats.deliveries || 0) + 1;
+    if (this.mode === 'free') {   // Free roam never ends, so each delivery's pay goes into the career total as it is earned
+      const prev = this.save.cash || 0; this.save.cash = prev + pay;
+      const un = CARS.filter((c) => c.unlock > prev && c.unlock <= this.save.cash); if (un.length) this.hud.toast(`Unlocked: ${un.map((c) => c.name).join(', ')}!`, 'big');
+      this.persist();
+    }
     this.order = null; this.phase = 'choose'; this.makeOffers(this.car.x, this.car.z);
   }
   respawn() {

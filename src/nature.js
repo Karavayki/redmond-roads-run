@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { patch, hashInt, U } from './shared.js';
+import { hashInt } from './shared.js';
 
 // ---------- the trees of one chunk ----------
 export class Trees {

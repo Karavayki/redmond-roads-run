@@ -71,6 +71,9 @@ export function fitTerrainToRoads(heights, t, edges) {
 export function seatRoads(T, R) {
   const nx = T.nx, nz = T.nz, c = T.cell, h = T.h; let lowered = 0;
   const lower = (k, y) => { if (h[k] > y) { h[k] = y; lowered++; } };
+  // every ribbon first, all from the same ground; lowering the ground under one road before the next road's ribbon
+  // is built would set roads that meet at different heights (a step at the junction)
+  for (const e of R.edges) if (e.code <= 7 && !(e.fl & 3)) R.ribbon(e);
   for (const e of R.edges) {
     if (e.code > 7 || (e.fl & 3)) continue;
     const { L, Rr } = R.ribbon(e);
