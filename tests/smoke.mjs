@@ -373,10 +373,10 @@ s = await ev(() => { const R = window.__rr.world.R, sd = [0, 0, 0, 0]; let n = 0
 check(s.n > 100 && s.bare === 0, 'divided roads: the paved median closes the gap between the two halves', JSON.stringify(s));
 // one record per wheel: each wheel knows what it is on and how much it slides
 s = await ev(async () => { const r = window.__rr, c = r.car, R = r.world.R; await r.startRun('free');
-  const n = R.nearest(c.x, c.z, 800, (e) => e.code <= 4 && e.len > 120); c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); r.render(0.05);
+  const n = R.nearest(-2500, 200, 3000, (e) => e.code <= 4 && e.len > 120); c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); r.render(0.05);
   const onRoad = (c.wheel || []).map((w) => w.surf);
   // now well off the road, sliding sideways
-  let gx = n.px, gz = n.pz; for (let d = 20; d < 200; d += 5) { const x = n.px - n.dirz * d, z = n.pz + n.dirx * d; const g = r.world.ground(x, z, r.world.T.H(x, z)); if (!g.onRoad && !g.water && !r.world.B.insideAny(x, z, null)) { gx = x; gz = z; break; } }
+  let gx = n.px, gz = n.pz; for (let d = 20; d < 400; d += 5) { const x = n.px - n.dirz * d, z = n.pz + n.dirx * d; const g = r.world.ground(x, z, r.world.T.H(x, z)); if (!g.onRoad && !g.water && !r.world.B.insideAny(x, z, null) && !R.blocks(x, z, 4)) { gx = x; gz = z; break; } }   // clear of any road by 4 m, so no wheel is on one
   c.place(gx, gz, 0); c.vx = 9; c.vz = 0; r.render(0.05);
   return { onRoad, off: (c.wheel || []).map((w) => [w.surf, Math.round(w.slip)]) }; });
 check(s.onRoad.length === 4 && s.onRoad.every((x) => x === 'road') && s.off.every((w) => w[0] === 'grass' || w[0] === 'dirt') && s.off.some((w) => w[1] > 3), 'each wheel knows its surface and slide (road, then sliding on grass or dirt)', JSON.stringify(s));
