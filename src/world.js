@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { Terrain, groundMaterial } from './terrain.js';
 import { Roads, roadMaterial, patchRoadUv } from './roads.js';
 import { Buildings, buildingMaterial } from './buildings.js';
-import { Trees, treeGeometries, treeMaterial, buildTreeMeshes, waterMaterial, waterGeometry, WaterIndex } from './nature.js';
+import { Trees, waterMaterial, waterGeometry, WaterIndex } from './nature.js';
+import { TreeKit, buildTreeMeshes } from './trees.js';
 import { Props } from './props.js';
 import { Sidewalks, sidewalkMaterial } from './sidewalks.js';
-import { U } from './shared.js';
+import { U, hashInt } from './shared.js';
 
 export const CH = 64;   // terrain cells per chunk (512 m)
 
@@ -19,9 +20,9 @@ export class World {
     U.uExtent.value.set(x0, z0, x1 - x0, z1 - z0);
     const lamp = this.props.lampLight(this.ext, D); U.uLampMap.value = lamp.tex; this.lampGlow = lamp.glow; scene.add(lamp.glow);
     this.mats = { ground: groundMaterial(landTex), road: patchRoadUv(roadMaterial()), junction: new THREE.MeshLambertMaterial({ color: 0x141518, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
-      bridge: new THREE.MeshLambertMaterial({ color: 0x9a9890 }), building: buildingMaterial(), tree: treeMaterial(), water: waterMaterial(), sidewalk: sidewalkMaterial() };
-    this.mats.building.shadowSide = THREE.BackSide; this.mats.tree.shadowSide = THREE.BackSide;   // closed meshes: no self-shadow acne
-    this.treeGeos = treeGeometries();
+      bridge: new THREE.MeshLambertMaterial({ color: 0x9a9890 }), building: buildingMaterial(), water: waterMaterial(), sidewalk: sidewalkMaterial() };
+    this.mats.building.shadowSide = THREE.BackSide;   // closed meshes: no self-shadow acne
+    this.kit = new TreeKit(); this.treeDetail = 0;
     const t = D.meta.terrain; this.cw = Math.ceil((t.nx - 1) / CH); this.chh = Math.ceil((t.nz - 1) / CH);
     this.chunks = [];
     for (let ci = 0; ci < this.chh; ci++) for (let cj = 0; cj < this.cw; cj++) {
@@ -65,7 +66,7 @@ export class World {
       if (want && !c.built && !c.queued) { c.queued = true; this.queue.push(c); }
       if (!want && c.built) this.unbuild(c);
       if (c.built) {
-        const tl = d < this.treeNear + 260 ? 0 : d < vd * 0.8 + 260 ? 1 : 2;
+        const tl = d < 210 ? Math.max(0, this.treeDetail) : d < this.treeNear ? 1 : d < vd * 0.8 + 260 ? 2 : 3;
         if (tl !== c.treeLod) this.buildTrees(c, tl);
       }
     }
@@ -89,12 +90,12 @@ export class World {
   buildTrees(c, lod) {
     for (const m of c.trees) { c.group.remove(m); m.dispose(); }
     c.trees = [];
-    if (lod < 2) {
+    if (lod < 3) {
       if (!c.treeList) c.treeList = this.trees.chunkTrees(c.ci * CH, c.cj * CH, CH);
       let list = c.treeList;
-      const keep = lod === 0 ? this.treeDensity : this.treeDensity * 0.7;
+      const keep = lod === 0 ? this.treeDensity : lod === 1 ? this.treeDensity * 0.85 : this.treeDensity * 0.7;
       if (keep < 0.99) { list = []; for (let i = 0; i < c.treeList.length; i += 4) if (((i >> 2) * 0.618034) % 1 < keep) list.push(c.treeList[i], c.treeList[i + 1], c.treeList[i + 2], c.treeList[i + 3]); }
-      c.trees = buildTreeMeshes(list, this.treeGeos, this.mats.tree, this.T, lod === 1);
+      c.trees = buildTreeMeshes(list, this.kit, lod, this.T, hashInt);
       for (const m of c.trees) c.group.add(m);
     }
     c.treeLod = lod;
@@ -105,6 +106,12 @@ export class World {
     c.group.traverse((o) => { if (o.isMesh && o.geometry && !o.isInstancedMesh) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
     this.props.forget(c.props);
     c.group = null; c.built = false; c.trees = []; c.treeLod = -1;
+  }
+  // test hook: one tree of each species in a row (near models), for screenshots
+  gallery(x, z, dx = 1, dz = 0, gap = 13) {
+    const grp = new THREE.Group(); const m4 = new THREE.Matrix4();
+    this.kit.near.forEach((g, i) => { const im = new THREE.InstancedMesh(g, this.kit.mat, 1); const px = x + dx * gap * i, pz = z + dz * gap * i; m4.makeTranslation(px, this.T.H(px, pz) - 0.2, pz); im.setMatrixAt(0, m4); im.castShadow = true; grp.add(im); });
+    this.scene.add(grp); return grp;
   }
   rebuildAll() { for (const c of this.chunks) if (c.built) this.unbuild(c); }
 }

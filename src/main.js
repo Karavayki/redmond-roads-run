@@ -52,6 +52,8 @@ async function boot() {
   addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
   const world = new World(D, scene, landTex);
+  world.kit.setA2C(!!renderer.getContext().getContextAttributes().antialias);   // clean alpha edges on foliage where MSAA is on
+  world.kit.bakeImpostors(renderer);
   const sky = new Sky(scene, renderer);
   // reflections for the car paint: a small environment map rendered from the current sky
   const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null, envHour = -99;
@@ -187,7 +189,7 @@ async function boot() {
   const applyQuality = (name) => {
     qName = name; localStorage.setItem('rrr.quality', name); q = QUALITY[name === 'auto' ? guessQuality() : name];
     renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow);
-    world.viewDist = q.view; world.treeNear = q.treeNear; if (world.treeDensity !== q.density) { world.treeDensity = q.density; for (const c of world.chunks) c.treeLod = -1; }
+    world.viewDist = q.view; world.treeNear = q.treeNear; const td = q === QUALITY.low ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
     traffic.max = q.traffic; people.max = Math.round(q.traffic * 1.8); camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
     $('#qbtn').textContent = `Graphics: ${name === 'auto' ? 'Auto' : name[0].toUpperCase() + name.slice(1)}`;
   };
@@ -290,7 +292,7 @@ async function boot() {
     renderer.render(scene, camera);
     input.endFrame();
     frameAvg += ((performance.now() - now) - frameAvg) * 0.05;
-    if (qName === 'auto' && state === 'play') { const ft = dt * 1000; slowT = ft > 36 ? slowT + dt : Math.max(0, slowT - dt * 0.5); if (slowT > 3) { slowT = 0; const cur = Object.keys(QUALITY).find((k) => QUALITY[k] === q); const nxt = cur === 'high' ? 'med' : 'low'; if (cur !== 'low') { q = QUALITY[nxt]; renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow); world.viewDist = q.view; world.treeNear = q.treeNear; world.treeDensity = q.density; for (const c of world.chunks) c.treeLod = -1; traffic.max = q.traffic; hud.toast(`Graphics lowered to ${nxt === 'med' ? 'Medium' : 'Low'} for speed`); } } }
+    if (qName === 'auto' && state === 'play') { const ft = dt * 1000; slowT = ft > 36 ? slowT + dt : Math.max(0, slowT - dt * 0.5); if (slowT > 3) { slowT = 0; const cur = Object.keys(QUALITY).find((k) => QUALITY[k] === q); const nxt = cur === 'high' ? 'med' : 'low'; if (cur !== 'low') { q = QUALITY[nxt]; renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow); world.viewDist = q.view; world.treeNear = q.treeNear; world.treeDensity = q.density; world.treeDetail = q === QUALITY.low ? 1 : 0; for (const c of world.chunks) c.treeLod = -1; traffic.max = q.traffic; hud.toast(`Graphics lowered to ${nxt === 'med' ? 'Medium' : 'Low'} for speed`); } } }
     requestAnimationFrame(frame);
   }
   let rnT = 0, rn = '';

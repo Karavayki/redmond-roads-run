@@ -149,9 +149,15 @@ land_use, water, infrastructure, place and division_area.
   detail, road ribbons with lane markings drawn by a shader, raised sidewalks with curbs along
   Overture's sidewalk lines, extruded buildings whose facades are drawn by a shader by building type
   (siding and trim on houses, brick, glass curtain walls, shopfronts with sign bands, warehouse
-  doors, cornices and rooftop units), instanced trees that sway in the wind, street furniture,
+  doors, cornices and rooftop units), trees, street furniture,
   traffic and people walking on the sidewalks.
   Street lamps are baked into a light map so thousands of them can light the roads for free.
+- Trees are generated in the browser: Douglas fir, western red cedar, western hemlock, Sitka
+  spruce and shore pine, plus bigleaf maple, red alder, small street trees and bushes. Each is built
+  branch by branch from foliage and bark pictures that the game draws on a canvas at start-up, with
+  a turn, lean, height, width and tint of its own. Overture's leaf type (needleleaved or
+  broadleaved) picks conifer or broadleaf where it is mapped. Far woods use pictures rendered from
+  the same models.
 - Pick-ups and drop-offs only use public places: restaurants, cafés, shops, schools, parks,
   offices of companies and the like; stops other than places to eat need at least two Overture
   sources or a brand. Names that look like a person's name and health or personal-service practitioners are left out,

@@ -1,69 +1,6 @@
 import * as THREE from 'three';
 import { patch, hashInt, U } from './shared.js';
 
-// ---------- tree models (merged primitives with vertex colours) ----------
-function colored(geo, hex, jitter = 0) {
-  geo = geo.index ? geo.toNonIndexed() : geo; const n = geo.attributes.position.count; const c = new THREE.Color(hex);
-  const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const k = 1 + (Math.sin(i * 12.9898) * 43758.5453 % 1) * jitter; a[3 * i] = c.r * k; a[3 * i + 1] = c.g * k; a[3 * i + 2] = c.b * k; }
-  geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); geo.deleteAttribute('uv'); return geo;
-}
-function merge(list) {
-  let n = 0; for (const g of list) n += g.attributes.position.count;
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3); let o = 0;
-  for (const g of list) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); col.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
-}
-// soft crown: outward normals from the crown centre + darker underside, so clumps read as foliage, not facets
-function crown(blobs, centre, hex, y0, y1, detail = 0) {
-  const c = new THREE.Color(hex); const out = [];
-  blobs.forEach(([x, y, z, r], bi) => {
-    const g = new THREE.IcosahedronGeometry(r, detail).toNonIndexed(); g.translate(x, y, z);
-    const P = g.attributes.position, N = g.attributes.normal, n = P.count; const col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const px = P.getX(i), py = P.getY(i), pz = P.getZ(i);
-      let ox = px - centre[0], oy = (py - centre[1]) * 0.8, oz = pz - centre[2]; const l = Math.hypot(ox, oy, oz) || 1;
-      const nx = N.getX(i) * 0.35 + ox / l * 0.65, ny = N.getY(i) * 0.35 + oy / l * 0.65 + 0.1, nz = N.getZ(i) * 0.35 + oz / l * 0.65; const m = Math.hypot(nx, ny, nz);
-      N.setXYZ(i, nx / m, ny / m, nz / m);
-      const t = Math.min(1, Math.max(0, (py - y0) / (y1 - y0)));
-      const k = (0.62 + 0.5 * t) * (0.92 + 0.16 * ((Math.sin((i >> 1) * 12.9898 + bi * 7.1) * 43758.5453 % 1 + 1) % 1));
-      col[3 * i] = c.r * k; col[3 * i + 1] = c.g * k * 1.02; col[3 * i + 2] = c.b * k;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.deleteAttribute('uv'); out.push(g);
-  });
-  return out;
-}
-export function treeGeometries() {
-  const conifer = [colored(new THREE.CylinderGeometry(0.2, 0.34, 3, 7).translate(0, 1.5, 0), 0x5a4030)];
-  const tiers = [[1.8, 3.3, 3.6], [3.4, 2.9, 3.4], [5.0, 2.45, 3.2], [6.6, 2.0, 3.0], [8.1, 1.55, 2.8], [9.5, 1.1, 2.5], [10.8, 0.65, 2.1]];
-  tiers.forEach(([y, r, h], i) => {
-    const g = new THREE.ConeGeometry(r, h, 9, 1, false).translate(0, y + h / 2, 0).rotateY(i * 0.9).toNonIndexed();
-    const N = g.attributes.normal; for (let k = 0; k < N.count; k++) { const nx = N.getX(k), ny = N.getY(k) + 0.35, nz = N.getZ(k); const m = Math.hypot(nx, ny, nz); N.setXYZ(k, nx / m, ny / m, nz / m); }
-    const P = g.attributes.position, col = new Float32Array(P.count * 3), c = new THREE.Color([0x1d452a, 0x21492d, 0x244f30, 0x285533, 0x2b5a36, 0x2f5f39, 0x33653c][i]);
-    for (let k = 0; k < P.count; k++) { const t = (P.getY(k) - y) / h; const f = 0.7 + 0.45 * t; col[3 * k] = c.r * f; col[3 * k + 1] = c.g * f; col[3 * k + 2] = c.b * f; }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.deleteAttribute('uv'); conifer.push(g);
-  });
-  const broad = [colored(new THREE.CylinderGeometry(0.18, 0.3, 3.8, 7).translate(0, 1.9, 0), 0x5b4535),
-    colored(new THREE.CylinderGeometry(0.06, 0.12, 2.0, 5).rotateZ(0.7).translate(0.6, 3.6, 0), 0x5b4535),
-    colored(new THREE.CylinderGeometry(0.06, 0.12, 1.8, 5).rotateZ(-0.6).rotateY(1.2).translate(-0.3, 3.7, -0.5), 0x5b4535)];
-  broad.push(...crown([[0, 4.8, 0, 2.3], [1.4, 5.2, 0.4, 1.7], [-1.3, 5.3, -0.4, 1.8], [0.3, 5.4, 1.4, 1.6], [-0.2, 5.5, -1.4, 1.7], [0.5, 6.5, 0.2, 1.7], [-0.6, 6.7, -0.3, 1.4], [0.1, 7.4, 0, 1.1]], [0, 5.6, 0], 0x4c7d35, 3.0, 8.4));
-  const bush = crown([[0, 0.75, 0, 1.0], [0.75, 0.7, 0.3, 0.75], [-0.6, 0.65, -0.35, 0.8], [0.1, 1.15, -0.1, 0.7]], [0, 0.6, 0], 0x587538, 0, 1.8);
-  const coniferFar = [colored(new THREE.ConeGeometry(2.9, 10.5, 6).translate(0, 7.0, 0), 0x264f31)];
-  const broadFar = crown([[0, 5.4, 0, 2.9], [0.4, 6.6, 0.2, 2.0]], [0, 5.8, 0], 0x4e7f37, 3, 8.5, 0);
-  return { near: [merge(conifer), merge(broad), merge(bush)], far: [merge(coniferFar), merge(broadFar), merge(crown([[0, 0.75, 0, 1.1]], [0, 0.6, 0], 0x587538, 0, 1.8, 0))] };
-}
-export function treeMaterial() {
-  return patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
-    vertMain: /* glsl */`
-      #ifdef USE_INSTANCING
-      vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
-      float sway = sin(uTime * 1.3 + ip.x * 0.05 + ip.z * 0.07) * 0.5 + sin(uTime * 2.7 + ip.x * 0.11) * 0.25;
-      transformed.x += sway * 0.012 * transformed.y * transformed.y * 0.1;
-      transformed.z += sway * 0.008 * transformed.y * transformed.y * 0.1;
-      #endif`,
-    emissive: 'totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 1.0;',
-  });
-}
-
 // ---------- the trees of one chunk ----------
 export class Trees {
   constructor(D, terrain) {
@@ -109,32 +46,6 @@ export class Trees {
     for (let k = 0; k < tmp.length; k += 4) if (tmp[k + 2] !== 2 && Math.abs(tmp[k] - x) < rad && Math.abs(tmp[k + 1] - z) < rad) res.push(tmp[k], tmp[k + 1], 0.35 * tmp[k + 3] + 0.15);
     return res;
   }
-}
-
-export function buildTreeMeshes(list, geos, mat, terrain, far) {
-  const groups = [[], [], []];
-  for (let k = 0; k < list.length; k += 4) groups[list[k + 2]].push(k);
-  const meshes = []; const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), e = new THREE.Euler();
-  for (let type = 0; type < 3; type++) {
-    const g = groups[type]; if (!g.length) continue;
-    const im = new THREE.InstancedMesh(far ? geos.far[type] : geos.near[type], mat, g.length);
-    g.forEach((k, n) => {
-      const x = list[k], z = list[k + 1], sc = list[k + 3];
-      const hh = hashInt(Math.round(x * 3), Math.round(z * 3));
-      e.set(0, hh * 6.28, 0); q.setFromEuler(e);
-      const wide = type === 0 ? 0.85 + 0.3 * hh : 1;
-      s.set(sc * wide, sc * (type === 0 ? 1.05 + 0.35 * hashInt(Math.round(z), 5) : 1), sc * wide);
-      p.set(x, terrain.H(x, z) - 0.25, z);
-      m4.compose(p, q, s); im.setMatrixAt(n, m4);
-      const v = 0.8 + 0.4 * hashInt(Math.round(z * 7), Math.round(x * 7));
-      c.setRGB(v, v * (0.95 + 0.1 * hh), v * 0.92); im.setColorAt(n, c);
-    });
-    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.castShadow = !far; im.receiveShadow = false;
-    im.computeBoundingSphere();
-    meshes.push(im);
-  }
-  return meshes;
 }
 
 // ---------- water ----------
