@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Terrain, groundMaterial } from './terrain.js';
-import { Roads, roadMaterial, patchRoadUv } from './roads.js';
+import { Roads, roadMaterial, junctionMaterial, patchRoadUv } from './roads.js';
 import { Buildings, buildingMaterial } from './buildings.js';
 import { Trees, waterMaterial, waterGeometry, WaterIndex } from './nature.js';
 import { TreeKit, buildTreeMeshes } from './trees.js';
@@ -22,7 +22,7 @@ export class World {
     const [x0, z0, x1, z1] = D.meta.extent; this.ext = D.meta.extent;
     U.uExtent.value.set(x0, z0, x1 - x0, z1 - z0);
     const lamp = this.props.lampLight(this.ext, D); U.uLampMap.value = lamp.tex; this.lampGlow = lamp.glow; scene.add(lamp.glow);
-    this.mats = { ground: groundMaterial(landTex), road: patchRoadUv(roadMaterial()), junction: new THREE.MeshLambertMaterial({ color: 0x141518, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+    this.mats = { ground: groundMaterial(landTex), road: patchRoadUv(roadMaterial()), junction: junctionMaterial(),
       bridge: new THREE.MeshLambertMaterial({ color: 0x9a9890 }), building: buildingMaterial(), water: waterMaterial(), sidewalk: sidewalkMaterial() };
     this.mats.building.shadowSide = THREE.BackSide;   // closed meshes: no self-shadow acne
     this.kit = new TreeKit(); this.treeDetail = 0;

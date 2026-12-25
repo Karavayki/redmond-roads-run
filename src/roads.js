@@ -102,13 +102,12 @@ export class Roads {
     }
     return best;
   }
-  // height of the middle of the disc at node ni: the ground, and at a dead end the road's own end (so the turning
-  // disc meets the road instead of sitting in a dip below it)
+  // height of the middle of the disc at node ni: the lowest of the road ends that meet there (so the disc meets
+  // them instead of sitting in a dip below them), never under the ground
   junctionY(ni) {
     if (!this._jy) this._jy = new Map();
     let y = this._jy.get(ni); if (y !== undefined) return y;
     const nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1]; let lo = Infinity;
-    if (this.deg[ni] !== 1) { y = this.T.H(nx, nz); this._jy.set(ni, y); return y; }
     for (const ei of this.adj[ni]) { const e = this.edges[ei]; if (e.code > 7 || (e.fl & 3)) continue;
       const rb = this.ribbon(e), k = e.a === ni ? 0 : rb.L.length - 1; lo = Math.min(lo, (rb.L[k][1] + rb.Rr[k][1]) / 2 - rb.lift); }
     y = Math.max(this.T.H(nx, nz), lo === Infinity ? -Infinity : lo - 0.02); this._jy.set(ni, y); return y;
@@ -464,6 +463,14 @@ export class Roads {
   }
 }
 
+// junction and dead-end discs: the same asphalt as the road (colour and grain), so a turning circle beyond
+// the end of a road reads as road, not as a dark patch
+export function junctionMaterial() {
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  return patch(m, { colorFrag: /* glsl */`
+      float n = fbm(vWP.xz * 0.35);
+      diffuseColor.rgb = vec3(0.075, 0.078, 0.085) * (0.85 + 0.3 * n);` });
+}
 export function roadMaterial() {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   return patch(m, {

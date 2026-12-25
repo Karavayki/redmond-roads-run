@@ -228,8 +228,8 @@ check(s.onRoad && s.towed === 1 && s.dt < -3.5 && s.lake, 'a splash into Lake Sa
 
 // collect a coffee cup
 s = await ev(() => { const r = window.__rr, g = r.game; for (let k = 0; k < 20 && g.cups.length < 3; k++) r.sim(0.6, {}); let last = { n: -1 };
-  for (let k = 0; k < 3 && g.cups.length; k++) {   // a few cups, in case one sits where the car cannot be placed
-    const cup = g.cups[0], n0 = g.cups.length, t0 = g.time; r.car.place(cup.x, cup.z, 0); r.sim(0.05, {});
+  for (let k = 0; k < 3 && g.cups.length; k++) {   // a few different cups, in case one sits where the car cannot be placed
+    const cup = g.cups[Math.min(k, g.cups.length - 1)], n0 = g.cups.length, t0 = g.time; r.car.place(cup.x, cup.z, 0); r.sim(0.05, {});
     last = { took: g.cups.length < n0 + 4 && !g.cups.includes(cup), dt: +(g.time - t0).toFixed(2), at: [Math.round(cup.x), Math.round(cup.z)] }; if (last.took && last.dt > 1) break;
   } return last; });
 check(s.took && s.dt > 1, 'driving through a coffee cup adds time', JSON.stringify(s));
