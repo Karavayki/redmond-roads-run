@@ -26,7 +26,8 @@ export class Grass {
     patch(m, { sky: 1,
       vertMain: `{ vec4 ip = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); float sw = sin(uTime * 1.9 + ip.x * 0.37 + ip.z * 0.23) + 0.5 * sin(uTime * 3.1 + ip.x * 0.9);
         transformed.xz += vec2(0.06, 0.04) * sw * uv.y * uv.y; }`,
-      colorFrag: 'diffuseColor.rgb *= mix(0.78, 1.18, vUv.y);' });
+      colorFrag: 'diffuseColor.rgb *= mix(0.78, 1.18, vUv.y);',
+      emissive: 'totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 2.4;' });   // street lamps light the blades like the ground
     m.onBeforeCompile = ((old) => (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvUv = uv;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);   // lit like the ground under it, from either side'); })(m.onBeforeCompile);
     this.max = (2 * R + 1) * (2 * R + 1) * 140;
