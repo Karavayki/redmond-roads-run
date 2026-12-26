@@ -109,6 +109,24 @@ check(ac.taps && !ac.taps.left && ac.taps.weave <= 3 && ac.held && ac.held.secon
 const K = ac.keys;
 check(K && K.tap < K.taps && K.taps < K.held && K.pressDeep > K.pressStraight * 1.5 && K.turn90.done && K.turn90.metres < 25, 'steering keys are progressive: a tap turns a little, taps more, a held key most, a press in a deep turn more; a 90 degree turn works at 25 mph', K ? `turned ${K.tap} / ${K.taps} / ${K.held} rad; press ${K.pressStraight} vs ${K.pressDeep}; 90 degrees in ${K.turn90.metres} m` : 'no result');
 
+// suspension and tyres: weight moves under braking, throttle and cornering, the body dives, squats and leans on its
+// springs, a gentle turn gets all it asks, past the grip the car turns less (never more), and the tyres stay on the road
+const su = await p.evaluate(async () => { const r = window.__rr, R = r.world.R, c = r.car, maxCars = r.traffic.max, was = c.assist; r.traffic.max = 0; r.traffic.clear();
+  const n = R.nearest(-2500, 200, 3000, (e) => e.code >= 2 && e.code <= 4 && e.len > 250 && !(e.fl & 3));
+  const go = (v) => { c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); c.vx = -Math.sin(c.yaw) * v; c.vz = -Math.cos(c.yaw) * v; c.assist = 0; };
+  let sink = 0;
+  const step = (secs, inp) => { const o = []; for (let k = 0; k < secs * 120; k++) { c.step(1 / 120, Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: 0, keys: false }, inp)); c.pose(1 / 120);
+    if (c.grounded) sink = Math.max(sink, r.world.surfaceY(c.x, c.z, c.y + 1) - c.y); o.push(Math.abs(c.fwd * c.w)); } return o; };
+  go(25); step(0.3, { brake: 1 }); const brake = { front: c.load[0] + c.load[1], pitch: c.bodyPitch };
+  go(5); step(0.4, { throttle: 1 }); const accel = { rear: c.load[2] + c.load[3], pitch: c.bodyPitch };
+  go(20); const g = step(0.6, { steer: 0.15 }); const gentle = { ay: g[g.length - 1], outside: c.load[1] + c.load[3], roll: c.bodyRoll, use: Math.max(...c.use) };
+  go(32); const h = step(1.2, { steer: 1 }); const hard = { peak: Math.max(...h), end: h[h.length - 1], use: c.use[0], lim: 2.6 * c.spec.grip * 1.05 * 1.25 };
+  c.assist = was; r.traffic.max = maxCars; c.steer = 0; return { brake, accel, gentle, hard, sink }; });
+check(su.brake.front > 0.6 && su.brake.pitch < -0.02 && su.accel.rear > 0.6 && su.accel.pitch > 0.02, 'braking moves weight onto the front tyres and the nose dives; accelerating squats onto the rear', `front ${su.brake.front.toFixed(2)}, pitch ${su.brake.pitch.toFixed(3)}; rear ${su.accel.rear.toFixed(2)}, pitch ${su.accel.pitch.toFixed(3)}`);
+check(su.gentle.outside > 0.6 && su.gentle.roll < -0.02 && su.gentle.use < 1 && su.gentle.ay > 8, 'a gentle bend loads the outside tyres, the body leans onto them, and the car turns as much as asked', `outside ${su.gentle.outside.toFixed(2)}, lean ${su.gentle.roll.toFixed(3)} rad, ${su.gentle.ay.toFixed(1)} m/s2 at ${su.gentle.use.toFixed(2)} of the grip`);
+check(su.hard.use > 1 && su.hard.end < su.hard.peak && su.hard.peak <= su.hard.lim, 'full lock at 70 mph is past the grip: the tyres slide, and the car turns less, never more', `peak ${su.hard.peak.toFixed(1)}, then ${su.hard.end.toFixed(1)} m/s2`);
+check(su.sink < 0.05, 'through all of that the tyres never sink into the road', `${su.sink.toFixed(3)} m at worst`);
+
 check(counts.hmin > 0 && counts.hmax < 260 && counts.hmax - counts.hmin > 40, 'lidar terrain decoded with real relief', `${counts.hmin.toFixed(1)}..${counts.hmax.toFixed(1)} m`);
 check(await p.isVisible('#menu'), 'main menu shows');
 await shot('01-menu');

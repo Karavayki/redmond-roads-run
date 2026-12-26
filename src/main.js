@@ -170,8 +170,8 @@ async function boot() {
       const g = world.ground(rec.x, rec.z, car.y); rec.y = g.y;
       rec.surf = g.water ? 'water' : g.onRoad ? 'road' : grass.grassAt(rec.x, rec.z) >= 0 ? 'grass' : 'dirt';
       const lat = Math.abs(vl + car.w * off), lock = !front && input.state.handbrake ? Math.abs(vf) * 0.5 : 0, spin = !front && burn ? 8 : 0;
-      rec.slip = car.grounded ? Math.max(lat, lock, spin) : 0;
-      rec.load = Math.max(0, 0.25 + (front ? -1 : 1) * ax * 0.006 + side * (car.w * vf) * 0.004);
+      rec.slip = car.grounded ? Math.max(lat, lock, spin, Math.min(12, (car.use[w] - 0.95) * 14)) : 0;   // a tyre past its grip squeals and marks
+      rec.load = car.load[w];
     }
     for (let w = 0; w < 4; w++) {
       const rec = W4[w], front = w < 2, mark = rec.slip > 3.5 && car.grounded, dusty = rec.surf === 'dirt' && car.speed > 6 && !front;
@@ -319,7 +319,7 @@ async function boot() {
   }
   function present(dt, inp) {
       car.pose(dt);
-      carModel.position.set(car.x, car.y, car.z); carModel.rotation.set(car.pitch, car.yaw, car.roll, 'YXZ'); if (carModel.userData.body) carModel.userData.body.rotation.set(car.bodyPitch, 0, car.bodyRoll);
+      carModel.position.set(car.x, car.y, car.z); carModel.rotation.set(car.pitch, car.yaw, car.roll, 'YXZ'); if (carModel.userData.body) { carModel.userData.body.rotation.set(car.bodyPitch, 0, car.bodyRoll); carModel.userData.body.position.y = car.heave; }
       car.wheelSpin += car.fwd * dt / carModel.userData.wr;
       carModel.userData.wheels.forEach((w, i) => { w.spin.rotation.x = -car.wheelSpin; if (w.front) w.piv.rotation.y = car.steer * 0.45; w.piv.position.y = carModel.userData.wr + (car.grounded && car.whRes ? Math.max(-0.25, Math.min(0.25, car.whRes[i])) : 0); });
       carModel.userData.tailMat.emissiveIntensity = inp.brake > 0 ? 2.5 : 0.5 + U.uNight.value;

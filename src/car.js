@@ -122,6 +122,11 @@ export class Car {
     // steering help: 0 off, 0.5 light, 1 full; freeT counts the time since the player last steered
     this.keySteer = 0; this.keyWas = 0;
     this.assist = 1; this.freeT = 1; this.assistPrefer = null; this.assistInfo = { on: 0, lat: 0, ang: 0, slow: 0 };
+    // chassis: share of the car's weight on each tyre (front left, front right, rear left, rear right; they add up to
+    // 1), each corner's spring compression and its speed, how much of its grip each tyre is using (1 = at the limit),
+    // and the smoothed accelerations that move the weight around
+    this.load = [0.25, 0.25, 0.25, 0.25]; this.comp = [0, 0, 0, 0]; this.compV = [0, 0, 0, 0]; this.use = [0, 0, 0, 0];
+    this.ax = 0; this.ay = 0; this.heave = 0; this.hPrev = null; this.yPrev = 0; this.sliding = 0;
   }
   // Keys are only on or off, so steering builds up: a press from straight turns a little, holding or pressing
   // again adds more, and a press in the direction the car is already turning hard bites much sooner.
@@ -198,7 +203,7 @@ export class Car {
     const onDeck = sf.onRoad && sf.n && (sf.n.e.fl & 2) && Math.hypot(sf.n.px - x, sf.n.pz - z) < sf.n.e.w / 2 + 0.5 && !(lowRoad && Math.hypot(lowRoad.px - x, lowRoad.pz - z) < lowRoad.e.w / 2 + 0.5);   // a road under the deck wins
     const g = this.W.T.H(x, z), low = R.drawnY(x, z, g + 4, 0);   // a road on a low embankment counts; a deck high overhead does not
     const hint = onDeck ? R.edgeY(sf.n.e, sf.n.s) + 1 : Math.max(g, low === null ? g : low) + 0.5;
-    this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.y = this.wheels(hint); this.pitch = this.pitchT; this.roll = this.rollT; this.grounded = true; this.air = 0; this.inWater = 0; }
+    this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.y = this.wheels(hint); this.hPrev = null; this.yPrev = this.y; this.comp.fill(0); this.compV.fill(0); this.ax = this.ay = 0; this.pitch = this.pitchT; this.roll = this.rollT; this.grounded = true; this.air = 0; this.inWater = 0; }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwd() { return -(this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw)); }
   step(dt, inp) {
@@ -227,23 +232,40 @@ export class Car {
       a -= 0.0009 * vf * Math.abs(vf) + Math.sign(vf) * (off ? 2.4 : 0.35) + (g.water ? vf * 1.6 : 0);
       if (inp.handbrake) a -= Math.sign(vf) * 4.5;
       if (this.assistInfo.slow > 0 && vf > 8 && !inp.brake) a -= this.assistInfo.slow;
+      // the tyres' grip: what decides how hard they can brake, drive and turn
+      const mu = (off ? 0.62 : 1) * (g.water ? 0.4 : 1), aPeak = 2.6 * S.grip * mu;
+      const lf = this.load[0] + this.load[1], lr = this.load[2] + this.load[3];
       // gravity along the slope of the surface under the tyres
       const gs = 15;
       a -= Math.sin(this.pitchT) * gs;
       vl -= Math.sin(this.rollT) * gs * dt * 0.5;
       vf += a * dt;
       if (Math.abs(vf) < 0.15 && !inp.throttle && !inp.brake) vf *= 0.8;
-      // lateral grip: handbrake / high slip angle -> drift
-      let grip = S.grip * (off ? 0.62 : 1) * (g.water ? 0.4 : 1);
+      // tyres: each axle can hold a sideways pull up to its peak grip, which grows with the weight on it (a little
+      // less than in proportion) and shrinks while the tyres also brake or drive (the friction circle). Past the peak
+      // a tyre slides and holds less, so pushing harder never turns tighter. Front past the peak: the car runs wide;
+      // rear past the peak: the tail steps out.
+      const longUse = Math.min(0.92, Math.abs(a) / (aPeak * 1.15)), circle = Math.sqrt(1 - longUse * longUse);
+      const capF = aPeak * circle * Math.pow(2 * lf, 0.85), capR = aPeak * circle * Math.pow(2 * lr, 0.85) * (inp.handbrake && Math.abs(vf) > 6 ? 0.25 : 1);
+      const slide = off ? 0.9 : 0.8;                                  // share of the peak a sliding tyre still holds
+      const held = (u) => (u <= 1 ? 1 : slide + (1 - slide) * Math.exp(-(u - 1) * 4));
+      // yaw the steering asks for (the forgiving part: a gentle steering lock that shrinks with speed)
+      const ang = 0.6 * (1 - 0.6 * Math.min(1, Math.abs(vf) / 48));
+      let wt = vf * Math.tan(ang * this.steer) / 2.6;
+      const sp = Math.max(4, Math.abs(vf)), ay = Math.abs(wt) * sp;
+      const uF = ay / capF, uR = Math.max(ay / capR, Math.abs(vl) * sp / (capR * 6));
+      this.use[0] = this.use[1] = uF; this.use[2] = this.use[3] = uR;
+      if (uF > 1) wt *= held(uF) / uF;                                 // the front can't pull harder than it holds: run wide
+      // lateral grip: the rear's share decides how fast a sideways slide dies away
+      let grip = S.grip * mu * held(uR);
       if (inp.handbrake && Math.abs(vf) > 6) grip = 1.4;
       else if (this.drift > 0.2 && Math.abs(this.steer) > 0.2) grip *= 0.42;
+      if (uR > 1 && uR > uF && Math.abs(vf) > 8 && !inp.handbrake) { this.sliding = Math.min(1, this.sliding + dt * 2); wt *= 1 + 0.35 * Math.min(1, uR - 1); }   // tail steps out
+      else this.sliding = Math.max(0, this.sliding - dt * 3);
       const k = Math.exp(-grip * dt);
       const lost = vl * (1 - k); vl *= k;
       vf += Math.abs(lost) * 0.22 * Math.sign(vf);   // drifting keeps some momentum
-      // yaw
-      const ang = 0.6 * (1 - 0.6 * Math.min(1, Math.abs(vf) / 48));
-      let wt = vf * Math.tan(ang * this.steer) / 2.6;
-      const cap = (S.grip * 2.6) / Math.max(4, Math.abs(vf));          // lateral grip limit (about 2.5 g at the tyres, arcade-style)
+      const cap = (aPeak * 1.05) / sp;                                // never more than the tyres' peak, whatever the steering asks
       wt = Math.max(-cap, Math.min(cap, wt));
       if (inp.handbrake && Math.abs(vf) > 5) wt *= 1.55;
       if (this.drift > 0.3) wt *= 1.25;
@@ -255,6 +277,7 @@ export class Car {
       this.w += this.steer * dt * 0.6;
       if (boost) this.nitro = Math.max(0, this.nitro - dt * 22);
     }
+    this.chassis(dt);
     // velocity goes back to the world frame with the old heading, then the body turns: the gap is the slide
     this.vx = fx * vf + rx * vl; this.vz = fz * vf + rz * vl;
     this.yaw += this.w * dt;
@@ -288,14 +311,42 @@ export class Car {
     }
     if (ng.water && this.y < ng.waterLevel + 0.4) this.inWater += dt; else this.inWater = 0;
   }
+  // Weight transfer and springs. Braking moves weight to the front tyres and accelerating to the rear, cornering to
+  // the outside ones (centre of mass 0.55 m up). Each corner's spring follows its share of the weight, and a bump or
+  // kerb under a tyre kicks its spring; the body is drawn on the springs (dive, squat, lean, a bounce over bumps).
+  // Only the body moves: the tyres stay exactly on the road surface.
+  chassis(dt) {
+    const G = 9.81, H = 0.3, L = 2 * this.wz, T = 2 * this.tw, vf = this.fwd;   // a low centre of mass: the arcade grip is about 2.5 g
+    const k8 = Math.min(1, dt * 8);
+    this.ax += ((this.grounded ? this.lastAf : 0) - this.ax) * k8; this.ay += ((this.grounded ? vf * this.w : 0) - this.ay) * k8;
+    const dLong = Math.max(-0.18, Math.min(0.18, this.ax * H / (G * L))), dLat = Math.max(-0.25, Math.min(0.25, this.ay * H / (G * T)));
+    let sum = 0;
+    for (let i = 0; i < 4; i++) { const front = i < 2, side = i % 2 ? 1 : -1; this.load[i] = Math.max(0.02, 0.25 + (front ? -1 : 1) * dLong / 2 + side * dLat / 2); sum += this.load[i]; }
+    for (let i = 0; i < 4; i++) this.load[i] /= sum;
+    const h = this.wh, hp = this.hPrev || (this.hPrev = h.slice()), dy = this.y - this.yPrev;
+    const K = 4 * Math.PI * Math.PI * 1.6 * 1.6, D = 2 * 0.45 * Math.sqrt(K);   // about 1.6 bounces a second, well damped
+    for (let i = 0; i < 4; i++) {
+      // softer in pitch than in roll (the anti-roll bars), so braking dives the nose clearly; in the air they hang out
+      const front = i < 2, side = i % 2 ? 1 : -1;
+      const target = this.grounded ? ((front ? -1 : 1) * dLong * 0.4 + side * dLat * 0.25) : -0.06;
+      // a step under the tyre that the body has not followed yet: the spring takes it (a kerb, a seam, a bump)
+      const bump = this.grounded ? (h[i] - hp[i]) - dy : 0;
+      if (Math.abs(bump) < 0.6) this.comp[i] += bump * 0.5;                   // the tyre takes the other half
+      this.compV[i] += (K * (target - this.comp[i]) - D * this.compV[i]) * dt;
+      this.comp[i] = Math.max(-0.11, Math.min(0.11, this.comp[i] + this.compV[i] * dt));
+      hp[i] = h[i];
+    }
+    this.yPrev = this.y;
+  }
   // body orientation for drawing
   pose(dt) {
     const tp = this.pitchT, tr = this.rollT;
-    const k = Math.min(1, dt * (this.grounded ? 30 : 1.5));
-    this.pitch += ((this.grounded ? tp : this.pitch - 0.3 * dt) - this.pitch) * k;
-    this.roll += ((this.grounded ? tr : this.roll) - this.roll) * k;
-    const kb = Math.min(1, dt * 6);
-    this.bodyPitch += (Math.max(-0.06, Math.min(0.06, -this.lastAf * 0.004)) - this.bodyPitch) * kb;
-    this.bodyRoll += (Math.max(-0.08, Math.min(0.08, this.w * this.fwd * 0.004)) - this.bodyRoll) * kb;
+    const k = Math.min(1, dt * 30);
+    if (this.grounded) { this.pitch += (tp - this.pitch) * k; this.roll += (tr - this.roll) * k; }
+    else this.pitch = Math.max(-0.6, this.pitch - 0.25 * dt);   // in the air the nose drops
+    // the body on its springs: nose down when the front springs are squeezed, leaning onto the outside ones
+    const c = this.comp, cf = (c[0] + c[1]) / 2, cr = (c[2] + c[3]) / 2, cl = (c[0] + c[2]) / 2, crt = (c[1] + c[3]) / 2;
+    this.bodyPitch = -Math.atan((cf - cr) / (2 * this.wz)); this.bodyRoll = -Math.atan((crt - cl) / (2 * this.tw));
+    this.heave = -(c[0] + c[1] + c[2] + c[3]) / 4;
   }
 }
