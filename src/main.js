@@ -300,9 +300,10 @@ async function boot() {
   // Build every shader before driving starts: a material seen for the first time mid-drive (a delivery beacon, its
   // icon, the nitro flame, the far woods) would otherwise stop the game while the graphics driver compiles it, which
   // can take seconds on some systems. Small stand-ins for the hidden or not-yet-made things are drawn once, off screen.
-  let warmed = false;
   function warmShaders() {
-    if (warmed) return; warmed = true;
+    // with the sky's reflections in place first (a shader differs with and without them); run at every start, so a
+    // quality level or weather picked since the last run is prepared too (shaders already built cost nothing here)
+    if (!scene.environment) { envHour = -99; const f = U.uFlash.value; U.uFlash.value = 0; refreshEnv(); U.uFlash.value = f; }
     // every material the drive can show, as each kind of mesh draws it (plain and instanced, casting shadows), plus
     // everything in the scene that is hidden for now (night lights, glows), so no shader is first built mid-drive
     const g = new THREE.Group(), geo = new THREE.PlaneGeometry(0.01, 0.01), m4 = new THREE.Matrix4(), white = new THREE.Color(1, 1, 1);
