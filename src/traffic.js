@@ -72,7 +72,12 @@ export class Traffic {
     // the car's own road where it is (a deck, an embankment or a road cut), never another surface above or below
     const base = (e.fl & 2) ? this.R.edgeY(e, s) : Math.max(this.T.H(c.x, c.z), this.R.ribbonY(e, s)), hint = base + 0.6;
     const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw), h = c.h || (c.h = [0, 0, 0, 0]);
-    let q = 0; for (const f of [1.4, -1.4]) for (const r of [-0.8, 0.8]) h[q++] = this.sy(c.x + fx * f + rx * r, c.z + fz * f + rz * r, hint);
+    let q = 0; for (const f of [1.4, -1.4]) for (const r of [-0.8, 0.8]) {
+      const x = c.x + fx * f + rx * r, z = c.z + fz * f + rz * r; let y = this.sy(x, z, hint);
+      // as for the player's car: a road surface above a wheel that is not a bridge deck lifts the wheel onto it
+      const up = this.R.drawnY(x, z, hint + 6, 0, true); if (up !== null && up > y) y = up;
+      h[q++] = y;
+    }
     c.y = (h[0] + h[1] + h[2] + h[3]) / 4 + Math.abs(h[0] - h[1] - h[2] + h[3]) / 4 + 0.01; c.pitch = Math.asin(Math.max(-0.9, Math.min(0.9, (h[0] + h[1] - h[2] - h[3]) / (4 * 1.4)))); c.roll = Math.asin(Math.max(-0.9, Math.min(0.9, (h[1] + h[3] - h[0] - h[2]) / (4 * 0.8 * Math.cos(c.pitch)))));   // no tyre below the road, even on a twisted surface
   }
   update(dt, player, events) {

@@ -176,7 +176,14 @@ export class Car {
   wheels(yHint) {
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), fx = -sy, fz = -cy, rx = cy, rz = -sy, h = this.wh;
     let k = 0;
-    for (const f of [this.wz, -this.wz]) for (const r of [-this.tw, this.tw]) h[k++] = this.W.surfaceY(this.x + fx * f + rx * r, this.z + fz * f + rz * r, yHint, 0.5);
+    for (const f of [this.wz, -this.wz]) for (const r of [-this.tw, this.tw]) {
+      const x = this.x + fx * f + rx * r, z = this.z + fz * f + rz * r;
+      let y = this.W.surfaceY(x, z, yHint, 0.5);
+      // a road surface above the wheel that is not a bridge deck can never be driven under: the wheel goes up onto
+      // it, however far below it has got (driving onto a raised road from the side, a landing, a push)
+      if (yHint !== Infinity) { const up = this.W.R.drawnY(x, z, yHint + 6, 0, true); if (up !== null && up > y) y = up; }
+      h[k++] = y;
+    }
     // tilt so the rotated wheels rise exactly by the height difference (asin, not atan: steep drives stay exact)
     this.pitchT = Math.asin(Math.max(-0.9, Math.min(0.9, ((h[0] + h[1]) - (h[2] + h[3])) / (4 * this.wz))));
     this.rollT = Math.asin(Math.max(-0.9, Math.min(0.9, ((h[1] + h[3]) - (h[0] + h[2])) / (4 * this.tw * Math.cos(this.pitchT)))));
