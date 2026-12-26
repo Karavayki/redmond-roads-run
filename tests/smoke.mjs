@@ -106,6 +106,19 @@ const bk = await ev(() => { const R = window.__rr.world.R, E = R.edges, pick = [
   const a = run(true), b = run(false); return { same: a.h === b.h, banks: b.banks, roads: pick.length, plainMs: Math.round(a.ms), fastMs: Math.round(b.ms) }; });
 check(bk.same && bk.banks > 500 && bk.fastMs < bk.plainMs, 'road banks come out the same when only points by another road are tested, in less time', JSON.stringify(bk));
 
+// tree shadows: only the trees that can fall in the sun's shadow square are drawn into the shadow map, from batches
+// that the player's camera never draws; every tree whose crown can reach into that square must be among them
+const ts = await ev(() => { const r = window.__rr, w = r.world, sun = r.sky.sun, T = r.THREE, x = -3399, z = 876;   // in the woods, with their blocks built
+  for (let i = 0; i < 8; i++) w.update(x, z, 2000); r.sky.update(new T.Vector3(x, w.T.H(x, z), z), 0); w.treeShadows.at = null; w.treeShadows.update(w.chunks, sun, w.treeVer);
+  const cam = sun.shadow.camera; sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); cam.position.copy(sun.position); cam.lookAt(sun.target.position); cam.updateMatrixWorld(); const inv = cam.matrixWorldInverse;
+  const have = new Set(); for (const b of w.treeShadows.pool.values()) { if (!b.visible) continue; const A = b.instanceMatrix.array; for (let i = 0; i < b.count; i++) have.add(Math.round(A[16 * i + 12] * 10) + ',' + Math.round(A[16 * i + 14] * 10)); }
+  let inSquare = 0, missing = 0, castingInScene = 0; const v = new T.Vector3();
+  for (const c of w.chunks) for (const im of c.trees || []) { if (im.castShadow) castingInScene++; if (!im.userData.treeCast) continue; const A = im.instanceMatrix.array;
+    for (let i = 0; i < im.count; i++) { v.set(A[16 * i + 12], A[16 * i + 13], A[16 * i + 14]).applyMatrix4(inv); if (Math.abs(v.x) > cam.right + 20 || Math.abs(v.y) > cam.top + 20) continue; inSquare++; if (!have.has(Math.round(A[16 * i + 12] * 10) + ',' + Math.round(A[16 * i + 14] * 10))) missing++; } }
+  let shownToPlayer = 0; for (const b of w.treeShadows.pool.values()) if (b.layers.test(r.camera.layers)) shownToPlayer++;
+  return { inSquare, missing, shadowTrees: w.treeShadows.n, castingInScene, shownToPlayer, shadowLayerOn: cam.layers.isEnabled(w.treeShadows.layer) }; });
+check(ts.inSquare > 20 && ts.missing === 0 && ts.castingInScene === 0 && ts.shownToPlayer === 0 && ts.shadowLayerOn, 'trees cast shadows from their own shadow batches: every tree in the sun\'s shadow square, none drawn twice for the player', JSON.stringify(ts));
+
 // the corner map finds room for its names on every fourth drawing; in between they ride along with the map at the
 // same names, and the drawings are quick
 const mapLay = await ev(() => { const r = window.__rr, h = r.hud, x = -3282, z = 160; r.car.place(x, z, 0.7); h.mapZoom = 0; h._lay = null; const sets = [], t = [];

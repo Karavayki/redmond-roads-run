@@ -344,9 +344,52 @@ export function treeBuilder(list, kit, lod, terrain, hashInt) {
         const v = 0.86 + 0.28 * h2; c.setRGB(v * (0.96 + 0.08 * h1), v, v * (0.94 + 0.1 * h3)); im.setColorAt(i, c);
       }
       im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      im.castShadow = lod < 2; im.receiveShadow = false; im.computeBoundingSphere();
+      // the woods' shadows are cast by TreeShadows, from only the trees that can fall in the sun's shadow box
+      im.castShadow = false; im.userData.treeCast = lod < 2; im.receiveShadow = false; im.computeBoundingSphere();
       meshes.push(im); im = null;
     }
     return true;
   } };
+}
+
+// Shadows of the woods. The sun's shadow map covers a square about 220 m across around the car, but each block's trees
+// are one batch 512 m across, and a batch that touches the square was drawn into the shadow map whole: on High that
+// was most of the triangles of every frame. Here the trees that can fall in the square (with room to spare) are
+// copied into shadow-only batches, one per tree shape, seen by the sun's shadow camera and not by the player's camera,
+// and refreshed when the car or the sun has moved on. Their shadows are the very same; the rest cast none, as before,
+// since they lie outside the square.
+export class TreeShadows {
+  constructor(scene, kit, layer = 1) {
+    this.scene = scene; this.kit = kit; this.layer = layer; this.pool = new Map(); this.at = null; this.ver = -1; this.n = 0;
+    this.m4 = new THREE.Matrix4(); this.p = new THREE.Vector3();
+  }
+  // world: its blocks' trees; sun: the shadow-casting light; ver: changes whenever any block's trees are rebuilt
+  update(chunks, sun, ver, reach = 110 * Math.SQRT2 + 40) {
+    const c = sun.target.position, L = this.p.copy(sun.position).sub(c).normalize();
+    const moved = !this.at || Math.hypot(c.x - this.at[0], c.z - this.at[2]) > 25 || L.dot(this.at[3]) < 0.9995;
+    if (!moved && ver === this.ver) return false;
+    this.at = [c.x, c.y, c.z, L.clone()]; this.ver = ver; sun.shadow.camera.layers.enable(this.layer);
+    const sel = new Map(), m = this.m4.elements;
+    for (const ch of chunks) { if (!ch.trees || !ch.trees.length || Math.hypot(ch.cx - c.x, ch.cz - c.z) > reach + 380) continue;
+      for (const im of ch.trees) { if (!im.userData.treeCast) continue; const A = im.instanceMatrix.array, C = im.instanceColor ? im.instanceColor.array : null; let list = null;
+        for (let i = 0; i < im.count; i++) {
+          const dx = A[16 * i + 12] - c.x, dy = A[16 * i + 13] - c.y, dz = A[16 * i + 14] - c.z, along = dx * L.x + dy * L.y + dz * L.z;
+          const px = dx - along * L.x, py = dy - along * L.y, pz = dz - along * L.z;   // across the sun's direction
+          if (px * px + py * py + pz * pz > reach * reach) continue;
+          if (!list) { list = sel.get(im.geometry); if (!list) sel.set(im.geometry, list = { mat: im.material, A: [] }); }
+          for (let k = 0; k < 16; k++) list.A.push(A[16 * i + k]);
+        } } }
+    for (const [geo, b] of this.pool) if (!sel.has(geo)) { b.count = 0; b.visible = false; }
+    this.n = 0;
+    for (const [geo, { mat, A }] of sel) {
+      const n = A.length / 16; let b = this.pool.get(geo);
+      if (!b || b.instanceMatrix.count < n) {
+        if (b) { this.scene.remove(b); b.dispose(); }
+        b = new THREE.InstancedMesh(geo, mat, Math.ceil(n * 1.5) + 16); b.layers.set(this.layer); b.castShadow = true; b.receiveShadow = false; b.frustumCulled = false;
+        b.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.pool.set(geo, b); this.scene.add(b);
+      }
+      b.instanceMatrix.array.set(A); b.count = n; b.instanceMatrix.needsUpdate = true; b.visible = true; this.n += n;
+    }
+    return true;
+  }
 }

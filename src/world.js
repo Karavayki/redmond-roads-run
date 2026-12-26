@@ -3,7 +3,7 @@ import { Terrain, groundMaterial } from './terrain.js';
 import { Roads, roadMaterial, junctionMaterial, patchRoadUv } from './roads.js';
 import { Buildings, buildingMaterial } from './buildings.js';
 import { Trees, waterMaterial, waterGeometry, WaterIndex } from './nature.js';
-import { TreeKit, buildTreeMeshes, treeBuilder } from './trees.js';
+import { TreeKit, buildTreeMeshes, treeBuilder, TreeShadows } from './trees.js';
 import { fitTerrainToRoads, seatRoads, coverReport } from './roadfit.js';
 import { roundRoads, roundPaths } from './bends.js';
 import { buildSkyMap } from './skylight.js';
@@ -34,7 +34,7 @@ export class World {
     this.mats = { ground: groundMaterial(landTex), road: patchRoadUv(roadMaterial()), junction: junctionMaterial(),
       bridge: new THREE.MeshLambertMaterial({ color: 0x9a9890 }), building: buildingMaterial(), water: waterMaterial(), sidewalk: sidewalkMaterial() };
     this.mats.building.shadowSide = THREE.BackSide;   // closed meshes: no self-shadow acne
-    this.kit = new TreeKit(); this.treeDetail = 0;
+    this.kit = new TreeKit(); this.treeDetail = 0; this.treeVer = 0; this.treeShadows = new TreeShadows(scene, this.kit);
     const t = D.meta.terrain; this.cw = Math.ceil((t.nx - 1) / CH); this.chh = Math.ceil((t.nz - 1) / CH);
     this.chunks = [];
     for (let ci = 0; ci < this.chh; ci++) for (let cj = 0; cj < this.cw; cj++) {
@@ -200,7 +200,7 @@ export class World {
       if (!c.treeJob.step(deadline)) return false;
     }
     for (const m of c.trees) { c.group.remove(m); this.trashGeo(m); }
-    c.trees = lod < 3 ? c.treeJob.meshes : []; c.treeJob = null;
+    c.trees = lod < 3 ? c.treeJob.meshes : []; c.treeJob = null; this.treeVer++;
     for (const m of c.trees) c.group.add(m);
     c.treeLod = lod; return true;
   }
@@ -212,7 +212,7 @@ export class World {
     c.group.traverse((o) => { if (o.isInstancedMesh) this.trashGeo(o); else if (o.isMesh && o.geometry) this.trashGeo(o.geometry); });   // thrown away a few at a time
     if (c.propsIn) this.props.forget(c.props);
     if (c.treeJob) { for (const m of c.treeJob.meshes) this.trashGeo(m); c.treeJob = null; }
-    c.group = null; c.built = false; c.trees = []; c.treeLod = -1; c.nearBuilt = false; c.nearMeshes = []; c.propsIn = false;
+    this.treeVer++; c.group = null; c.built = false; c.trees = []; c.treeLod = -1; c.nearBuilt = false; c.nearMeshes = []; c.propsIn = false;
   }
   // test hook: one tree of each species in a row (near models), for screenshots
   gallery(x, z, dx = 1, dz = 0, gap = 13) {

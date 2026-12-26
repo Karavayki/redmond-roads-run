@@ -401,7 +401,7 @@ async function boot() {
       if (state === 'play') { hud.frame(game, car, roadName(), camYaw, game.routeTarget); hud.drawMap(car, camYaw, game, sky.night || 0); }
   }
   function env() {
-    const e = sky.update(new THREE.Vector3(car.x, car.y, car.z), q.fog * weather.cur.fog); refreshEnv();
+    const e = sky.update(new THREE.Vector3(car.x, car.y, car.z), q.fog * weather.cur.fog); refreshEnv(); world.treeShadows.update(world.chunks, sky.sun, world.treeVer);
     game.sky = sky; sky.night = e.night;
     headlight.intensity = e.night * 60;
     world.lampGlow.material.opacity = e.night; world.lampGlow.visible = e.night > 0.02;
