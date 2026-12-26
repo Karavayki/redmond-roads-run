@@ -40,6 +40,7 @@ export class Roads {
       }
     }
     this.deg = new Uint8Array(nn); for (let i = 0; i < nn; i++) this.deg[i] = Math.min(255, this.adj[i].length);
+    this.fixMedians();
     // bridge decks (lidar is bare earth, bridges are removed from it). A bridge is often several pieces end to
     // end: its ends rest on the ground where it meets an ordinary road, and the joints in between take heights
     // spread evenly along the chain, so a deck never dips to the river or road below at a joint.
@@ -65,6 +66,42 @@ export class Roads {
     }
     this.driveable = (e) => e.code <= 6;
     this.anyRoad = (e) => e.code <= 8;
+  }
+  // The median of a divided road is drawn as two halves, one by each carriageway, each out to the half-width the
+  // data gives. Where the carriageways come together or split, those half-widths disagree with where the other
+  // carriageway really is, and the concrete spills over its lanes in steps. Here each half is cut back to the true
+  // middle of the gap between the two carriageways' inner edges (and to nothing where they touch).
+  fixMedians() {
+    const sd = [0, 0, 0, 0], fd = [0, 0, 0, 0]; let cut = 0;
+    for (let ei = 0; ei < this.edges.length; ei++) {
+      const e = this.edges[ei], S = e.side; if (!S || e.code > 7) continue;
+      const p = e.pts, n = p.length / 2;
+      for (let k = 0; k < n; k++) {
+        for (const side of [0, 2]) {   // 0: left half (gL over cL), 2: right half (gR over cR)
+          const med = S[4 * k + side] - S[4 * k + side + 1]; if (med <= 0.05) continue;
+          const k0 = Math.max(0, k - 1), k1 = Math.min(n - 1, k + 1); let ux = p[2 * k1] - p[2 * k0], uz = p[2 * k1 + 1] - p[2 * k0 + 1]; const l = Math.hypot(ux, uz) || 1; ux /= l; uz /= l;
+          const nx = side ? -uz : uz, nz = side ? ux : -ux;   // pointing across the median
+          const x = p[2 * k], z = p[2 * k + 1], reach = S[4 * k + side] * 2 + 6;
+          let best = Infinity, bestHalf = 0;
+          const c0 = Math.floor((x - reach - this.gx0) / CELL), c1 = Math.floor((x + reach - this.gx0) / CELL), r0 = Math.floor((z - reach - this.gz0) / CELL), r1 = Math.floor((z + reach - this.gz0) / CELL);
+          for (let cz = r0; cz <= r1; cz++) for (let cx = c0; cx <= c1; cx++) { const L = this.grid.get(cz * this.gw + cx); if (!L) continue;
+            for (let i = 0; i < L.length; i += 2) { const fi = L[i]; if (fi === ei) continue; const f = this.edges[fi]; if (f.code > 7 || (f.fl & 2) !== (e.fl & 2)) continue;
+              const q = f.pts, j = L[i + 1], ax = q[2 * j], az = q[2 * j + 1], dx = q[2 * j + 2] - ax, dz = q[2 * j + 3] - az, sl = Math.hypot(dx, dz); if (sl < 0.05) continue;
+              const vx = dx / sl, vz = dz / sl, dot = vx * ux + vz * uz; if (Math.abs(dot) < 0.8) continue;   // only a road running alongside
+              // where the line across the median from this point meets that piece
+              const den = nx * vz - nz * vx; if (Math.abs(den) < 1e-6) continue;
+              const t = ((ax - x) * vz - (az - z) * vx) / den, u = ((ax - x) * nz - (az - z) * nx) / den; if (t <= 0 || t > reach || u < -0.01 || u > sl + 0.01) continue;
+              if (t < best) { this.sideAt(f, j, u / sl, fd);
+                // the side of that road which faces this one
+                const facesLeft = (-vz * -nx + vx * -nz) < 0; best = t; bestHalf = facesLeft ? fd[1] : fd[3]; }
+            } }
+          if (best === Infinity) continue;
+          const half = Math.max(0, (best - S[4 * k + side + 1] - bestHalf) / 2);
+          if (half < med - 0.05) { S[4 * k + side] = S[4 * k + side + 1] + half; cut++; }
+        }
+      }
+    }
+    this.medianCuts = cut;
   }
   name(e) { return this.names[e.name] || ''; }
   // drawn and carriageway half widths [gL, cL, gR, cR] at piece k, fraction t (left faces oncoming traffic)
@@ -475,21 +512,33 @@ export class Roads {
     const nr = g.attributes.normal.array; for (let i = 0; i < nr.length; i += 3) if (nr[i + 1] < 0) { nr[i] = -nr[i]; nr[i + 1] = -nr[i + 1]; nr[i + 2] = -nr[i + 2]; }
     g.computeBoundingSphere(); return g;
   }
+  // whether each end of a road gets a pedestrian crossing: only at a real junction, only on a two-way road with no
+  // median, so the stripes always run from kerb to kerb across the whole road; a divided road gets none (its two
+  // carriageways meet the junction at different places, so their stripes would never line up across the median)
+  crossings(e) {
+    if (e._cw) return e._cw;
+    const ok = (node, sd) => this.deg[node] >= 3 && this.junctionR(node) > 0 && e.code <= 4 && (e.mode === 1 || e.mode === 2) && sd[0] - sd[1] < 0.3 && sd[2] - sd[3] < 0.3 && e.len > this.junctionR(e.a) + this.junctionR(e.b) + 12;
+    const S = this.ribbon(e).S;
+    return (e._cw = [ok(e.a, S[0]), ok(e.b, S[S.length - 1])]);
+  }
   buildGeometry(list) {
     const pos = [], nor = [], uv = [], info = [], edge = [], idx = [];
     const T = this.T; const nrm = new THREE.Vector3();
     let base = 0;
     for (const ei of list) {
       const e = this.edges[ei]; const { P, L, Rr, S } = this.ribbon(e);
-      const fadeA = this.deg[e.a] >= 3 ? 0 : 999, fadeB = this.deg[e.b] >= 3 ? 0 : 999;
-      const mk = e.mode + e.lanes * 8;
+      // markings measure from the edge of the junction disc (the widest road there), so lines and crossings never
+      // lie inside the junction where a wider road crosses
+      const fadeA = this.deg[e.a] >= 3 ? e.w * 0.55 - this.junctionR(e.a) : 999, fadeB = this.deg[e.b] >= 3 ? e.w * 0.55 - this.junctionR(e.b) : 999;
+      const mk = e.mode + e.lanes * 8, [cwA, cwB] = this.crossings(e);
       for (let j = 0; j < P.length; j++) {
         const s = P[j][2]; const de = Math.min(s + fadeA, e.len - s + fadeB); const sd = S[j];
+        const cw = (s + fadeA <= e.len - s + fadeB ? cwA : cwB) ? 256 : 0;
         for (const side of [-1, 1]) {
           const v = side < 0 ? L[j] : Rr[j];
           pos.push(v[0], v[1], v[2]);
           if (e.fl & 2) nor.push(0, 1, 0); else { T.normal(v[0], v[2], nrm); nor.push(nrm.x, nrm.y, nrm.z); }
-          uv.push(s, side < 0 ? -sd[0] : sd[2]); info.push(e.code, de, e.w, mk); edge.push(sd[1], sd[3], sd[0], sd[2]);
+          uv.push(s, side < 0 ? -sd[0] : sd[2]); info.push(e.code, de, e.w, mk + cw); edge.push(sd[1], sd[3], sd[0], sd[2]);
         }
         if (j > 0) { const q = base + 2 * j; idx.push(q - 2, q - 1, q, q, q - 1, q + 1); }
       }
@@ -574,6 +623,7 @@ export function roadMaterial() {
     frag: 'varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv;\nfloat band(float x, float c, float w){ return 1.0 - smoothstep(w*0.5, w*0.5 + 0.06, abs(x - c)); }',
     colorFrag: /* glsl */`
       float code = vInfo.x, de = vInfo.y, w = vInfo.z, mk = vInfo.w;
+      float cw = step(255.5, mk); mk = mod(mk, 256.0);
       float mode = mod(mk, 8.0), lanes = floor(mk / 8.0 + 0.01);
       float across = vRUv.y, along = vRUv.x;          // metres; left of the centre line is negative
       float cL = vEdge.x, cR = vEdge.y, gL = vEdge.z, gR = vEdge.w;
@@ -596,7 +646,8 @@ export function roadMaterial() {
         // lighter, sun-bleached grain far from the tracks
         asph *= 0.92 + 0.16 * vnoise(vWP.xz * 2.3);
       }
-      float fade = smoothstep(w * 0.55, w * 0.55 + 3.0, de);
+      // lines start after the junction, and stop short of a crossing
+      float fade = cw > 0.5 ? smoothstep(w * 0.55 + 4.5, w * 0.55 + 5.0, de) : smoothstep(w * 0.55, w * 0.55 + 3.0, de);
       vec3 col = asph;
       vec3 white = vec3(0.85), yellow = vec3(0.9, 0.68, 0.12);
       float dash12 = step(0.55, fract(along / 12.0));
@@ -624,7 +675,7 @@ export function roadMaterial() {
       }
       if (across > cR + 0.02 && gR - cR > 1.0) col = vec3(0.17, 0.17, 0.16) * (0.85 + 0.25 * fbm(vWP.xz * 1.7));
       // crosswalk stripes just before busy junctions
-      if (code <= 4.5 && mode > 0.5 && de < w * 0.55 + 4.0 && de > w * 0.55 + 1.0 && across > -cL && across < cR) col = mix(col, vec3(0.8), step(0.5, fract(across / 1.2)) * 0.85);
+      if (cw > 0.5 && de < w * 0.55 + 4.0 && de > w * 0.55 + 1.0 && across > -cL + 0.25 && across < cR - 0.25) col = mix(col, vec3(0.8), step(0.5, fract((across + cL) / 1.2)) * 0.85);
       diffuseColor.rgb = col;`,
     emissive: 'totalEmissiveRadiance += lampLight(vWP) * (diffuseColor.rgb * 3.0 + 0.3);',
   });

@@ -66,6 +66,10 @@ const rc = await p.evaluate(`(${RC.slice(RC.indexOf('(async')).trim().replace(/;
 check(rc.centreLinePairs === 0, 'no divided road is drawn as two side-by-side roads with centre lines', `${rc.centreLinePairs} pairs`);
 check(rc.overlap.inside <= 12, 'parallel roads do not overlap', `${rc.overlap.inside} of ${rc.overlap.samples} edge samples inside another road${rc.overlap.inside ? ', e.g. ' + JSON.stringify(rc.overlap.worst.slice(0, 2)) : ''}`);
 check(rc.onRoad.props === 0 && rc.onRoad.trees === 0, 'no lamp post, sign, hydrant, bench or tree trunk stands on a road or in a junction', `${rc.onRoad.propsChecked} props and ${rc.onRoad.treesChecked} trees checked; on a road: ${rc.onRoad.props} props, ${rc.onRoad.trees} trees`);
+const MK = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'markingchecks.js'), 'utf8');
+const mk = await p.evaluate(`(${MK.slice(MK.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(mk.crossings > 1000 && mk.half === 0 && mk.inJunction === 0 && mk.short === 0, 'pedestrian crossings run kerb to kerb across the whole road, clear of the junction, or are not drawn (none where a median splits the road)', `${mk.crossings} crossings, ${mk.half} that would stop at a median, ${mk.inJunction} inside a junction, ${mk.short} on roads too short; ${mk.divided} divided-road ends left without one`);
+check(mk.medianSpill < mk.medianPts * 0.01, 'the concrete of a median stays off the lanes of the carriageway beside it', `${mk.medianSpill} of ${mk.medianPts} median points spill onto lanes; ${mk.medianCuts} cut back to the real gap`);
 const inB = await ev(() => { const W = window.__rr.world, B = W.B, tl = W.trees, t = tl.t, tmp = []; let trees = 0, n = 0;
   for (let i = 0; i < t.nz; i += 3) for (let j = 0; j < t.nx; j += 3) { if (!tl.mask[i * t.nx + j]) continue; tmp.length = 0; tl.cellTrees(i, j, tmp); for (let q = 0; q < tmp.length; q += 4) { n++; if (B.insideAny(tmp[q], tmp[q + 1], null)) trees++; } }
   for (let q = 0; q < tl.real.length; q += 4) { n++; if (B.insideAny(tl.real[q], tl.real[q + 1], null)) trees++; }
