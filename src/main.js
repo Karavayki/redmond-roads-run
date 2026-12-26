@@ -303,13 +303,32 @@ async function boot() {
   let warmed = false;
   function warmShaders() {
     if (warmed) return; warmed = true;
-    const g = new THREE.Group(), geo = new THREE.PlaneGeometry(0.01, 0.01), m4 = new THREE.Matrix4();
-    for (const m of Object.values(game.beaconMat || {})) g.add(new THREE.Mesh(geo, m));
-    for (const m of Object.values(game.icon || {})) g.add(new THREE.Sprite(m));
-    g.add(new THREE.Sprite(flame.material));
-    if (world.kit && world.kit.farMat) { const im = new THREE.InstancedMesh(geo, world.kit.farMat, 1); im.setMatrixAt(0, m4); im.setColorAt(0, new THREE.Color(1, 1, 1)); g.add(im); }   // as the far woods are drawn: per-tree tint
+    // every material the drive can show, as each kind of mesh draws it (plain and instanced, casting shadows), plus
+    // everything in the scene that is hidden for now (night lights, glows), so no shader is first built mid-drive
+    const g = new THREE.Group(), geo = new THREE.PlaneGeometry(0.01, 0.01), m4 = new THREE.Matrix4(), white = new THREE.Color(1, 1, 1);
+    // stand-in shapes with no vertex colours, with RGB ones and with RGBA ones (a shader differs for each)
+    const geo3 = geo.clone(), geo4 = geo.clone(); geo3.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3)); geo4.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(16).fill(1), 4));
+    const mats = new Set(), hidden = [];
+    const take = (m) => { if (m && m.isMaterial) mats.add(m); else if (Array.isArray(m)) m.forEach(take); };
+    scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } take(o.material); });
+    for (const src of [world.mats, world.kit, world.props, world.trees, game.beaconMat, game.icon]) if (src) for (const v of Object.values(src)) take(v);
+    take(flame.material); for (const fog of [true, false]) { take(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, fog })); take(new THREE.MeshBasicMaterial({ color: 0xffffff, fog })); }   // as beacon rings (made with each order) and plain shapes are drawn
+    for (const m of mats) {
+      if (m.isSpriteMaterial) { g.add(new THREE.Sprite(m)); continue; }
+      if (m.isPointsMaterial) { g.add(new THREE.Points(geo, m)); continue; }
+      if (m.isLineBasicMaterial || m.isShaderMaterial && !m.lights) { g.add(new THREE.Mesh(geo, m)); continue; }
+      for (const sg of m.vertexColors ? [geo, geo3, geo4] : [geo]) {
+        const a = new THREE.Mesh(sg, m); a.castShadow = a.receiveShadow = true; g.add(a);
+        const im = new THREE.InstancedMesh(sg, m, 1); im.setMatrixAt(0, m4); im.setColorAt(0, white); im.castShadow = im.receiveShadow = true; g.add(im);   // per-instance tint, as trees and props are drawn
+        const ip = new THREE.InstancedMesh(sg, m, 1); ip.setMatrixAt(0, m4); ip.castShadow = true; g.add(ip);
+      }
+    }
     g.position.copy(camera.position).add(new THREE.Vector3(0, -50, 0));
-    scene.add(g); const t0 = performance.now(); renderer.compile(scene, camera); warmMs = Math.round(performance.now() - t0); scene.remove(g); geo.dispose();
+    scene.add(g); const t0 = performance.now(); renderer.compile(scene, camera);
+    // one draw (into a tiny hidden target, so nothing hidden shows on screen) builds the shadow-pass shaders too
+    const rt = new THREE.WebGLRenderTarget(4, 4), prevRT = renderer.getRenderTarget(); renderer.shadowMap.needsUpdate = true; renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(prevRT); rt.dispose(); warmMs = Math.round(performance.now() - t0);
+    scene.remove(g); geo.dispose(); geo3.dispose(); geo4.dispose(); for (const o of g.children) if (o.isInstancedMesh) o.dispose();
+    for (const o of hidden) o.visible = false;
   }
   let warmMs = 0;
   async function startRun(mode) {
