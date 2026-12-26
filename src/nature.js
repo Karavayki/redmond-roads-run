@@ -135,9 +135,29 @@ export class WaterIndex {
   // what at() would say anywhere in the box [x0, x1] x [z0, z1]: 'dry' (no water anywhere in it), 'wet' (all of it in
   // one water) or 'edge' (a shore crosses it: ask point by point). One pass over the nearby shores per box, instead
   // of one per point, which for a long shoreline was most of the cost of placing grass
+  // a shore line's pieces sorted into 8 m rows of z (each piece in every row its z-span touches), worked out once per
+  // line: a test about a box or a point then looks only at the rows it covers instead of the whole shore, which for
+  // the lake runs to thousands of pieces
+  rows(R) {
+    if (R._rows) return R._rows; const RW = 8, rows = new Map();
+    for (let k = 0, m = R.length / 2, j = m - 1; k < m; j = k++) { const za = R[2 * j + 1], zb = R[2 * k + 1];
+      for (let r = Math.floor(Math.min(za, zb) / RW); r <= Math.floor(Math.max(za, zb) / RW); r++) { let l = rows.get(r); if (!l) rows.set(r, l = []); l.push(j, k); } }
+    return (R._rows = rows);
+  }
+  // the pieces of shore line R whose z-span meets [z0, z1], as [xi, zi, xj, zj, ...] (each once)
+  band(R, z0, z1) {
+    const rows = this.rows(R), RW = 8, o = [], seen = new Set();
+    for (let r = Math.floor(z0 / RW); r <= Math.floor(z1 / RW); r++) { const l = rows.get(r); if (!l) continue;
+      for (let q = 0; q < l.length; q += 2) { const j = l[q], k = l[q + 1]; if (seen.has(k)) continue; seen.add(k); const zi = R[2 * k + 1], zj = R[2 * j + 1];
+        if (Math.max(zi, zj) < z0 || Math.min(zi, zj) > z1) continue; o.push(R[2 * k], zi, R[2 * j], zj); } }
+    return o;
+  }
+  // what at() would say anywhere in the box [x0, x1] x [z0, z1]: 'dry' (no water anywhere in it), 'wet' (all of it in
+  // one water) or 'edge' (a shore crosses it: ask point by point, with boxAt). One pass over the nearby shore pieces
+  // per box, instead of one per point
   boxState(x0, z0, x1, z1) {
     const seen = this._seen || (this._seen = new Set()); seen.clear();
-    const cross = (R) => { for (let k = 0, m = R.length / 2, j = m - 1; k < m; j = k++) { const ax = R[2 * j], az = R[2 * j + 1], bx = R[2 * k], bz = R[2 * k + 1];
+    const cross = (R) => { const S = this.band(R, z0, z1); for (let i = 0; i < S.length; i += 4) { const bx = S[i], bz = S[i + 1], ax = S[i + 2], az = S[i + 3];
       if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(az, bz) < z0 || Math.min(az, bz) > z1) continue;
       const sd = (qx, qz) => (bx - ax) * (qz - az) - (bz - az) * (qx - ax), s1 = sd(x0, z0), s2 = sd(x1, z0), s3 = sd(x0, z1), s4 = sd(x1, z1);
       if (Math.min(s1, s2, s3, s4) <= 0 && Math.max(s1, s2, s3, s4) >= 0) return true; } return false; };
@@ -146,9 +166,21 @@ export class WaterIndex {
       const l = this.grid.get(a * 100003 + b); if (!l) continue;
       for (const i of l) { if (seen.has(i)) continue; seen.add(i); const w = this.polys[i], bb = w.bb; if (bb[0] > x1 || bb[2] < x0 || bb[1] > z1 || bb[3] < z0) continue;
         if (cross(w.ext) || w.holes.some(cross)) return 'edge';
-        if (inRing(w.ext, cx, cz) && !w.holes.some((h) => inRing(h, cx, cz))) return 'wet'; }
+        if (inBand(this.band(w.ext, cz, cz), cx, cz) && !w.holes.some((h) => inBand(this.band(h, cz, cz), cx, cz))) return 'wet'; }
     }
     return 'dry';
+  }
+  // at() for many points inside the box [x0, x1] x [z0, z1], answered the same: only the shore pieces that run across
+  // the box's band of z can change whether a point in it is inside (a point is inside when a line from it towards +x
+  // crosses its shore an odd number of times), so they are picked out once for the box
+  boxAt(x0, z0, x1, z1) {
+    const seen = new Set(), polys = [];
+    for (let a = Math.floor(x0 / this.C); a <= Math.floor(x1 / this.C); a++) for (let b = Math.floor(z0 / this.C); b <= Math.floor(z1 / this.C); b++) {
+      const l = this.grid.get(a * 100003 + b); if (!l) continue;
+      for (const i of l) { if (seen.has(i)) continue; seen.add(i); const w = this.polys[i], bb = w.bb; if (bb[0] > x1 || bb[2] < x0 || bb[1] > z1 || bb[3] < z0) continue;
+        polys.push({ w, bb, ext: this.band(w.ext, z0, z1), holes: w.holes.map((h) => this.band(h, z0, z1)) }); }
+    }
+    return (x, z) => { for (const p of polys) { const bb = p.bb; if (x < bb[0] || x > bb[2] || z < bb[1] || z > bb[3]) continue; if (inBand(p.ext, x, z) && !p.holes.some((h) => inBand(h, x, z))) return p.w; } return null; };
   }
   at(x, z) {
     const l = this.grid.get(Math.floor(x / this.C) * 100003 + Math.floor(z / this.C)); if (!l) return null;
@@ -159,4 +191,7 @@ export class WaterIndex {
     return null;
   }
 }
+// whether (x, z) is inside, from a set of shore pieces [xi, zi, xj, zj, ...] holding at least every piece whose z-span
+// meets z (the same count as inRing)
+function inBand(S, x, z) { let c = false; for (let i = 0; i < S.length; i += 4) { const xi = S[i], zi = S[i + 1], xj = S[i + 2], zj = S[i + 3]; if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) c = !c; } return c; }
 function inRing(R, x, z) { let c = false; const m = R.length / 2; for (let k = 0, j = m - 1; k < m; j = k++) { const xi = R[2 * k], zi = R[2 * k + 1], xj = R[2 * j], zj = R[2 * j + 1]; if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) c = !c; } return c; }

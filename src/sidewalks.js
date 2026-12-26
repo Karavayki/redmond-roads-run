@@ -8,6 +8,13 @@ const HW = 0.95, TOP = 0.12, DROP = 0.9;   // curb faces reach well below the gr
 export class Sidewalks {
   constructor(D, terrain, roads) { this.list = D.sidewalks || []; this.kinds = D.sidewalkKinds || new Uint8Array(this.list.length); this.T = terrain; this.R = roads; }
   // is (x, z) on a sidewalk or path, with a margin? (a coarse grid of the lines, built on first use)
+  // does any sidewalk's grid cell hold a piece for some point of the box [x0, x1] x [z0, z1]? (no: near() finds
+  // nothing anywhere in it)
+  anyNear(x0, z0, x1, z1) {
+    const C = 16; if (!this._g) this.near(x0, z0);
+    for (let i = Math.floor(z0 / C); i <= Math.floor(z1 / C); i++) for (let j = Math.floor(x0 / C); j <= Math.floor(x1 / C); j++) { const l = this._g.get(i * 100003 + j); if (l && l.length) return true; }
+    return false;
+  }
   near(x, z, m = 0.5, drawn = false) {
     const C = 16;
     if (!this._g) { this._g = new Map(); this.list.forEach((p, id) => { for (let k = 0; k < p.length / 2 - 1; k++) {

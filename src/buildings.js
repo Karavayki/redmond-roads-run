@@ -84,6 +84,13 @@ export class Buildings {
     return best;
   }
   // is (x, z) inside any building at height y?
+  // is any building listed in the grid cells that insideAny() and collide() look at for some point of the box
+  // [x0, x1] x [z0, z1]? (no: both find nothing anywhere in it, so a caller testing many points there can skip them)
+  anyNear(x0, z0, x1, z1) {
+    for (let cz = Math.floor((z0 - this.z0) / CELL) - 1; cz <= Math.floor((z1 - this.z0) / CELL) + 1; cz++) for (let cx = Math.floor((x0 - this.x0) / CELL) - 1; cx <= Math.floor((x1 - this.x0) / CELL) + 1; cx++) {
+      const l = this.grid.get(cz * this.gw + cx); if (l && l.length) return true; }
+    return false;
+  }
   insideAny(x, z, y = null) {
     const cx0 = Math.floor((x - this.x0) / CELL), cz0 = Math.floor((z - this.z0) / CELL), seen = new Set();
     for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {

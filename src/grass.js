@@ -64,67 +64,72 @@ export class Grass {
     }
     return -1;
   }
-  // One tile's blades, worked out once and kept, in the order of their hash index (so a far tile takes the first few,
-  // a near tile more). The short filler blades between the tufts are a second set, built only for tiles by the camera.
-  // Moving onto the next tile only builds the new tiles, a few milliseconds' worth per frame.
-  tile(tx, tz, filler, plain = false) {   // plain: every blade through every test, no whole-tile looks (kept for the check)
-    const key = tx + ',' + tz + (filler ? 'f' : ''); let t = plain ? null : this.tiles.get(key); if (t) return t;
-    const W = this.W, mats = [], cols = [], ks = [];
-    const k0 = filler ? 230 : 0, k1 = filler ? 380 : 230;
-    // one look for the whole tile first: whether a shore crosses it and which road pieces come near it; most of the
-    // cost of building grass was testing every blade against every road and shore around it
-    const bx0 = tx * TILE - 0.5, bz0 = tz * TILE - 0.5, bx1 = bx0 + TILE + 1, bz1 = bz0 + TILE + 1, wet = plain ? 'edge' : W.water.boxState(bx0, bz0, bx1, bz1);
-    // the road pieces that could matter here: within the verge test's 3 m of their widest edge, or of drawn blacktop
-    // and banks (which reach about 2 m past it); a blade clear of all of them needs no road test
-    const near = plain ? null : W.R.piecesNear(bx0, bz0, bx1, bz1, 3.3), roadNear = (x, z) => plain || W.R.nearPiece(near, x, z);
-    for (let k = k0; k < k1; k++) {
+  // One tile's blades, worked out once and kept, in the order of their hash index: a far tile shows only the first
+  // few, a near tile more. A tile works out only as many as it shows (upto, a hash index) and goes on from there when
+  // it comes closer, so the tiles that appear at the far edge as the car moves cost a fraction of a full tile. The
+  // short filler blades between the tufts are a second set, for tiles by the camera.
+  tile(tx, tz, filler, plain = false, upto = Infinity) {   // plain: every blade through every test, no whole-tile looks (kept for the check)
+    const key = tx + ',' + tz + (filler ? 'f' : ''), k0 = filler ? 230 : 0, k1 = filler ? 380 : 230;
+    let t = plain ? null : this.tiles.get(key);
+    if (!t) {
+      const W = this.W, bx0 = tx * TILE - 0.5, bz0 = tz * TILE - 0.5, bx1 = bx0 + TILE + 1, bz1 = bz0 + TILE + 1;
+      // one look for the whole tile first: whether a shore crosses it, which road pieces come near it (within the
+      // verge test's 3 m of their widest edge, or of drawn blacktop), and whether any building (the lawn test reaches
+      // 6 m) or sidewalk is listed near; a blade clear of them needs none of those tests
+      t = { tx, tz, filler, plain, k: k0, n: 0, mats: new Float32Array(16 * (k1 - k0)), cols: new Float32Array(3 * (k1 - k0)), ks: [],
+        wet: plain ? 'edge' : W.water.boxState(bx0, bz0, bx1, bz1), near: plain ? null : W.R.piecesNear(bx0, bz0, bx1, bz1, 3.3),
+        bNear: plain || W.B.anyNear(bx0 - 6, bz0 - 6, bx1 + 6, bz1 + 6), swNear: plain || W.SW.anyNear(bx0, bz0, bx1, bz1) };
+      t.wetAt = plain ? (x, z) => W.water.at(x, z) : t.wet === 'edge' ? W.water.boxAt(bx0, bz0, bx1, bz1) : null;   // a shore crosses it: the shore pieces in its band
+      if (!plain) { if (this.tiles.size > 900) this.tiles.clear(); this.tiles.set(key, t); }
+    }
+    const W = this.W, end = Math.min(k1, upto), { near, bNear, swNear, wet, wetAt } = t;
+    for (let k = t.k; k < end; k++) {
+      t.k = k + 1;
       const x = (tx + hashInt(tx * 31 + k, tz * 17)) * TILE, z = (tz + hashInt(tx * 13, tz * 29 + k)) * TILE;
       const gk = this.grassAt(x, z); if (gk < 0) continue;
       // cheapest tests first
-      const rn = roadNear(x, z);
-      if ((rn && W.R.blocks(x, z, 0.15)) || W.B.insideAny(x, z, null)) continue;
+      const rn = plain || W.R.nearPiece(near, x, z);
+      if ((rn && W.R.blocks(x, z, 0.15)) || (bNear && W.B.insideAny(x, z, null))) continue;
       if (rn && W.R.drawnY(x, z, W.T.H(x, z) + 1.5, 3, false, true) !== null) continue;   // nothing on a paved median or other drawn blacktop
-      if (W.SW.near(x, z, 0.15, true)) continue;
-      if (!this.exact && wet !== 'dry' && (wet === 'wet' || W.water.at(x, z))) continue;   // only spots taken from a green cell nearby can be in water
+      if (swNear && W.SW.near(x, z, 0.15, true)) continue;
+      if (!this.exact && wet !== 'dry' && (wet === 'wet' || wetAt(x, z))) continue;   // only spots taken from a green cell nearby can be in water
       // taller on verges by the road, short mown lawn by buildings, in between elsewhere; filler blades are short
-      const hr = hashInt(k * 7 + tx, tz * 3), verge = !filler && rn && !!W.R.blocks(x, z, 3.0), lawn = !filler && !verge && !!W.B.collide(x, z, 6, null);
+      const hr = hashInt(k * 7 + tx, tz * 3), verge = !filler && rn && !!W.R.blocks(x, z, 3.0), lawn = !filler && !verge && bNear && !!W.B.collide(x, z, 6, null);
       const hgt = filler ? 0.06 + 0.07 * hr : verge ? 0.3 + 0.28 * hr : lawn ? 0.09 + 0.08 * hr : 0.16 + 0.2 * hr;
       const wide = (filler ? 1.3 : 0.8) + 0.5 * hashInt(tz, k * 5 + tx), rot = hashInt(tx, k * 11 + tz) * Math.PI * 2;
       this.q.setFromAxisAngle(this.v.set(0, 1, 0), rot); this.s.set(wide, hgt, wide);
-      this.m4.compose(this.v.set(x, W.T.H(x, z) - 0.02, z), this.q, this.s); for (const v of this.m4.elements) mats.push(v);
+      this.m4.compose(this.v.set(x, W.T.H(x, z) - 0.02, z), this.q, this.s); t.mats.set(this.m4.elements, 16 * t.n);
       const r = this.col[3 * gk] / 255, g = this.col[3 * gk + 1] / 255, bl = this.col[3 * gk + 2] / 255, f = 0.94 + 0.12 * hashInt(k, tx * 5 + tz);
       // the ground's own colour (its shader takes 0.86 of the map)
-      cols.push(Math.pow(r, 2.2) * f * 0.86, Math.pow(g, 2.2) * f * 0.88, Math.pow(bl, 2.2) * f * 0.8);
-      ks.push(k);
+      t.cols[3 * t.n] = Math.pow(r, 2.2) * f * 0.86; t.cols[3 * t.n + 1] = Math.pow(g, 2.2) * f * 0.88; t.cols[3 * t.n + 2] = Math.pow(bl, 2.2) * f * 0.8;
+      t.ks.push(k); t.n++;
     }
-    t = { mats: new Float32Array(mats), cols: new Float32Array(cols), ks };
-    if (plain) return t;
-    if (this.tiles.size > 900) this.tiles.clear();
-    this.tiles.set(key, t); return t;
+    return t;
   }
   update(cx, cz) {
     this.mesh.visible = this.on; if (!this.on) return;
     if (!this.tiles) this.tiles = new Map();
     const ti = Math.floor(cx / TILE), tj = Math.floor(cz / TILE), key = ti + ',' + tj + ',' + this.density;
     if (key === this.key) return;
-    // nearest tiles first; after the first fill (key empty: build everything) stop after about 4 ms and finish next frame
+    // each tile shows the first lim blades by hash index: dense by the camera, thinning out smoothly with distance
+    // (the shader shrinks the far ones too); nearest tiles first, and after the first fill (key empty: build
+    // everything) stop after about 4 ms and finish next frame
     const want = [];
     for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) { const dt = Math.hypot(a, b); if (dt > R + 0.5) continue;
-      if (!this.tiles.has((ti + a) + ',' + (tj + b))) want.push([dt, a, b, false]);
-      if (dt < 3.2 && !this.tiles.has((ti + a) + ',' + (tj + b) + 'f')) want.push([dt, a, b, true]); }
+      want.push([dt, a, b, false, Math.round(230 * this.density * (dt < 2 ? 1 : Math.max(0.18, 1 - (dt - 2) / (R - 1.2))))]);
+      if (dt < 3.2) want.push([dt, a, b, true, 230 + Math.round(150 * this.density)]); }
     want.sort((p, q) => p[0] - q[0]);
     const t0 = performance.now(); let pending = false;
-    for (const [, a, b, f] of want) { if (this.key !== '' && performance.now() - t0 > 4) { pending = true; break; } this.tile(ti + a, tj + b, f); }
+    for (const w of want) { const [, a, b, f, lim] = w, t = this.tiles.get((ti + a) + ',' + (tj + b) + (f ? 'f' : ''));
+      if (t && t.k >= Math.min(lim, f ? 380 : 230)) continue;
+      if (this.key !== '' && performance.now() - t0 > 4) { pending = true; break; }
+      this.tile(ti + a, tj + b, f, false, lim); }
+    if (pending) return;   // the blades shown stay as they are until the new ring is complete (copying them all again each frame cost more than building)
     const IM = this.mesh.instanceMatrix.array, IC = this.mesh.instanceColor.array; let n = 0;
-    const put = (t, lim) => { for (let i = 0; i < t.ks.length && n < this.max; i++) { if (t.ks[i] >= lim) break;
+    const put = (t, lim) => { for (let i = 0; i < t.n && n < this.max; i++) { if (t.ks[i] >= lim) break;
       IM.set(t.mats.subarray(16 * i, 16 * i + 16), 16 * n); IC[3 * n] = t.cols[3 * i]; IC[3 * n + 1] = t.cols[3 * i + 1]; IC[3 * n + 2] = t.cols[3 * i + 2]; n++; } };
-    for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
-      const dt = Math.hypot(a, b); if (dt > R + 0.5) continue;
-      // dense by the camera, thinning out smoothly with distance (the shader shrinks the far ones too)
-      const t = this.tiles.get((ti + a) + ',' + (tj + b)); if (t) put(t, Math.round(230 * this.density * (dt < 2 ? 1 : Math.max(0.18, 1 - (dt - 2) / (R - 1.2)))));
-      if (dt < 3.2) { const f = this.tiles.get((ti + a) + ',' + (tj + b) + 'f'); if (f) put(f, 230 + Math.round(150 * this.density)); }
-    }
-    if (!pending) this.key = key;
+    for (const [, a, b, f, lim] of want) { const t = this.tiles.get((ti + a) + ',' + (tj + b) + (f ? 'f' : '')); if (t) put(t, lim); }
+    this.key = key;
     this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true;
   }
 }
