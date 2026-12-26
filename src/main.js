@@ -48,7 +48,7 @@ async function boot() {
   let qName = store.get('rrr.quality', 'auto');
   const startName = startLevel(guessQuality(), lostCount());
   let q = QUALITY[qName === 'auto' ? startName : qName];
-  const renderer = new THREE.WebGLRenderer({ antialias: q !== QUALITY.low, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ antialias: q !== QUALITY.low, powerPreference: 'high-performance' }); let fitRes = null;
   renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -63,7 +63,7 @@ async function boot() {
   });
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 12000);
-  addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+  addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); if (fitRes) fitRes(); else renderer.setSize(innerWidth, innerHeight); });
 
   const world = new World(D, scene, landTex);
   const grass = new Grass(scene, world, landTex.image);   // tufts near the camera
@@ -242,9 +242,15 @@ async function boot() {
   // one place sets everything a quality level controls: the Graphics button and the automatic step-down both use it
   // scale: the automatic sharpness, a share of the level's pixel ratio (lowered before a whole level is dropped)
   let pxScale = 1;
+  // the 3D picture is drawn at no more than a set number of pixels (1080p unless the player picks otherwise) and
+  // stretched to the window; the text and the map on top stay sharp at the screen's own resolution
+  const RES = { auto: [1920 * 1080, 'Auto (up to 1080p)'], 720: [1280 * 720, '720p'], 1080: [1920 * 1080, '1080p'], 1440: [2560 * 1440, '1440p'], full: [Infinity, 'Full'] };
+  let resName = RES[store.get('rrr.res', 'auto')] ? store.get('rrr.res', 'auto') : 'auto';
+  const capPr = (pr) => Math.min(pr, Math.sqrt(RES[resName][0] / (innerWidth * innerHeight)));
+  fitRes = () => { renderer.setPixelRatio(capPr(q.pr * pxScale)); renderer.setSize(innerWidth, innerHeight); };
   const setLevel = (lv, scale = 1) => {
     q = lv; pxScale = scale;
-    renderer.setPixelRatio(q.pr * scale); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow);
+    fitRes(); sky.setShadowSize(q.shadow);
     world.viewDist = q.view; world.treeNear = q.treeNear; const td = q === QUALITY.low ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
     traffic.max = q.traffic; camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
     U.uSkyAmt.value = U.uBumpAmt.value = q === QUALITY.low ? 0 : 1;   // Low keeps the plain light and flat surfaces
@@ -279,6 +285,8 @@ async function boot() {
   $('#prev').onclick = () => { spec = CARS[(carIdx() + CARS.length - 1) % CARS.length]; save.paint = null; makeCar(); placeShowcase(); refreshMenu(); };
   $('#next').onclick = () => { spec = CARS[(carIdx() + 1) % CARS.length]; save.paint = null; makeCar(); placeShowcase(); refreshMenu(); };
   $('#paints').onclick = (e) => { const p = e.target.dataset.p; if (!p) return; save.paint = +p; makeCar(); placeShowcase(); refreshMenu(); game.persist(); };
+  const showRes = () => { $('#resbtn').textContent = `Resolution: ${RES[resName][1]}`; };
+  $('#resbtn').onclick = () => { const order = ['auto', '720', '1080', '1440', 'full']; resName = order[(order.indexOf(resName) + 1) % order.length]; store.set('rrr.res', resName); fitRes(); showRes(); }; showRes();
   $('#qbtn').onclick = () => { const order = ['auto', 'high', 'med', 'low']; applyQuality(order[(order.indexOf(qName) + 1) % 4]); };
   $('#sbtn').onclick = () => { audio.setMuted(!audio.muted); $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on'; };
   $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on';
@@ -352,7 +360,15 @@ async function boot() {
     if (document.hidden) { if (state === 'play') togglePause(); if (audio.ctx && audio.ctx.state === 'running') audio.ctx.suspend(); }
     else audio.resume();
   });
-  function togglePause() { if (state === 'play') { state = 'pause'; pause.classList.add('show'); } else if (state === 'pause') { state = 'play'; pause.classList.remove('show'); } }
+  // which graphics chip the browser draws with, shown on the pause screen with a hint when it is drawing without one
+  const glName = (() => { const gl = renderer.getContext(); let n = ''; try { n = gl.getParameter(gl.RENDERER) || ''; const ext = gl.getExtension('WEBGL_debug_renderer_info'); if (ext) n = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || n; } catch (e) { /* not told */ } return String(n); })();
+  const softGL = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(glName), builtInGL = !softGL && /intel|uhd|iris|radeon\(tm\) graphics|vega \d+ graphics|apple m\d/i.test(glName) && !/nvidia|geforce|rtx|radeon rx/i.test(glName);
+  const showGpu = () => { const el = $('#gpu'); if (!el) return; el.textContent = '';
+    const b = document.createElement('div'); b.textContent = `Drawing with: ${glName || 'unknown'}`; el.appendChild(b);
+    const hint = softGL ? 'The browser is drawing without your graphics chip, which is much slower. In Chrome, turn on Settings, System, Use graphics acceleration when available, then restart Chrome.'
+      : builtInGL ? 'This is a built-in graphics chip. If the computer also has an NVIDIA or AMD card, running Chrome on that card is much faster.' : '';
+    if (hint) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = hint; el.appendChild(h); } };
+  function togglePause() { if (state === 'play') { state = 'pause'; showGpu(); pause.classList.add('show'); } else if (state === 'pause') { state = 'play'; pause.classList.remove('show'); } }
   refreshMenu(); sky.hour = 18.4; placeShowcase();
   for (let i = 0; i < 6; i++) world.update(car.x, car.z, 60);
   $('#loading').classList.add('done'); menu.classList.add('show');
@@ -427,7 +443,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { glName, softGL, builtInGL, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { car.step(STEP, I); traffic.step(STEP, car); } const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };

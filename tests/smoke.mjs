@@ -163,6 +163,15 @@ check(mp.tiles >= 4 && mp.stepMax < 10, 'the close view gets sharp tiles, each b
 check(Math.max(...mp.ms) < 2.5, 'drawing the map takes little time, at both zooms, day and night', `${mp.ms.join(', ')} ms (close by day, close by night, wide by day, wide by night)`);
 check(mp.marks === mp.want && mp.want > 0 && mp.badPin === 0 && mp.zoomed, 'every place to go has a beacon on the map or pinned to its frame, and the zoom switches', JSON.stringify(mp));
 
+// the 3D picture at no more than 1080p (stretched to a larger window), and the graphics chip on the pause screen
+await p.setViewportSize({ width: 2560, height: 1440 }); await p.waitForTimeout(300);
+const rs = await ev(() => { const r = window.__rr, c = r.renderer.domElement; r.applyQuality('high'); return { px: c.width * c.height, css: [innerWidth, innerHeight], res: r.resName }; });
+await p.setViewportSize({ width: 960, height: 540 }); await p.waitForTimeout(300);
+check(rs.res === 'auto' && rs.px <= 1920 * 1080 * 1.01 && rs.px > 1920 * 1080 * 0.9, 'in a 1440p window the 3D picture is drawn at 1080p', `${rs.px} pixels in a ${rs.css.join(' x ')} window`);
+const gp = await ev(() => { const r = window.__rr; r.applyQuality('auto'); document.querySelector('#gpu').textContent = ''; r.input.pressed.add('Escape'); return new Promise((res) => setTimeout(() => { const t = document.querySelector('#gpu').textContent; r.input.pressed.add('Escape'); res({ t, soft: r.softGL, name: r.glName }); }, 2500)); });
+await p.waitForTimeout(2500);
+check(gp.t.includes('Drawing with:') && gp.t.includes(gp.name) && (!gp.soft || gp.t.includes('graphics acceleration')), 'the pause screen names the graphics chip, with a hint when the browser draws without one', gp.t.slice(0, 160));
+
 // the detailed car: every body style builds with glass, a roof, four wheels touching the ground, stays within its
 // size, and is light enough to draw (pieces and triangles)
 const cm = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE; const out = [];
