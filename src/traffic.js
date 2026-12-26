@@ -52,13 +52,15 @@ export class Traffic {
     this.place(car, true); this.cars.push(car);
   }
   // the car's height, pitch and roll from its four wheels on the drawn surface (hint: about where it is now)
-  sit(c, hint) {
+  // floor: on a bridge deck, the lowest a wheel may sit (where two decks meet at an angle a wheel can be over the gap
+  // between their ends, and must not drop to the ground far below)
+  sit(c, hint, floor = -Infinity) {
     const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw), h = c.h || (c.h = [0, 0, 0, 0]);
     let q = 0; for (const f of [1.4, -1.4]) for (const r of [-0.8, 0.8]) {
       const x = c.x + fx * f + rx * r, z = c.z + fz * f + rz * r; let y = this.sy(x, z, hint);
       // as for the player's car: a road surface above a wheel that is not a bridge deck lifts the wheel onto it
       const up = this.R.drawnY(x, z, hint + 6, 0, true, true); if (up !== null && up > y) y = up;
-      h[q++] = y;
+      h[q++] = Math.max(y, floor);
     }
     c.y = (h[0] + h[1] + h[2] + h[3]) / 4 + Math.abs(h[0] - h[1] - h[2] + h[3]) / 4 + 0.01; c.pitch = Math.asin(Math.max(-0.9, Math.min(0.9, (h[0] + h[1] - h[2] - h[3]) / (4 * 1.4)))); c.roll = Math.asin(Math.max(-0.9, Math.min(0.9, (h[1] + h[3] - h[0] - h[2]) / (4 * 0.8 * Math.cos(c.pitch)))));   // no tyre below the road, even on a twisted surface
   }
@@ -82,7 +84,7 @@ export class Traffic {
     // a tyre steps at most about a metre up
     // the car's own road where it is (a deck, an embankment or a road cut), never another surface above or below
     const base = (e.fl & 2) ? this.R.edgeY(e, s) : Math.max(this.T.H(c.x, c.z), this.R.ribbonY(e, s)), hint = base + 0.6;
-    this.sit(c, hint);
+    this.sit(c, hint, (e.fl & 2) ? base - 0.3 : -Infinity);
   }
   update(dt, player, events) {
     const px = player.x, pz = player.z;

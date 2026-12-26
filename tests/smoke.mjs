@@ -371,6 +371,17 @@ s = await ev(() => { const R = window.__rr.world.R, sd = [0, 0, 0, 0]; let n = 0
       const x = mx + uz * a, z = mz - ux * a; n++; if (R.drawnY(x, z, Infinity) === null) { bare++; if (ex.length < 3) ex.push([Math.round(x), Math.round(z)]); } } });
   return { n, bare, ex }; });
 check(s.n > 100 && s.bare === 0, 'divided roads: the paved median closes the gap between the two halves', JSON.stringify(s));
+// traffic on every bridge deck: no tyre drops through where two decks meet (seen at a Redmond Way bridge end)
+s = await ev(() => { const W = window.__rr.world, R = W.R, TR = window.__rr.traffic; let n = 0, bad = 0; const ex = [];
+  const road = (x, z, y) => { let v = -Infinity; const a = R.drawnY(x, z, y + 3, 0, true, true); if (a !== null && a > v) v = a; const b = R.drawnY(x, z, y + 0.6, 0, false, true); if (b !== null && b > v) v = b; return v; };
+  R.edges.forEach((e, ei) => { if (!(e.fl & 2) || e.code > 5) return;
+    for (const dir of [1, -1]) for (let s = 0; s <= e.len; s += 2) for (const lane of [0.1, 0.9]) {
+      const c = { lane, ei, dir, s, v: 5, x: 0, z: 0, y: 0, yaw: 0 }; TR.place(c, true); n++;
+      const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw), tp = Math.sin(c.pitch || 0), tr = Math.sin(c.roll || 0); let ts = 0;
+      for (const f of [1.4, -1.4]) for (const q of [-0.8, 0.8]) { const x = c.x + fx * f + rx * q, z = c.z + fz * f + rz * q, py = c.y + f * tp + q * tr; ts = Math.max(ts, road(x, z, py) - py); }
+      if (ts > 0.15) { bad++; if (ex.length < 3) ex.push([Math.round(c.x), Math.round(c.z), +ts.toFixed(2)]); } } });
+  return { n, bad, ex }; });
+check(s.n > 500 && s.bad === 0, 'traffic on bridge decks: no tyre drops through where two decks meet', JSON.stringify(s));
 // grass tufts never stand on drawn blacktop, paved medians included
 s = await ev(() => { const r = window.__rr, W = r.world, g = r.grass, R = W.R; let n = 0, bad = 0, checked = 0;
   for (const e of R.edges) { if (checked >= 40) break; const sd = []; R.sideAt(e, 0, 0.5, sd); if (sd[0] - sd[1] < 1.0 || !e.pts || e.pts.length < 4) continue; checked++;
