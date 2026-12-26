@@ -15,7 +15,7 @@ export class World {
   constructor(D, scene, landTex) {
     this.D = D; this.scene = scene;
     this.fitted = /[?&]nofit/.test(location.search) ? 0 : fitTerrainToRoads(D.heights, D.meta.terrain, D.roads.edges);   // before anything reads the ground (?nofit: raw lidar, for comparison)
-    this.T = new Terrain(D); this.R = new Roads(D, this.T); this.seated = /[?&]nofit/.test(location.search) ? 0 : seatRoads(this.T, this.R, D.water || []); this.B = new Buildings(D, this.T);
+    this.T = new Terrain(D); this.R = new Roads(D, this.T); const ts0 = performance.now(); this.seated = /[?&]nofit/.test(location.search) ? 0 : seatRoads(this.T, this.R, D.water || []); this.seatMs = Math.round(performance.now() - ts0); this.B = new Buildings(D, this.T);
     this.trees = new Trees(D, this.T); // no trunk on a road or inside a building
     this.trees.setBlock((x, z) => !!this.R.blocks(x, z, 0.9) || !!this.B.insideAny(x, z, null)); this.water = new WaterIndex(D.water);
     this.props = new Props(D, this.T, this.R, scene, this.B); this.SW = new Sidewalks(D, this.T, this.R); this.swSeated = /[?&]nofit/.test(location.search) ? 0 : this.SW.seat();
@@ -131,5 +131,5 @@ export class World {
     this.kit.near.forEach((g, i) => { const im = new THREE.InstancedMesh(g, this.kit.mat, 1); const px = x + dx * gap * i, pz = z + dz * gap * i; m4.makeTranslation(px, this.T.H(px, pz) - 0.2, pz); im.setMatrixAt(0, m4); im.castShadow = true; grp.add(im); });
     this.scene.add(grp); return grp;
   }
-  coverReport(levels, tol) { return coverReport(this, levels, tol); }
+  coverReport(levels, tol, dense) { return coverReport(this, levels, tol, dense); }
 }

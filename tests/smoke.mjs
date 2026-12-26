@@ -57,8 +57,8 @@ check(counts.places > 300 && counts.dests > 2000, 'pickups and destinations snap
 // close up (full detail) no ground may cover a road at all; the coarser far ground keeps its real shape, and roads
 // are drawn in front of it by a depth offset that grows with distance (about 2 m where level 2 starts, 1.1 km out,
 // about 9 m where level 4 starts, 2.2 km out), so there a road is only covered where the ground rises above it by more
-const cover = await ev(() => { const W = window.__rr.world; return { 1: W.coverReport([1], 0.03)[1], 2: W.coverReport([2], 2.0)[2], 4: W.coverReport([4], 8.0)[4] }; });
-check(cover[1].covered === 0 && cover[1].samples > 1e6 && [2, 4].every((l) => cover[l].covered <= cover[l].samples * 0.0002), 'no ground pokes through any road or sidewalk at any terrain detail level', `${cover[1].samples} samples near, ${cover[2].samples} far; covered ${cover[1].covered}/${cover[2].covered}/${cover[4].covered}${cover[1].covered ? ' worst ' + JSON.stringify(cover[1].worst.slice(0, 3)) : ''}`);
+const cover = await ev(() => { const W = window.__rr.world; return { 1: W.coverReport([1], 0.01, true)[1], 2: W.coverReport([2], 2.0)[2], 4: W.coverReport([4], 8.0)[4] }; });   // close up: every metre of every road, 1 cm, banks included
+check(cover[1].covered <= cover[1].samples * 0.00001 && cover[1].samples > 1e7 && [2, 4].every((l) => cover[l].covered <= cover[l].samples * 0.0002), 'no ground pokes through any road or sidewalk at any terrain detail level', `${cover[1].samples} samples near, ${cover[2].samples} far; covered ${cover[1].covered}/${cover[2].covered}/${cover[4].covered}${cover[1].covered ? ' worst ' + JSON.stringify(cover[1].worst.slice(0, 3)) : ''}`);
 // roads as drawn: divided roads, overlaps, objects on roads, tyres on the surface, one-way traffic and routes
 await ev(async () => { await window.__rr.startRun('free'); });
 const RC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'roadchecks.js'), 'utf8');
@@ -196,8 +196,9 @@ check(s.broken === 1 && s.d >= 60 && s.gey >= 1, 'hitting a fire hydrant bursts 
 // road edges level with the ground beside them, at every detail level of the ground (map-wide)
 const EG = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'edgegap.js'), 'utf8');
 s = await p.evaluate(`(${EG})([1, 2])`);
-// (banks carry each road edge down or up to the ground; what is left is where two roads at different heights meet)
-check(s[1].over35cm <= s[1].edges * 0.002 && s[1].over1m <= s[1].edges * 0.0001 && s[2].over1m <= s[2].edges * 0.002,
+// (banks carry each road edge down or up to the ground, but not right at a junction or over another road; what is
+// left is where two roads at different heights meet)
+check(s[1].over35cm <= s[1].edges * 0.005 && s[1].over1m <= s[1].edges * 0.00015 && s[2].over1m <= s[2].edges * 0.002,
   'road edges sit level with the ground beside them (close up and at the next detail level)', `${s[1].over35cm} of ${s[1].edges} over 35 cm, ${s[1].over1m} over 1 m; far: ${s[2].over1m} over 1 m`);
 
 // sidewalks and paths lie on the ground: each long edge a little over the ground beside it, never under it

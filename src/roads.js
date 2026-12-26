@@ -10,6 +10,8 @@ class Heap {
   get size() { return this.a.length; }
 }
 
+const BANK_PTS = []; for (const t of [0, 0.25, 0.5, 0.75, 1]) for (const f of [0.1, 0.35, 0.65, 1]) BANK_PTS.push([t, f]);   // points tested across each bank strip
+
 export class Roads {
   constructor(D, terrain) {
     this.T = terrain; this.nodes = D.roads.nodes; this.edges = D.roads.edges; this.names = D.meta.roadNames;
@@ -412,7 +414,14 @@ export class Roads {
     }
     for (let j = 0; j < n - 1; j++) for (const side of [-1, 1]) {
       const V = side < 0 ? L : Rr, O = side < 0 ? out.Lo : out.Ro;
-      const ok = O[j] && O[j + 1] && Math.max(Math.abs(V[j][1] - O[j][1]), Math.abs(V[j + 1][1] - O[j + 1][1])) > 0.15;
+      let ok = O[j] && O[j + 1] && Math.max(Math.abs(V[j][1] - O[j][1]), Math.abs(V[j + 1][1] - O[j + 1][1])) > 0.15;
+      // and none right at a junction, where the other roads and the disc take that ground
+      if (ok) for (const ni of [e.a, e.b]) { const r = this.junctionR(ni); if (r > 0 && Math.min(Math.hypot(V[j][0] - this.nodes[2 * ni], V[j][2] - this.nodes[2 * ni + 1]), Math.hypot(V[j + 1][0] - this.nodes[2 * ni], V[j + 1][2] - this.nodes[2 * ni + 1])) < r + 0.5) ok = false; }
+      // and no part of the strip over another road (where roads meet, the bank of one could lie on the other)
+      if (ok) for (const [t, f] of BANK_PTS) {
+        const ix = V[j][0] + (V[j + 1][0] - V[j][0]) * t, iz = V[j][2] + (V[j + 1][2] - V[j][2]) * t, ox = O[j][0] + (O[j + 1][0] - O[j][0]) * t, oz = O[j][2] + (O[j + 1][2] - O[j][2]) * t;
+        if (this.blocks(ix + (ox - ix) * f, iz + (oz - iz) * f, 0.2, (g) => g !== e && g.code <= 8)) { ok = false; break; }
+      }
       (side < 0 ? out.needL : out.needR).push(ok);
     }
     if (!out.needL.some(Boolean) && !out.needR.some(Boolean)) return (e._sk = null);
