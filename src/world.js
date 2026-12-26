@@ -18,7 +18,7 @@ export class World {
     this.T = new Terrain(D); this.R = new Roads(D, this.T); this.seated = /[?&]nofit/.test(location.search) ? 0 : seatRoads(this.T, this.R, D.water || []); this.B = new Buildings(D, this.T);
     this.trees = new Trees(D, this.T); // no trunk on a road or inside a building
     this.trees.setBlock((x, z) => !!this.R.blocks(x, z, 0.9) || !!this.B.insideAny(x, z, null)); this.water = new WaterIndex(D.water);
-    this.props = new Props(D, this.T, this.R, scene, this.B); this.SW = new Sidewalks(D, this.T, this.R);
+    this.props = new Props(D, this.T, this.R, scene, this.B); this.SW = new Sidewalks(D, this.T, this.R); this.swSeated = /[?&]nofit/.test(location.search) ? 0 : this.SW.seat();
     const [x0, z0, x1, z1] = D.meta.extent; this.ext = D.meta.extent;
     U.uExtent.value.set(x0, z0, x1 - x0, z1 - z0);
     const lamp = this.props.lampLight(this.ext, D); U.uLampMap.value = lamp.tex; this.lampGlow = lamp.glow; scene.add(lamp.glow);

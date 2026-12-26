@@ -3,23 +3,67 @@ import { patch } from './shared.js';
 
 // Raised concrete sidewalks with a curb, drawn along Overture's footway/sidewalk lines.
 // Pieces that run over a road (where a sidewalk line crosses a street) are left out.
-const HW = 0.95, TOP = 0.3, DROP = 0.9;   // curb faces reach well below the ground so slab ends never float on slopes
+const HW = 0.95, TOP = 0.12, DROP = 0.9;   // curb faces reach well below the ground so slab ends never float on slopes
 
 export class Sidewalks {
   constructor(D, terrain, roads) { this.list = D.sidewalks || []; this.kinds = D.sidewalkKinds || new Uint8Array(this.list.length); this.T = terrain; this.R = roads; }
+  // the drawn vertices of one sidewalk or path: [x, z, s, y] every 3 m, with ok = false where the piece would run
+  // over a road (it is left out there). The top sits a little over the ground right under it: the highest drawn
+  // ground across its width and half way to the next vertex each way, plus 12 cm for a sidewalk (6 cm for a path), so
+  // it follows the slope and the lawn meets its edges. At each end of a run (where it stops, or meets a road at a
+  // crossing) it comes down to the ground.
+  verts(id) {
+    if (!this._v) this._v = new Map(); let V = this._v.get(id); if (V) return V;
+    const T = this.T, R = this.R, p = this.list[id], n = p.length / 2, kind = this.kinds[id];
+    const hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8, top = kind === 0 ? TOP : 0.06; const P = []; let s = 0;
+    for (let k = 0; k < n - 1; k++) { const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3]; const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 3)); for (let j = 0; j < m; j++) P.push([ax + (bx - ax) * j / m, az + (bz - az) * j / m, s + L * j / m]); s += L; }
+    P.push([p[2 * n - 2], p[2 * n - 1], s]);
+    const ok = P.map(([x, z]) => { const r = R.nearest(x, z, 12, (e) => e.code <= 7 && !(e.fl & 3)); return !r || r.d > r.e.w / 2 + hw + 0.15; });
+    V = P.map(([x, z, sv], j) => {
+      const a = P[Math.max(0, j - 1)], b = P[Math.min(P.length - 1, j + 1)]; let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      const rx = -dz * hw, rz = dx * hw;
+      // each edge on the ground under it (so the slab leans with a slope across it), the highest of there and a
+      // quarter of the way to the next vertex each way; neither edge below the ground at the centre line
+      const edge = (sx, sz) => Math.max(T.H(x + sx, z + sz), T.H(x + sx + dx * 0.75, z + sz + dz * 0.75), T.H(x + sx - dx * 0.75, z + sz - dz * 0.75));
+      let gl = edge(-rx, -rz), gr = edge(rx, rz); const gc = Math.max(T.H(x, z), T.H(x + dx * 0.75, z + dz * 0.75), T.H(x - dx * 0.75, z - dz * 0.75));
+      if ((gl + gr) / 2 < gc) { const up = gc - (gl + gr) / 2; gl += up; gr += up; }
+      const end = !ok[j] || j === 0 || j === P.length - 1 || !ok[j - 1] || !ok[j + 1], t = end ? 0.025 : top;
+      return [x, z, sv, (gl + gr) / 2 + t, ok[j], dx, dz, gl + t, gr + t];
+    });
+    this._v.set(id, V); return V;
+  }
+  // Once, before the ground is drawn: any ground still above a sidewalk or path between its vertices (where the
+  // ground bends between grid points) is pressed down under it, the corners of that ground triangle each lowered in
+  // proportion to their weight there. Returns how many points needed it.
+  seat() {
+    const T = this.T, h = T.h, nx = T.nx, nz = T.nz, c = T.cell; let n = 0;
+    for (let id = 0; id < this.list.length; id++) {
+      const kind = this.kinds[id], hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8, V = this.verts(id);
+      for (let j = 0; j < V.length - 1; j++) {
+        if (!V[j][4] || !V[j + 1][4]) continue;
+        const a = V[j], b = V[j + 1];
+        for (const t of [0, 0.25, 0.5, 0.75, 1]) for (const u of [-1, -0.5, 0, 0.5, 1]) {
+          const px = a[0] + (b[0] - a[0]) * t, pz = a[1] + (b[1] - a[1]) * t, dx = a[5] + (b[5] - a[5]) * t, dz = a[6] + (b[6] - a[6]) * t;
+          const x = px - dz * hw * u, z = pz + dx * hw * u;
+          const yl = a[7] + (b[7] - a[7]) * t, yr = a[8] + (b[8] - a[8]) * t, y = yl + (yr - yl) * (u + 1) / 2;
+          const over = T.H(x, z) - (y - 0.03); if (over <= 0) continue;
+          let fx = (x - T.x0) / c, fz = (z - T.z0) / c; fx = Math.min(Math.max(fx, 0), nx - 1.001); fz = Math.min(Math.max(fz, 0), nz - 1.001);
+          const jj = fx | 0, i = fz | 0, uu = fx - jj, vv = fz - i, k = i * nx + jj;
+          const ks = uu + vv < 1 ? [k, k + 1, k + nx] : [k + nx + 1, k + nx, k + 1], ws = uu + vv < 1 ? [1 - uu - vv, uu, vv] : [uu + vv - 1, 1 - uu, 1 - vv];
+          const s2 = ws[0] * ws[0] + ws[1] * ws[1] + ws[2] * ws[2];
+          for (let q = 0; q < 3; q++) h[ks[q]] -= (over + 0.02) * ws[q] / s2;
+          n++;
+        }
+      }
+    }
+    return n;
+  }
   // drawn top centre line of one sidewalk or path, as [[A, B], ...] segments (test hook)
   tops(id) {
-    const T = this.T, R = this.R, p = this.list[id], n = p.length / 2, kind = this.kinds[id];
-    const hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8, top = kind === 0 ? TOP : 0.1; const P = []; let s = 0;
-    for (let k = 0; k < n - 1; k++) { const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3]; const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 3)); for (let j = 0; j < m; j++) P.push([ax + (bx - ax) * j / m, az + (bz - az) * j / m]); s += L; }
-    P.push([p[2 * n - 2], p[2 * n - 1]]);
-    const ok = P.map(([x, z]) => { const r = R.nearest(x, z, 12, (e) => e.code <= 7 && !(e.fl & 3)); return !r || r.d > r.e.w / 2 + hw + 0.15; });
-    const out = [];
-    for (let j = 0; j < P.length - 1; j++) if (ok[j] && ok[j + 1]) out.push([[P[j][0], this.y(P[j][0], P[j][1], top), P[j][1]], [P[j + 1][0], this.y(P[j + 1][0], P[j + 1][1], top), P[j + 1][1]]]);
+    const V = this.verts(id), out = [];
+    for (let j = 0; j < V.length - 1; j++) if (V[j][4] && V[j + 1][4]) out.push([[V[j][0], V[j][3], V[j][1]], [V[j + 1][0], V[j + 1][3], V[j + 1][1]]]);
     return out;
   }
-  // top height at a vertex: the ground envelope half way to the neighbours (1.5 m) plus the slab height
-  y(x, z, top) { const T = this.T; let m = T.H(x, z); for (let k = 0; k < 8; k++) { const a = k * 0.785; m = Math.max(m, T.H(x + Math.cos(a) * 2, z + Math.sin(a) * 2)); } return m + top; }
   buildGeometry(ids) {
     const T = this.T, R = this.R; const pos = [], nor = [], uv = [], idx = []; let base = 0;
     const quad = (a, b, c, d, n, u0, u1, v0, v1) => {
@@ -27,33 +71,20 @@ export class Sidewalks {
       uv.push(u0, v0, u1, v0, u1, v1, u0, v1); idx.push(base, base + 1, base + 2, base, base + 2, base + 3); base += 4;
     };
     for (const id of ids) {
-      const p = this.list[id], n = p.length / 2, kind = this.kinds[id];
-      const hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8, top = kind === 0 ? TOP : 0.1;
-      const P = []; let s = 0;
-      for (let k = 0; k < n - 1; k++) {
-        const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
-        const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 3));
-        for (let j = 0; j < m; j++) P.push([ax + (bx - ax) * j / m, az + (bz - az) * j / m, s + L * j / m]);
-        s += L;
-      }
-      P.push([p[2 * n - 2], p[2 * n - 1], s]);
-      const ok = P.map(([x, z]) => { const r = R.nearest(x, z, 12, (e) => e.code <= 7 && !(e.fl & 3)); return !r || r.d > r.e.w / 2 + hw + 0.15; });
-      for (let j = 0; j < P.length - 1; j++) {
-        if (!ok[j] || !ok[j + 1]) continue;
-        const [ax, az, sa] = P[j], [bx, bz, sb] = P[j + 1];
+      const kind = this.kinds[id], hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8, V = this.verts(id);
+      for (let j = 0; j < V.length - 1; j++) {
+        if (!V[j][4] || !V[j + 1][4]) continue;
+        const [ax, az, sa] = V[j], [bx, bz, sb] = V[j + 1];
+        // each vertex is turned to the mean direction of its two segments, so pieces join without a gap or a step
+        const ra = [-V[j][6] * hw, V[j][5] * hw], rb = [-V[j + 1][6] * hw, V[j + 1][5] * hw];
         let dx = bx - ax, dz = bz - az; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-        const rx = -dz * hw, rz = dx * hw;
-        const ya = this.y(ax, az, top), yb = this.y(bx, bz, top);
-        const aL = [ax - rx, ya, az - rz], aR = [ax + rx, ya, az + rz], bL = [bx - rx, yb, bz - rz], bR = [bx + rx, yb, bz + rz];
+        const aL = [ax - ra[0], V[j][7], az - ra[1]], aR = [ax + ra[0], V[j][8], az + ra[1]], bL = [bx - rb[0], V[j + 1][7], bz - rb[1]], bR = [bx + rb[0], V[j + 1][8], bz + rb[1]];
         if (kind > 0) { quad(aL, aR, bR, bL, [0, 1, 0], kind === 2 ? 4 : 3, kind === 2 ? 4 : 3, sa, sb); continue; }
         quad(aL, aR, bR, bL, [0, 1, 0], -1, 1, sa, sb);
-        // curb faces on both sides
+        // curb faces on both sides (reaching under the ground, so a slab never floats on a slope)
         const dn = (v) => [v[0], v[1] - DROP, v[2]];
         quad(dn(aR), dn(bR), bR, aR, [-dz, 0, dx], 2, 2, sa, sb);
         quad(dn(bL), dn(aL), aL, bL, [dz, 0, -dx], 2, 2, sb, sa);
-        // end caps where a run starts or stops
-        if (j === 0 || !ok[j - 1]) quad(dn(aL), dn(aR), aR, aL, [-dx, 0, -dz], 2, 2, sa, sa);
-        if (j === P.length - 2 || !ok[j + 2]) quad(dn(bR), dn(bL), bL, bR, [dx, 0, dz], 2, 2, sb, sb);
       }
     }
     const g = new THREE.BufferGeometry();

@@ -200,6 +200,11 @@ s = await p.evaluate(`(${EG})([1, 2])`);
 check(s[1].over35cm <= s[1].edges * 0.002 && s[1].over1m <= s[1].edges * 0.0001 && s[2].over1m <= s[2].edges * 0.002,
   'road edges sit level with the ground beside them (close up and at the next detail level)', `${s[1].over35cm} of ${s[1].edges} over 35 cm, ${s[1].over1m} over 1 m; far: ${s[2].over1m} over 1 m`);
 
+// sidewalks and paths lie on the ground: each long edge a little over the ground beside it, never under it
+const SC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'sidewalkcheck.js'), 'utf8');
+s = await p.evaluate(`(${SC})()`);
+check(s.pieces > 1e5 && s.over30 <= s.pieces * 0.03 && s.over60 <= s.pieces * 0.004 && s.buried === 0, 'sidewalks and paths lie on the ground (no slab standing up, none sunk)', `${s.pieces} pieces: ${s.over30} edges over 30 cm above the ground beside them, ${s.over60} over 60 cm, ${s.buried} sunk; worst ${JSON.stringify(s.worst.slice(0, 2))}`);
+
 // long drives over every class of road at 25, 45 and 90 mph, onto roads from the side, landings and pushes:
 // no wheel, body corner or belly point of the player's car, and no traffic wheel, is ever under the blacktop
 const DC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'drivecheck.js'), 'utf8');
