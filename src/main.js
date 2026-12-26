@@ -94,7 +94,7 @@ async function boot() {
   let carModel = null, car = null;
   const makeCar = () => {
     if (carModel) { scene.remove(carModel); carModel.remove(headlight); carModel.remove(headlight.target); carModel.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (!m.userData || !m.userData.shared) m.dispose(); }); }); }
-    carModel = buildCarModel(spec, save.paint ?? spec.color, PROFILES[spec.shape]); scene.add(carModel);
+    carModel = buildCarModel(spec, save.paint ?? spec.color, PROFILES[spec.shape], { merge: true }); scene.add(carModel);
     const old = car; car = new Car(spec, world); car.assist = ASSIST[assistName]; car.aids = aidsOn ? 1 : 0; if (old) { car.place(old.x, old.z, old.yaw); }
     car.world = world; world.collide = collide;
     headlight.position.set(0, 0.8, -spec.len / 2); carModel.add(headlight); carModel.add(headlight.target);

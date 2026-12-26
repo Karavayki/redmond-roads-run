@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // The player's car, built from smooth lofted shapes: the body and the glasshouse are each a run of rounded cross
 // sections along the car (wider at the bottom than the top, tapering into a rounded nose and tail), following the
@@ -75,7 +76,7 @@ const SHAPE = {   // plan-view and section feel for each body style
   gt: { tumble: 0.86, cabW: 0.82, n: 4, endR: 0.26, roofT: 0.76 },
 };
 
-export function buildCarModel(spec, paint, P) {
+export function buildCarModel(spec, paint, P, opts = {}) {
   const root = new THREE.Group(), sh = SHAPE[spec.shape] || SHAPE.hatch;
   const lift = 0.14, W = spec.wid / 2, L = spec.len / 2;
   const bodyMat = new THREE.MeshPhysicalMaterial({ color: paint ?? spec.color, roughness: 0.32, metalness: 0.4, clearcoat: 1, clearcoatRoughness: 0.06 });
@@ -289,5 +290,31 @@ export function buildCarModel(spec, paint, P) {
   // how far each wheel may rise (relative to the body at rest) before its tyre would reach the body's top surface
   const room = [-wz, wz].map((z) => Math.min(lineAt(top, z - wr * 0.6), lineAt(top, z), lineAt(top, z + wr * 0.6)) - 0.03 - 2 * wr);
   root.userData = { wheels, tailMat, headMat, wr, bodyMat, body: bodyG, room: [room[0], room[0], room[1], room[1]], arch: AR, trackX };
+  if (opts.merge) { mergeByMaterial(bodyG); for (const w of wheels) mergeByMaterial(w.spin); }
+
   return root;
+}
+
+// Fewer, larger pieces for drawing: the meshes directly under a group that share a material become one mesh (their
+// positions baked in). The car has over a hundred small parts, and each one costs a draw call every frame, which a
+// browser drawing without a graphics chip feels most, and the car is drawn again for its shadow.
+export function mergeByMaterial(group) {
+  // a group inside that holds only plain pieces and never moves on its own (a wheel's spokes) gives them up first,
+  // with its own placement baked into theirs
+  for (const sub of [...group.children]) if (!sub.isMesh && sub.children.length && sub.children.every((o) => o.isMesh && !o.isInstancedMesh && o.children.length === 0)) {
+    sub.updateMatrix(); for (const o of [...sub.children]) { o.updateMatrix(); o.matrix.premultiply(sub.matrix); o.matrix.decompose(o.position, o.quaternion, o.scale); group.add(o); }
+    group.remove(sub);
+  }
+  const by = new Map();
+  // grouped by material and by whether the piece casts a shadow, so the shadows stay exactly as they were
+  for (const o of group.children) if (o.isMesh && !o.isInstancedMesh && o.children.length === 0) { const key = o.material.uuid + (o.castShadow ? '+' : '-'); let l = by.get(key); if (!l) by.set(key, l = []); l.push(o); }
+  for (const list of by.values()) { const mat = list[0].material;
+    if (list.length < 2) continue;
+    const geos = list.map((o) => { o.updateMatrix(); let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(o.matrix);
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); g.morphAttributes = {}; return g; });
+    const merged = mergeGeometries(geos); for (const g of geos) g.dispose(); if (!merged) continue;
+    const m = new THREE.Mesh(merged, mat); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow;
+    for (const o of list) { group.remove(o); o.geometry.dispose(); }
+    group.add(m);
+  }
 }

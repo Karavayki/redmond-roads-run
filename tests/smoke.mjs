@@ -237,6 +237,15 @@ const pipes = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE, o
   return out; });
 check(pipes.every((c) => c.n >= 1 && c.tucked === c.n && c.shows === c.n), 'tail pipes sit tucked under the bumper, the body right in front of their top and bottom (none hanging below it)', JSON.stringify(pipes));
 
+// the player's car is drawn in few pieces: its parts that share a material (and cast a shadow or not alike) are one
+// mesh, with the same shape, size and triangles as the car built part by part
+const merged = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE, out = [];
+  for (const spec of r.CARS) { const stat = (m) => { m.updateMatrixWorld(true); let meshes = 0, tris = 0, cast = 0; m.traverse((o) => { if (!o.isMesh) return; meshes++; const g = o.geometry, t = (g.index ? g.index.count : g.attributes.position.count) / 3; tris += t; if (o.castShadow) cast += t; }); const b = new THREE.Box3().setFromObject(m); return { meshes, tris: Math.round(tris), cast: Math.round(cast), box: [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z].map((v) => +v.toFixed(3)).join(',') }; };
+    const a = stat(r.buildCarModel(spec, spec.color, r.PROFILES[spec.shape])), b = stat(r.buildCarModel(spec, spec.color, r.PROFILES[spec.shape], { merge: true }));
+    out.push({ id: spec.id, parts: a.meshes, merged: b.meshes, sameTris: a.tris === b.tris, sameShadow: a.cast === b.cast, sameBox: a.box === b.box }); }
+  return out; });
+check(merged.every((c) => c.merged * 2 < c.parts && c.sameTris && c.sameShadow && c.sameBox), 'the car is drawn in few pieces, with the same shape, triangles and shadow as part by part', merged.map((c) => `${c.id} ${c.parts}->${c.merged}${c.sameTris && c.sameShadow && c.sameBox ? '' : ' DIFFERS'}`).join(', '));
+
 // the car's surface: lights, grille, plates and trim on the nose and tail lie on the skin (never sunk into it and
 // never more than 2 cm proud of it), the side glass is flat from the beltline to the roof, and no rim shows past
 // the tyre's sidewall
