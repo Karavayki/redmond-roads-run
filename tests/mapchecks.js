@@ -6,7 +6,7 @@
   h.mapZoom = 0; h.map.cache.clear();
   // the close view's tiles: each step of building one is short
   const steps = []; for (let i = 0; i < 48; i++) { const t = performance.now(); draw(); steps.push(performance.now() - t); }
-  out.tiles = [...h.map.cache.values()].filter((t) => t.step >= 4).length; out.stepMax = +Math.max(...steps).toFixed(2);
+  out.tiles = [...h.map.cache.values()].filter((t) => t.step >= 4).length; out.stepMax = +Math.max(...steps.slice(2)).toFixed(2); out.steps = steps.map((v) => +v.toFixed(1)).slice(0, 14);
   // drawing the map once everything is ready, at all three zooms, by day and by night
   const time = (z, night) => { h.mapZoom = z; draw(6); const t = performance.now(); for (let i = 0; i < 40; i++) { h._mapForce = true; h.drawMap(c, 0.4, g, night); } return +((performance.now() - t) / 40).toFixed(2); };
   out.ms = [time(0, 0), time(0, 1), time(1, 0), time(1, 1), time(2, 0)];

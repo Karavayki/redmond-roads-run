@@ -59,10 +59,14 @@ export class Hud {
     x.lineCap = 'round'; x.lineJoin = 'round';
     for (let pass = 8; pass >= 0; pass--) {
       x.strokeStyle = cols[pass];
+      // one path per line width, stroked once, instead of a stroke for every road (much quicker to draw)
+      const byW = new Map();
       for (const e of edges) {
-        if (e.code !== pass) continue; x.lineWidth = Math.max(1, e.w / S * (pass <= 2 ? 1.25 : 1.05));
-        x.beginPath(); const p = e.pts; for (let k = 0; k < p.length; k += 2) { const px = (p[k] - x0) / S, pz = (p[k + 1] - z0) / S; k ? x.lineTo(px, pz) : x.moveTo(px, pz); } x.stroke();
+        if (e.code !== pass) continue; const lw = Math.max(1, Math.round(e.w / S * (pass <= 2 ? 1.25 : 1.05) * 2) / 2);
+        let path = byW.get(lw); if (!path) byW.set(lw, path = new Path2D());
+        const p = e.pts; for (let k = 0; k < p.length; k += 2) { const px = (p[k] - x0) / S, pz = (p[k + 1] - z0) / S; k ? path.lineTo(px, pz) : path.moveTo(px, pz); }
       }
+      for (const [lw, path] of byW) { x.lineWidth = lw; x.stroke(path); }
     }
   }
   mapBuildings(wx, rx, list, x0, z0, S) {
