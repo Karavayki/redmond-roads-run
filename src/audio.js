@@ -24,6 +24,7 @@ export class Audio {
     this.screech = this.loopNoise(2400, 6, 'bandpass'); this.wind = this.loopNoise(500, 0.5);
     this.rumble = this.loopNoise(240, 0.8);   // tyres rolling over grass and dirt
     this.boostN = this.loopNoise(900, 1.5, 'bandpass');
+    this.rainHiss = this.loopNoise(5200, 0.4, 'highpass'); this.rainPat = this.loopNoise(900, 0.6); this.spray = this.loopNoise(3000, 0.7, 'bandpass');   // rain, and tyres on a wet road
     this.loading = this.loadSamples(base);      // recorded samples arrive in the background; synthesis covers until then
   }
   async loadSamples(base) {
@@ -50,7 +51,7 @@ export class Audio {
   // continuous sounds, every frame
   drive(car, spec, inp, playing) {
     if (!this.ctx) return; const t = this.ctx.currentTime;
-    const sp = Math.abs(car.fwd), top = spec.top;
+    const sp = Math.abs(car.fwd), top = spec.top; this._sp = playing && car.grounded ? sp : 0;
     const gears = [0, 0.16, 0.32, 0.5, 0.7, 0.9, 1.3]; let g = 1; while (g < gears.length - 1 && sp / top > gears[g]) g++;
     const lo = gears[g - 1], hi = gears[g]; let r = (sp / top - lo) / (hi - lo); r = Math.max(0, Math.min(1, r));
     const rpm = car.grounded ? 0.25 + 0.75 * r : Math.min(1, (this._rpm || 0.5) + 0.02);
@@ -74,6 +75,12 @@ export class Audio {
     if (this.screech.rec) this.screech.s.playbackRate.setTargetAtTime(0.85 + slip * 0.25 + Math.sin(t * 1.7) * 0.04, t, 0.1); else this.screech.f.frequency.setTargetAtTime(1900 + 900 * Math.sin(t * 7) * 0.3 + sp * 6, t, 0.05);
     this.wind.g.gain.setTargetAtTime(playing ? Math.min(0.25, sp / top * 0.25) : 0, t, 0.2); this.wind.f.frequency.setTargetAtTime(300 + sp * 12, t, 0.2);
     this.boostN.g.gain.setTargetAtTime(playing && car.boosting ? 0.18 : 0, t, 0.08); this.boostN.f.frequency.setTargetAtTime(700 + sp * 20, t, 0.1);
+  }
+  // rain on the roof and the road, and the hiss of tyres throwing up water
+  weather(rain, wet) {
+    if (!this.ctx || !this.rainHiss) return; const t = this.ctx.currentTime, sp = this._sp || 0;
+    this.rainHiss.g.gain.setTargetAtTime(rain * 0.1, t, 0.5); this.rainPat.g.gain.setTargetAtTime(rain * 0.16, t, 0.5);
+    this.spray.g.gain.setTargetAtTime(Math.min(1, sp / 25) * wet * 0.12, t, 0.15); this.spray.f.frequency.setTargetAtTime(1800 + sp * 50, t, 0.2);
   }
   sample(kind, gain = 1, rate = 1) {
     const list = this.samples[kind]; if (!list || !list.length) return false;
@@ -106,6 +113,7 @@ export class Audio {
       case 'horn': if (!this.sample('horn', 0.7)) { const f = rnd(390, 430); this.tone(f, 0.45, 'square', 0.07); this.tone(f * rnd(1.24, 1.27), 0.45, 'square', 0.06); } break;
       case 'splash': if (!this.sample('splash', 0.9)) this.burst(rnd(0.8, 1.3), rnd(600, 1000), 0.6, 0.6, 'lowpass', 0.3); break;
       case 'land': this.tone(rnd(55, 75), 0.18, 'sine', Math.min(0.5, 0.15 * k)); this.burst(0.15, 400, 1, Math.min(0.3, 0.08 * k)); break;
+      case 'thunder': this.burst(rnd(2.5, 4), rnd(90, 160), 0.7, 0.7, 'lowpass', 0.5); this.burst(rnd(0.3, 0.6), rnd(300, 600), 0.6, 0.25, 'lowpass', 0.4); break;
       case 'tick': this.tone(rnd(1200, 1400), 0.05, 'square', 0.05); break;
       case 'fail': [0, -3, -7].forEach((s, i) => this.tone(330 * 2 ** (s / 12), 0.3, 'triangle', 0.1, i * 0.15)); break;
     }

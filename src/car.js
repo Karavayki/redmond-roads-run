@@ -168,7 +168,7 @@ export class Car {
       if (inp.handbrake) a -= Math.sign(vf) * 4.5;
       if (this.assistInfo.slow > 0 && vf > 8 && !inp.brake) a -= this.assistInfo.slow;
       // the tyres' grip: what decides how hard they can brake, drive and turn
-      const mu = (off ? 0.62 : 1) * (g.water ? 0.4 : 1), aPeak = 2.6 * S.grip * mu;
+      const mu = (off ? 0.62 : 1) * (g.water ? 0.4 : 1) * (1 - 0.2 * (this.wet || 0)), aPeak = 2.6 * S.grip * mu;   // wet roads hold a fifth less
       const lf = this.load[0] + this.load[1], lr = this.load[2] + this.load[3];
       // anti-lock brakes: hard braking while steering would use up the front tyres and they would stop steering;
       // the aid eases the brakes off just enough that they keep about two thirds of their sideways grip

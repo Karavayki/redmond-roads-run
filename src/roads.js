@@ -532,14 +532,14 @@ export function junctionMaterial() {
   // drawn a little in front of the ground: the offset grows with distance (under 1 cm within 50 m, about 2 m at 1.1 km,
   // where the ground's next detail level starts), so the coarser far ground never hides a road that sits level with the detailed ground
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 });
-  return patch(m, { sky: 1, sheen: 0.35, colorFrag: /* glsl */`
+  return patch(m, { sky: 1, sheen: 0.35, wet: 1, colorFrag: /* glsl */`
       float n = fbm(vWP.xz * 0.35);
       diffuseColor.rgb = vec3(0.075, 0.078, 0.085) * (0.85 + 0.3 * n);`,
     emissive: 'totalEmissiveRadiance += lampLight(vWP) * (diffuseColor.rgb * 3.0 + 0.3);' });   // street lamps, as on the road
 }
 export function roadMaterial() {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -20 });   // in front of junction discs and the ground
-  return patch(m, { sky: 1, sheen: 0.35,
+  return patch(m, { sky: 1, sheen: 0.35, wet: 1,
     // asphalt: coarse stones in the mix, fine grain, and the odd crack (a thin dip where a noise field crosses its middle)
     bump: 'float cr = 1.0 - smoothstep(0.0, 0.035, abs(vnoise(p * 0.28) - 0.5)); return 0.006 * vnoise(p * 9.0) + 0.003 * vnoise(p * 31.0) - 0.012 * cr * step(0.62, vnoise(p * 0.05 + 4.0));',
     vert: 'attribute vec4 aInfo; attribute vec4 aEdge; varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv;',

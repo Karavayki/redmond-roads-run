@@ -96,6 +96,8 @@ const wq = await ev(() => { const W = window.__rr.world, R = W.R, T = W.T, D = W
 check(wq.lakeWhole, 'Lake Sammamish is drawn whole, whatever part of the map the car is in');
 check(wq.flows > 300 && wq.n > 100 && wq.under / wq.n > 0.85, 'rivers and creeks are drawn as water, with the ground below the surface (they pass under paths and drives)', `${wq.flows} rivers and creeks; ground below the water at ${wq.under} of ${wq.n} points`);
 
+// the weather changes at random; every drive below is on a dry road in clear weather (the weather check sets its own)
+await p.evaluate(() => { const w = window.__rr.weather; if (w) { w.setMode('clear'); w.snap(); w.wet = 0; window.__rr.car.wet = 0; } });
 // steering help: lane keeping with no key pressed, recovery from off-line starts, progressive keys
 const AC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'assistchecks.js'), 'utf8');
 const ac = await p.evaluate(`(${AC.slice(AC.indexOf('(async')).trim().replace(/;$/, '')})({})`);
@@ -146,6 +148,23 @@ const cm = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE; cons
     m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
   return out; });
 check(cm.length === 5 && cm.every((c) => c.glass >= 1 && c.wheels === 4 && Math.abs(c.low) < 0.02 && c.bottom > -0.02 && c.len < c.speclen + 0.3 && c.wid < c.specwid + 0.35 && c.meshes < 260 && c.tris < 60000), 'every car is built in detail: glass, roof, four wheels on the ground, within its size, light to draw', cm.map((c) => `${c.id} ${c.meshes} pieces ${c.tris} tris ${c.len}x${c.wid} m`).join('; '));
+
+// weather: each condition sets the sky, rain and haze it should; roads get wet in the rain and dry after it;
+// wet roads hold less; every surface still draws (a shader that fails to build is a page error)
+const wx = await p.evaluate(() => { const r = window.__rr, w = r.weather, c = r.car, R = r.world.R, out = { kinds: {} }, was = w.mode;
+  for (const k of Object.keys(r.WEATHER)) { w.setMode(k); w.snap(); w.update(0.016, r.camera, r.sky, null, false); r.render(0.016);
+    out.kinds[k] = { rain: +w.cur.rain.toFixed(2), drops: w.drops.visible, fog: +r.scene.fog.density.toFixed(5), cloud: +w.cur.cloud.toFixed(2), wet: +w.wet.toFixed(2) }; }
+  w.setMode('clear'); w.snap(); w.wet = 0; w.kind = 'rain'; for (let i = 0; i < 60 * 30; i++) w.update(1 / 30, r.camera, null, null, true); out.wetAfter60 = +w.wet.toFixed(2);
+  w.kind = 'clear'; for (let i = 0; i < 300 * 10; i++) w.update(1 / 10, r.camera, null, null, true); out.wetAfterDry = +w.wet.toFixed(2);
+  const n = R.nearest(-2500, 200, 3000, (e) => e.code >= 2 && e.code <= 4 && e.len > 250 && !(e.fl & 3)), a0 = c.assist;
+  const lock = (wet) => { c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); c.vx = -Math.sin(c.yaw) * 30; c.vz = -Math.cos(c.yaw) * 30; c.assist = 0; c.aids = 0; c.wet = wet; let pk = 0;
+    for (let k = 0; k < 120; k++) { c.step(1 / 120, { throttle: 0, brake: 0, steer: 1, handbrake: 0, keys: false }); pk = Math.max(pk, Math.abs(c.fwd * c.w)); } return pk; };
+  out.dry = +lock(0).toFixed(1); out.wetGrip = +lock(1).toFixed(1); c.wet = 0; c.assist = a0; c.aids = 1; c.steer = 0;
+  w.setMode(was); w.snap(); return out; });
+const K6 = wx.kinds;
+check(Object.keys(K6).length === 6 && !K6.clear.drops && K6.rain.drops && K6.storm.rain > K6.rain.rain && K6.fog.fog > K6.clear.fog * 8 && K6.cloudy.cloud > K6.clear.cloud + 0.4 && K6.rain.wet > 0.5 && K6.clear.wet === 0, 'six weathers: clear, cloudy, drizzle, rain, storm and fog each set their sky, rain and haze', JSON.stringify(K6));
+check(wx.wetAfter60 > 0.6 && wx.wetAfterDry === 0, 'roads get wet in a minute of rain and dry out after it stops', `wet ${wx.wetAfter60} after a minute of rain, ${wx.wetAfterDry} five minutes after`);
+check(wx.wetGrip < wx.dry * 0.92, 'a wet road holds less in a hard turn', `${wx.dry} m/s2 dry, ${wx.wetGrip} wet`);
 
 check(counts.hmin > 0 && counts.hmax < 260 && counts.hmax - counts.hmin > 40, 'lidar terrain decoded with real relief', `${counts.hmin.toFixed(1)}..${counts.hmax.toFixed(1)} m`);
 check(await p.isVisible('#menu'), 'main menu shows');

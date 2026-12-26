@@ -4,6 +4,7 @@ import { World } from './world.js';
 import { Sky } from './sky.js';
 import { Car, CARS, PAINTS, PROFILES } from './car.js';
 import { buildCarModel } from './carmodel.js';
+import { Weather, WEATHER, WEATHER_ORDER } from './weather.js';
 import { Traffic } from './traffic.js';
 import { Game, ACHIEVEMENTS, RANKS, dayKey } from './game.js';
 import { Hud } from './hud.js';
@@ -69,6 +70,9 @@ async function boot() {
   world.kit.setA2C(!!renderer.getContext().getContextAttributes().antialias);   // clean alpha edges on foliage where MSAA is on
   world.kit.bakeImpostors(renderer);
   const sky = new Sky(scene, renderer);
+  // weather: a fixed condition or one that changes every few minutes (the setting), drawn as rain, cloud, fog and wet roads
+  const weather = new Weather(scene); let weatherName = store.get('rrr.weather', 'changing'); if (!WEATHER_ORDER.includes(weatherName)) weatherName = 'changing';
+  weather.setMode(weatherName); weather.snap(); weather.setLamps(world.lampGlow.geometry.attributes.position.array);
   // reflections for the car paint: a small environment map rendered from the current sky
   const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null, envHour = -99;
   const envScene = new THREE.Scene(); const envDome = new THREE.Mesh(sky.dome.geometry, sky.dome.material); envDome.scale.setScalar(50); envScene.add(envDome);
@@ -282,6 +286,9 @@ async function boot() {
   const cycleAssist = () => { const order = ['full', 'light', 'off']; assistName = order[(order.indexOf(assistName) + 1) % 3]; car.assist = ASSIST[assistName]; store.set('rrr.assist', assistName); showAssist(); };
   $('#abtn').onclick = cycleAssist; $('#pabtn').onclick = cycleAssist; showAssist();
   // driving aids: anti-lock brakes, traction and stability control, levelling in the air and the stuck reset
+  const showWeather = () => { for (const id of ['#wbtn', '#pwbtn']) $(id).textContent = `Weather: ${weatherName === 'changing' ? 'Changing' : WEATHER[weatherName].name}`; };
+  const cycleWeather = () => { weatherName = WEATHER_ORDER[(WEATHER_ORDER.indexOf(weatherName) + 1) % WEATHER_ORDER.length]; store.set('rrr.weather', weatherName); weather.setMode(weatherName); showWeather(); };
+  $('#wbtn').onclick = cycleWeather; $('#pwbtn').onclick = cycleWeather; showWeather();
   const showAids = () => { for (const id of ['#aidbtn', '#paidbtn']) $(id).textContent = `Driving aids: ${aidsOn ? 'On' : 'Off'}`; };
   const toggleAids = () => { aidsOn = !aidsOn; car.aids = aidsOn ? 1 : 0; store.set('rrr.aids', aidsOn ? 'on' : 'off'); showAids(); };
   $('#aidbtn').onclick = toggleAids; $('#paidbtn').onclick = toggleAids; showAids();
@@ -294,6 +301,7 @@ async function boot() {
     try { await audio.init('sfx/'); audio.resume(); } finally { starting = false; }
     save.car = spec.id; game.persist();
     menu.classList.remove('show'); over.classList.remove('show'); pause.classList.remove('show'); $('#hud').classList.remove('hidden');
+    if (weatherName === 'changing') weather.pick(); weather.snap(); car.wet = weather.wet;
     traffic.clear(); game.start(mode, car); traffic.fill(car.x, car.z); camYaw = car.yaw; camPos.set(car.x, car.y + 5, car.z);
     for (let i = 0; i < 3; i++) world.update(car.x, car.z, 40);
     state = 'play'; hud.setHood(''); 
@@ -335,7 +343,7 @@ async function boot() {
       if (state === 'play') { hud.frame(game, car, roadName(), camYaw, game.routeTarget); hud.drawMap(car, camYaw, game); }
   }
   function env() {
-    const e = sky.update(new THREE.Vector3(car.x, car.y, car.z), q.fog); refreshEnv();
+    const e = sky.update(new THREE.Vector3(car.x, car.y, car.z), q.fog * weather.cur.fog); refreshEnv();
     game.sky = sky; sky.night = e.night;
     headlight.intensity = e.night * 60;
     world.lampGlow.material.opacity = e.night; world.lampGlow.visible = e.night > 0.02;
@@ -361,6 +369,7 @@ async function boot() {
     } else if (state === 'pause') { if (input.was('Escape') || input.was('KeyP')) togglePause(); }
     world.props.update(dt);
     updateCamera(dt, state === 'menu');
+    weather.update(dt, camera, sky, audio, state === 'play'); car.wet = weather.wet;
     env();
     world.update(camera.position.x, camera.position.z, 5);
     grass.update(camera.position.x, camera.position.z);
@@ -378,7 +387,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) car.step(STEP, I); const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };

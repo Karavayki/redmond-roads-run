@@ -19,12 +19,12 @@ const KEYS = [
 export class Sky {
   constructor(scene, renderer) {
     this.scene = scene; this.hour = 18.2;
-    this.uniforms = { uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uNight: U.uNight, uTime: U.uTime };
+    this.uniforms = { uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uNight: U.uNight, uTime: U.uTime, uCloud: U.uCloud, uFlash: U.uFlash };
     const m = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.uniforms,
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
       fragmentShader: /* glsl */`
-        uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uNight, uTime; varying vec3 vD;
+        uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uNight, uTime, uCloud, uFlash; varying vec3 vD;
         float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         float h2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f); return mix(mix(h2(i), h2(i+vec2(1,0)), u.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), u.x), u.y); }
@@ -40,14 +40,18 @@ export class Sky {
           if (d.y > 0.0) {
             vec2 cp = d.xz / (d.y + 0.06) * 1.6 + vec2(uTime * 0.006, uTime * 0.002);
             float n = fb(cp);
-            float cov = smoothstep(0.5, 0.78, n) * smoothstep(0.0, 0.12, d.y);
+            float cov = smoothstep(0.5 - 0.42 * uCloud, 0.78 - 0.3 * uCloud, n) * smoothstep(0.0, 0.12, d.y);
             float shade = smoothstep(0.5, 0.95, fb(cp + normalize(uSun.xz + 1e-4) * 0.08));
             float day = 1.0 - uNight;
             vec3 lit = mix(uHor * 1.1, vec3(1.0), 0.55) * (0.6 + 0.6 * day) + uSunCol * pow(s, 6.0) * 0.6 * day;
             vec3 dark = mix(uZen, uHor, 0.4) * 0.75;
-            vec3 cc = mix(lit, dark, shade * 0.55) * mix(0.25, 1.0, day);
+            vec3 cc = mix(lit, dark, shade * (0.55 + 0.35 * uCloud)) * mix(0.25, 1.0, day) * (1.0 - 0.35 * uCloud);
             c = mix(c, cc, cov * 0.92);
           }
+          // overcast: the whole sky goes a flat grey, darker overhead; lightning lights it up
+          vec3 grey = vec3(dot(mix(uHor, uZen, 0.4), vec3(0.3, 0.55, 0.15))) * mix(0.9, 0.6, y) * (1.0 - 0.75 * uNight);
+          c = mix(c, grey, smoothstep(0.55, 1.0, uCloud) * 0.85);
+          c += vec3(0.75, 0.8, 1.0) * uFlash * 0.8;
           c = mix(c, uHor, smoothstep(0.04, -0.02, d.y) * 0.6);         // haze over the horizon
           c = mix(c, uHor, smoothstep(0.0, -0.25, d.y));
           gl_FragColor = vec4(c, 1.0);
@@ -84,10 +88,11 @@ export class Sky {
     const moon = night > 0.5;
     const ldir = moon ? new THREE.Vector3(-0.4, 0.8, -0.3).normalize() : dir;
     this.sun.position.copy(center).addScaledVector(ldir, 300); this.sun.target.position.copy(center);
-    this.sun.color.copy(moon ? K(0x8fa4d8) : sc); this.sun.intensity = moon ? 0.35 : Math.max(0.05, si);
+    const cl = U.uCloud.value, fl = U.uFlash.value;   // clouds dim the sun and soften the light; lightning flashes it
+    this.sun.color.copy(moon ? K(0x8fa4d8) : sc); this.sun.intensity = (moon ? 0.35 : Math.max(0.05, si)) * (1 - 0.8 * cl) + fl * 3;
     this.hemi.color.copy(zen).lerp(K(0xffffff), 0.35); this.hemi.groundColor.copy(hor).multiplyScalar(0.35);
-    this.hemi.intensity = amb * 1.25;
-    this.scene.fog.color.copy(hor).lerp(zen, 0.15); this.scene.fog.density = fogDensity;
+    this.hemi.color.lerp(K(0xc8ccd2), cl * 0.6); this.hemi.intensity = amb * 1.25 * (1 - 0.2 * cl) + fl * 2;
+    this.scene.fog.color.copy(hor).lerp(zen, 0.15); const fg = this.scene.fog.color, lum = fg.r * 0.3 + fg.g * 0.55 + fg.b * 0.15; fg.lerp(K(0xffffff).multiplyScalar(lum * 0.92), cl * 0.75); this.scene.fog.density = fogDensity;
     this.dome.position.copy(center);
     return { night, elev };
   }
