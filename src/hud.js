@@ -144,8 +144,10 @@ export class Hud {
     // everything written on the map keeps clear of what is already there: the route, the car, beacons, other labels
     const taken = [], routeS = [];
     const free = (x, y, hw, hh) => x - hw > 4 * dpr && x + hw < W - 4 * dpr && y - hh > 4 * dpr && y + hh < H - 4 * dpr && !taken.some((t) => Math.abs(t[0] - x) < t[2] + hw && Math.abs(t[1] - y) < t[3] + hh) && !routeS.some(([a, b]) => Math.abs(a - x) < hw + 3 * dpr && Math.abs(b - y) < hh + 3 * dpr);
-    const pill = (txt, x, y, col, size, weight = 700) => { ctx.font = `${weight} ${Math.round(size * dpr)}px system-ui, sans-serif`; const hw = ctx.measureText(txt).width / 2 + 4 * dpr, hh = size * dpr * 0.72; ctx.fillStyle = 'rgba(8,12,14,0.72)'; ctx.beginPath(); ctx.roundRect(x - hw, y - hh, hw * 2, hh * 2, hh); ctx.fill(); ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + 0.5 * dpr); taken.push([x, y, hw, hh]); };
-    const measure = (txt, size, weight = 700) => { ctx.font = `${weight} ${Math.round(size * dpr)}px system-ui, sans-serif`; return [ctx.measureText(txt).width / 2 + 4 * dpr, size * dpr * 0.72]; };
+    const pill = (txt, x, y, col, size, weight = 700) => { const font = `${weight} ${Math.round(size * dpr)}px system-ui, sans-serif`; ctx.font = font; const hw = widthOf(txt, font) / 2 + 4 * dpr, hh = size * dpr * 0.72; ctx.fillStyle = 'rgba(8,12,14,0.72)'; ctx.beginPath(); ctx.roundRect(x - hw, y - hh, hw * 2, hh * 2, hh); ctx.fill(); ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + 0.5 * dpr); taken.push([x, y, hw, hh]); };
+    // text widths are kept: the same few names are measured at the same sizes on every drawing
+    const mc = this._mc || (this._mc = new Map()), widthOf = (txt, font) => { const k = font + '|' + txt; let w = mc.get(k); if (w === undefined) { if (mc.size > 2000) mc.clear(); ctx.font = font; w = ctx.measureText(txt).width; mc.set(k, w); } return w; };
+    const measure = (txt, size, weight = 700) => [widthOf(txt, `${weight} ${Math.round(size * dpr)}px system-ui, sans-serif`) / 2 + 4 * dpr, size * dpr * 0.72];
     const [carX, carY] = toS(car.x, car.z); taken.push([carX, carY, 11 * dpr, 11 * dpr]);
     // north: a small N on the frame, in the direction of north
     { const nx = s, nz = -c * TILT, L = Math.hypot(nx, nz) || 1; const [a, b] = this.edgePoint(cx, cy, nx / L, nz / L, W, H, 11 * dpr);
@@ -163,7 +165,19 @@ export class Hud {
       marks.sort((a, b) => (b[0] === target) - (a[0] === target));   // the current target first: its pointer and distance always show
       for (const [p, col] of marks) this.beacon(ctx, toS(p.x, p.z), col, Math.hypot(p.x - car.x, p.z - car.z), W, H, cx, cy, dpr, p === target, pill, free, measure, taken);
     }
-    // names: streets close up, main roads and neighbourhoods further out (two or three at a time, more for the whole city)
+    // names: streets close up, main roads and neighbourhoods further out (two or three at a time, more for the whole
+    // city). Finding room for them looks along every road on the map, so it is done on every fourth drawing (and at
+    // once after a jump or a zoom); in between the chosen names ride along with the map at their own spots
+    const lay = this._lay, relayout = !lay || lay.Z !== Z || (this._layN = (this._layN || 0) + 1) % 4 === 0 || Math.hypot(car.x - lay.x, car.z - lay.z) > 60;
+    if (!relayout) {
+      this.mapNames = [];
+      for (const [nm, wx, wz, dx, dy, kind, size] of lay.names) {
+        const [a0, b0] = toS(wx, wz), [hw, hh] = measure(nm, size, 600), a = a0 + dx, b = b0 + (kind === 'street' ? -7 * dpr : 0) + dy;
+        if (a - hw < 0 || a + hw > W || b - hh < 0 || b + hh > H) continue;
+        pill(nm, a, b, kind === 'street' ? 'rgba(235,232,215,0.95)' : 'rgba(210,235,215,0.95)', size, 600); this.mapNames.push(nm);
+      }
+    } else {
+    const laid = [];
     const names = [];
     if (Z < 2 && this.world) {
       const cur = this.world.R.nearest(car.x, car.z, 14), curName = cur ? this.world.R.name(cur.e) : '', seen = new Set([curName, '']);
@@ -172,20 +186,22 @@ export class Hud {
       for (const e of cand) { const full = this.world.R.name(e); if (seen.has(full)) continue; const nm = shortName(full);
         // several spots along the road, nearest the middle of the map first, so a name still finds room when the
         // car, the route or a beacon sits on its best spot
-        const spots = [], p = e.pts; for (let k = 0; k + 2 < p.length; k += 2) for (let f = 0; f < 1; f += 0.25) { const [a, b] = toS(p[k] + (p[k + 2] - p[k]) * f, p[k + 1] + (p[k + 3] - p[k + 1]) * f); if (a > 0 && a < W && b > 0 && b < H) spots.push([a, b - 7 * dpr, Math.hypot(a - cx, b - H * 0.45)]); }
+        const spots = [], p = e.pts; for (let k = 0; k + 2 < p.length; k += 2) for (let f = 0; f < 1; f += 0.25) { const [a, b] = toS(p[k] + (p[k + 2] - p[k]) * f, p[k + 1] + (p[k + 3] - p[k + 1]) * f); if (a > 0 && a < W && b > 0 && b < H) spots.push([a, b - 7 * dpr, Math.hypot(a - cx, b - H * 0.45), p[k] + (p[k + 2] - p[k]) * f, p[k + 1] + (p[k + 3] - p[k + 1]) * f]); }
         if (spots.length) { spots.sort((u, v) => u[2] - v[2]); const pick = []; for (const q of spots) { if (pick.length >= 10) break; if (!pick.some((o) => Math.abs(o[0] - q[0]) + Math.abs(o[1] - q[1]) < 14 * dpr)) pick.push(q); } names.push([nm, pick, 0, spots[0][2], 'street']); seen.add(full); } }
     }
-    if (this.labels && Z) for (const l of this.labels) { const [a, b] = toS(l.x, l.z); names.push([l.name, [[a, b]], 0, Math.hypot(l.x - car.x, l.z - car.z), 'hood']); }
+    if (this.labels && Z) for (const l of this.labels) { const [a, b] = toS(l.x, l.z); names.push([l.name, [[a, b, 0, l.x, l.z]], 0, Math.hypot(l.x - car.x, l.z - car.z), 'hood']); }
     names.sort((p, q) => p[3] - q[3]); let shown = 0; this.mapNames = []; this._nameCands = names.length;
     for (const [nm, spots, , , kind] of names) {
       // a name near the frame slides inwards, as long as its own road or place still sits under it; where there is
       // no room at the normal size it tries a size smaller
       let at = null, size = 0, hw = 0, hh = 0;
-      for (const sz of kind === 'street' ? [9.5, 8] : [10.5, 9]) { size = sz; [hw, hh] = measure(nm, size, 600); for (const [a0, b0] of spots) { const a = Math.min(Math.max(a0, hw + 5 * dpr), W - hw - 5 * dpr), b = Math.min(Math.max(b0, hh + 5 * dpr), H - hh - 5 * dpr);
-        if (Math.abs(a - a0) < hw * 0.85 && Math.abs(b - b0) < hh * 1.5 && free(a, b, hw, hh)) { at = [a, b]; break; } } if (at) break; }
-      if (!at) continue; const [a, b] = at;
+      for (const sz of kind === 'street' ? [9.5, 8] : [10.5, 9]) { size = sz; [hw, hh] = measure(nm, size, 600); for (const [a0, b0, , wx, wz] of spots) { const a = Math.min(Math.max(a0, hw + 5 * dpr), W - hw - 5 * dpr), b = Math.min(Math.max(b0, hh + 5 * dpr), H - hh - 5 * dpr);
+        if (Math.abs(a - a0) < hw * 0.85 && Math.abs(b - b0) < hh * 1.5 && free(a, b, hw, hh)) { at = [a, b, wx, wz, a - a0, b - b0]; break; } } if (at) break; }
+      if (!at) continue; const [a, b] = at; laid.push([nm, at[2], at[3], at[4], at[5], kind, size]);
       pill(nm, a, b, kind === 'street' ? 'rgba(235,232,215,0.95)' : 'rgba(210,235,215,0.95)', size, 600); this.mapNames.push(nm);
       if (++shown >= (city ? 6 : 3)) break;
+    }
+    this._lay = { Z, x: car.x, z: car.z, names: laid };
     }
     // the car, always pointing straight up the screen
     this._arrowRot = 0;
