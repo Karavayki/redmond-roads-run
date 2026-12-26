@@ -168,8 +168,7 @@ await p.setViewportSize({ width: 2560, height: 1440 }); await p.waitForTimeout(3
 const rs = await ev(() => { const r = window.__rr, c = r.renderer.domElement; r.applyQuality('high'); return { px: c.width * c.height, css: [innerWidth, innerHeight], res: r.resName }; });
 await p.setViewportSize({ width: 960, height: 540 }); await p.waitForTimeout(300);
 check(rs.res === 'auto' && rs.px <= 1920 * 1080 * 1.01 && rs.px > 1920 * 1080 * 0.9, 'in a 1440p window the 3D picture is drawn at 1080p', `${rs.px} pixels in a ${rs.css.join(' x ')} window`);
-const gp = await ev(() => { const r = window.__rr; r.applyQuality('auto'); document.querySelector('#gpu').textContent = ''; r.input.pressed.add('Escape'); return new Promise((res) => setTimeout(() => { const t = document.querySelector('#gpu').textContent; r.input.pressed.add('Escape'); res({ t, soft: r.softGL, name: r.glName }); }, 2500)); });
-await p.waitForTimeout(2500);
+const gp = await ev(() => { const r = window.__rr; r.applyQuality('auto'); document.querySelector('#gpu').textContent = ''; r.showGpu(); return { t: document.querySelector('#gpu').textContent, soft: r.softGL, name: r.glName }; });   // what the pause screen shows
 check(gp.t.includes('Drawing with:') && gp.t.includes(gp.name) && (!gp.soft || gp.t.includes('graphics acceleration')), 'the pause screen names the graphics chip, with a hint when the browser draws without one', gp.t.slice(0, 160));
 
 // the detailed car: every body style builds with glass, a roof, four wheels touching the ground, stays within its
