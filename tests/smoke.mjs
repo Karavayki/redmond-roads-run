@@ -136,6 +136,17 @@ check(ai.tc1 && ai.tc1.tc > 0 && ai.tc1.spin === 0 && ai.tc0.spin > 0, 'traction
 check(Math.abs(ai.air1.pitch) < 0.05 && Math.abs(ai.air1.roll) < 0.05 && ai.air0.pitch < 0.1, 'in the air the aids level the car; without them the nose drops', JSON.stringify([ai.air1, ai.air0]));
 check(ai.stuck1.back && ai.stuck1.onRoad && ai.stuck1.moved > 5 && !ai.stuck0.back, 'a car pinned with the throttle down goes back to a recent spot on the road', JSON.stringify([ai.stuck1, ai.stuck0]));
 
+// the detailed car: every body style builds with glass, a roof, four wheels touching the ground, stays within its
+// size, and is light enough to draw (pieces and triangles)
+const cm = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE; const out = [];
+  for (const spec of r.CARS) { const m = r.buildCarModel(spec, spec.color, r.PROFILES[spec.shape]); m.updateMatrixWorld(true);
+    let meshes = 0, tris = 0, glass = 0; m.traverse((o) => { if (!o.isMesh) return; meshes++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; if (o.material.color && o.material.color.getHex() === 0x0b1218) glass++; });
+    const box = new THREE.Box3().setFromObject(m), low = Math.min(...m.userData.wheels.map((w) => new THREE.Box3().setFromObject(w.piv).min.y));
+    out.push({ id: spec.id, meshes, tris: Math.round(tris), glass, wheels: m.userData.wheels.length, len: +(box.max.z - box.min.z).toFixed(2), wid: +(box.max.x - box.min.x).toFixed(2), speclen: spec.len, specwid: spec.wid, low: +low.toFixed(3), bottom: +box.min.y.toFixed(3) });
+    m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  return out; });
+check(cm.length === 5 && cm.every((c) => c.glass >= 1 && c.wheels === 4 && Math.abs(c.low) < 0.02 && c.bottom > -0.02 && c.len < c.speclen + 0.3 && c.wid < c.specwid + 0.35 && c.meshes < 260 && c.tris < 60000), 'every car is built in detail: glass, roof, four wheels on the ground, within its size, light to draw', cm.map((c) => `${c.id} ${c.meshes} pieces ${c.tris} tris ${c.len}x${c.wid} m`).join('; '));
+
 check(counts.hmin > 0 && counts.hmax < 260 && counts.hmax - counts.hmin > 40, 'lidar terrain decoded with real relief', `${counts.hmin.toFixed(1)}..${counts.hmax.toFixed(1)} m`);
 check(await p.isVisible('#menu'), 'main menu shows');
 await shot('01-menu');

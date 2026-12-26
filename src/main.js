@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { loadAll } from './data.js';
 import { World } from './world.js';
 import { Sky } from './sky.js';
-import { Car, CARS, PAINTS, buildCarModel } from './car.js';
+import { Car, CARS, PAINTS, PROFILES } from './car.js';
+import { buildCarModel } from './carmodel.js';
 import { Traffic } from './traffic.js';
 import { Game, ACHIEVEMENTS, RANKS, dayKey } from './game.js';
 import { Hud } from './hud.js';
@@ -87,7 +88,7 @@ async function boot() {
   let carModel = null, car = null;
   const makeCar = () => {
     if (carModel) { scene.remove(carModel); carModel.remove(headlight); carModel.remove(headlight.target); carModel.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (!m.userData || !m.userData.shared) m.dispose(); }); }); }
-    carModel = buildCarModel(spec, save.paint ?? spec.color); scene.add(carModel);
+    carModel = buildCarModel(spec, save.paint ?? spec.color, PROFILES[spec.shape]); scene.add(carModel);
     const old = car; car = new Car(spec, world); car.assist = ASSIST[assistName]; car.aids = aidsOn ? 1 : 0; if (old) { car.place(old.x, old.z, old.yaw); }
     car.world = world; world.collide = collide;
     headlight.position.set(0, 0.8, -spec.len / 2); carModel.add(headlight); carModel.add(headlight.target);
@@ -377,7 +378,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) car.step(STEP, I); const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };
