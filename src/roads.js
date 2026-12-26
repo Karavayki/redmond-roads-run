@@ -101,6 +101,13 @@ export class Roads {
         }
       }
     }
+    // a median never widens or narrows faster than 1 m in 8 along the road (only ever narrowing it to get there), so
+    // its nose is a clean taper instead of a step where the samples are far apart
+    for (const e of this.edges) { const S = e.side; if (!S || e.code > 7) continue; const n = e.pts.length / 2, cum = e.cum;
+      for (const side of [0, 2]) {
+        for (let k = 1; k < n; k++) { const lim = S[4 * (k - 1) + side] - S[4 * (k - 1) + side + 1] + (cum[k] - cum[k - 1]) / 8; if (S[4 * k + side] - S[4 * k + side + 1] > lim) S[4 * k + side] = S[4 * k + side + 1] + Math.max(0, lim); }
+        for (let k = n - 2; k >= 0; k--) { const lim = S[4 * (k + 1) + side] - S[4 * (k + 1) + side + 1] + (cum[k + 1] - cum[k]) / 8; if (S[4 * k + side] - S[4 * k + side + 1] > lim) S[4 * k + side] = S[4 * k + side + 1] + Math.max(0, lim); }
+      } }
     this.medianCuts = cut;
   }
   name(e) { return this.names[e.name] || ''; }
@@ -132,7 +139,8 @@ export class Roads {
         const al = (x - ax) * ux + (z - az) * uz; if (al < -0.01 || al > L + 0.01) continue;
         const t = al / L; this.sideAt(e, k, t, sd);
         const across = (x - ax) * -uz + (z - az) * ux;
-        const medL = sd[0] - sd[1] >= 1.6 ? sd[1] : sd[0], medR = sd[2] - sd[3] >= 1.6 ? sd[3] : sd[2];
+        const op = e._op || this.openings(e), sAt = e.cum[k] + al, open = (op[0] && sAt < op[0]) || (op[1] && e.len - sAt < op[1]);
+        const medL = sd[0] - sd[1] >= 1.6 && !open ? sd[1] : sd[0], medR = sd[2] - sd[3] >= 1.6 && !open ? sd[3] : sd[2];
         if (across > -medL - margin && across < medR + margin) {
           const depth = Math.min(across + medL + margin, medR + margin - across);
           if (!best || depth > best.depth) best = { kind: 'road', e, ei, k, t, across, depth, ux, uz, out: across < 0 ? -(sd[1] + margin) : sd[3] + margin, px: ax + ux * al, pz: az + uz * al };
@@ -517,28 +525,97 @@ export class Roads {
   // carriageways meet the junction at different places, so their stripes would never line up across the median)
   crossings(e) {
     if (e._cw) return e._cw;
-    const ok = (node, sd) => this.deg[node] >= 3 && this.junctionR(node) > 0 && e.code <= 4 && (e.mode === 1 || e.mode === 2) && sd[0] - sd[1] < 0.3 && sd[2] - sd[3] < 0.3 && e.len > this.junctionR(e.a) + this.junctionR(e.b) + 12;
-    const S = this.ribbon(e).S;
-    return (e._cw = [ok(e.a, S[0]), ok(e.b, S[S.length - 1])]);
+    const S = this.ribbon(e).S, res = [false, false];
+    for (const [i, node] of [[0, e.a], [1, e.b]]) {
+      const sd = S[i ? S.length - 1 : 0];
+      if ((e.mode === 1 || e.mode === 2) && sd[0] - sd[1] < 0.3 && sd[2] - sd[3] < 0.3) {   // a plain two-way road, with no median anywhere the stripes lie
+        const jr = this.junctionR(node), P = this.ribbon(e).P; let clear = true;
+        for (let j = 0; j < P.length; j++) { const d = i ? e.len - P[j][2] : P[j][2]; if (d > jr - 1 && d < jr + 6) { const q = S[j]; if (q[0] - q[1] >= 0.3 || q[2] - q[3] >= 0.3) clear = false; } }
+        res[i] = clear && this.crossBase(e, node, i);
+      }
+      else if (this.dividedBase(e, node, i)) {
+        // one half of a divided road: only where the other half gets one too across the same street (found by
+        // following the cross street from this junction to the next one)
+        res[i] = this.adj[node].some((fi) => { const f = this.edges[fi]; if (f === e || f.len > 80 || this.alongside(e, f, node)) return false; const m = f.a === node ? f.b : f.a;
+          return this.adj[m].some((gi) => { const g = this.edges[gi]; return g !== f && g !== e && this.dividedBase(g, m, g.a === m ? 0 : 1) && this.crossingsNoPair(g)[g.a === m ? 0 : 1]; }); });
+      }
+    }
+    // both ends with stripes need room for both
+    if (res[0] && res[1] && e.len < this.crossR(e, e.a) + this.crossR(e, e.b) + 9) res[0] = res[1] = false;
+    return (e._cw = res);
+  }
+  // the other half's own room rule (both its ends with stripes need room for both), without asking it about pairs
+  crossingsNoPair(g) { const r = [0, 1].map((i) => this.dividedBase(g, i ? g.b : g.a, i)); if (r[0] && r[1] && g.len < this.crossR(g, g.a) + this.crossR(g, g.b) + 9) return [false, false]; return r; }
+  // a junction where a crossing may go: a real junction on a main road, with room for the stripes
+  crossR(e, node) { return e.side && this.openings(e)[e.a === node ? 0 : 1] > 0 ? this.pairR(e, node) : this.junctionR(node); }
+  crossBase(e, node) { return this.deg[node] >= 3 && this.junctionR(node) > 0 && e.code <= 4 && e.len > this.crossR(e, node) + 4.5; }
+  // the end of one half of a divided road where a crossing may go: the median opens there, and the junction has
+  // signals or a main road crossing it
+  dividedBase(g, node, i) {
+    if (!g.side || !this.crossBase(g, node) || !(this.openings(g)[i] > 0)) return false;
+    return this.signalAt(node) || this.adj[node].some((fi) => { const f = this.edges[fi]; return f !== g && f.code <= 4 && !this.alongside(g, f, node); });
+  }
+  // How far from the junction a divided road's markings start: the larger of this junction's size and that of the
+  // junction where the same cross street meets the other half, so the two halves' crossings line up
+  // (where the cross street meets the two halves at points offset along the road, the half that meets it first
+  // starts its crossing that much further out, so the stripes still form one straight line across)
+  pairR(e, node) {
+    const jr = this.junctionR(node); if (!e.side) return jr;
+    const p = e.pts, k = e.a === node ? 0 : p.length - 2, k2 = e.a === node ? 2 : p.length - 4; let ux = p[k2] - p[k], uz = p[k2 + 1] - p[k + 1]; const l = Math.hypot(ux, uz) || 1; ux /= l; uz /= l;
+    let r = jr, off = 0;
+    for (const fi of this.adj[node]) { const f = this.edges[fi]; if (f === e || f.len > 80 || this.alongside(e, f, node)) continue; const m = f.a === node ? f.b : f.a; if (this.deg[m] < 3) continue;
+      r = Math.max(r, this.junctionR(m)); off = Math.max(off, Math.min(15, (this.nodes[2 * m] - this.nodes[2 * node]) * ux + (this.nodes[2 * m + 1] - this.nodes[2 * node + 1]) * uz)); }
+    return r + off;
+  }
+  // is f running the same way as e at node n (the next piece of the same carriageway), rather than across it?
+  alongside(e, f, n) {
+    const dir = (g) => { const p = g.pts, k = g.a === n ? 0 : p.length - 2, k2 = g.a === n ? 2 : p.length - 4; const dx = p[k2] - p[k], dz = p[k2 + 1] - p[k + 1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+    const [ax, az] = dir(e), [bx, bz] = dir(f); return Math.abs(ax * bx + az * bz) > 0.75;
+  }
+  // traffic signals by junction: set once the street props are known
+  // (every junction node within 35 m of a signal: both halves of a divided road meet the cross street at nodes of
+  // their own, and both should count)
+  setSignals(xs) { this._sig = new Set(); for (let k = 0; k < xs.length; k += 2) this.junctionsNear(xs[k], xs[k + 1], 35, this._sig); }
+  signalAt(n) { return !!(this._sig && this._sig.has(n)); }
+  junctionsNear(x, z, r, out) { const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL), g = Math.ceil(r / CELL);
+    for (let cz = cz0 - g; cz <= cz0 + g; cz++) for (let cx = cx0 - g; cx <= cx0 + g; cx++) { const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
+      for (let i = 0; i < l.length; i += 2) { const e = this.edges[l[i]]; for (const n of [e.a, e.b]) if (this.deg[n] >= 3 && Math.hypot(this.nodes[2 * n] - x, this.nodes[2 * n + 1] - z) < r) out.add(n); } }
+    return out; }
+  // How far from each end the median of a divided road opens for a junction (0: it does not). It opens wherever
+  // a street (not a service lane) meets this carriageway from across, so cross traffic and left turns can get
+  // through: from the junction out past where a crossing would lie.
+  openings(e) {
+    if (e._op) return e._op;
+    const S = e.side, n2 = e.pts.length / 2, res = [0, 0];
+    if (S && e.code <= 6) for (const [i, node, k] of [[0, e.a, 0], [1, e.b, n2 - 1]]) {
+      if (this.deg[node] < 3 || !(S[4 * k] - S[4 * k + 1] > 0.3 || S[4 * k + 2] - S[4 * k + 3] > 0.3)) continue;
+      if (this.adj[node].some((fi) => { const f = this.edges[fi]; return f !== e && f.code <= 6 && (f.fl & 2) === (e.fl & 2) && !this.alongside(e, f, node); })) res[i] = this.pairR(e, node) + 6;
+    }
+    // a short piece open at one end opens all along (its two ends' flags would meet mid-way)
+    if ((res[0] || res[1]) && e.len < (res[0] || this.pairR(e, e.a) + 6) + (res[1] || this.pairR(e, e.b) + 6)) { res[0] = res[0] || this.pairR(e, e.a) + 6; res[1] = res[1] || this.pairR(e, e.b) + 6; }
+    return (e._op = res);
   }
   buildGeometry(list) {
-    const pos = [], nor = [], uv = [], info = [], edge = [], idx = [];
+    const pos = [], nor = [], uv = [], info = [], edge = [], ends = [], idx = [];
     const T = this.T; const nrm = new THREE.Vector3();
     let base = 0;
     for (const ei of list) {
       const e = this.edges[ei]; const { P, L, Rr, S } = this.ribbon(e);
       // markings measure from the edge of the junction disc (the widest road there), so lines and crossings never
       // lie inside the junction where a wider road crosses
-      const fadeA = this.deg[e.a] >= 3 ? e.w * 0.55 - this.junctionR(e.a) : 999, fadeB = this.deg[e.b] >= 3 ? e.w * 0.55 - this.junctionR(e.b) : 999;
-      const mk = e.mode + e.lanes * 8, [cwA, cwB] = this.crossings(e);
+      const rA = this.crossR(e, e.a), rB = this.crossR(e, e.b);
+      const fadeA = this.deg[e.a] >= 3 ? e.w * 0.55 - rA : 999, fadeB = this.deg[e.b] >= 3 ? e.w * 0.55 - rB : 999;
+      // what each end has (1: a crossing, 2: the median opens), the same on every vertex of the road, so nothing is
+      // blended between its two ends; the shader works out which end is nearer
+      const mk = e.mode + e.lanes * 8, [cwA, cwB] = this.crossings(e), [opA, opB] = this.openings(e), fA = (cwA ? 1 : 0) + (opA ? 2 : 0), fB = (cwB ? 1 : 0) + (opB ? 2 : 0);
       for (let j = 0; j < P.length; j++) {
         const s = P[j][2]; const de = Math.min(s + fadeA, e.len - s + fadeB); const sd = S[j];
-        const cw = (s + fadeA <= e.len - s + fadeB ? cwA : cwB) ? 256 : 0;
+
         for (const side of [-1, 1]) {
           const v = side < 0 ? L[j] : Rr[j];
           pos.push(v[0], v[1], v[2]);
           if (e.fl & 2) nor.push(0, 1, 0); else { T.normal(v[0], v[2], nrm); nor.push(nrm.x, nrm.y, nrm.z); }
-          uv.push(s, side < 0 ? -sd[0] : sd[2]); info.push(e.code, de, e.w, mk + cw); edge.push(sd[1], sd[3], sd[0], sd[2]);
+          uv.push(s, side < 0 ? -sd[0] : sd[2]); info.push(e.code, de, e.w, mk); ends.push(fadeA, e.len + fadeB, fA, fB); edge.push(sd[1], sd[3], sd[0], sd[2]);
         }
         if (j > 0) { const q = base + 2 * j; idx.push(q - 2, q - 1, q, q, q - 1, q + 1); }
       }
@@ -550,6 +627,7 @@ export class Roads {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 4));
     g.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 4));
+    g.setAttribute('aEnds', new THREE.Float32BufferAttribute(ends, 4));
     g.setIndex(idx); g.computeBoundingSphere();
     return g;
   }
@@ -619,11 +697,12 @@ export function roadMaterial() {
   return patch(m, { sky: 1, sheen: 0.35, wet: 1,
     // asphalt: coarse stones in the mix, fine grain, and the odd crack (a thin dip where a noise field crosses its middle)
     bump: 'float cr = 1.0 - smoothstep(0.0, 0.035, abs(vnoise(p * 0.28) - 0.5)); return 0.006 * vnoise(p * 9.0) + 0.003 * vnoise(p * 31.0) - 0.012 * cr * step(0.62, vnoise(p * 0.05 + 4.0));',
-    vert: 'attribute vec4 aInfo; attribute vec4 aEdge; varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv;',
-    frag: 'varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv;\nfloat band(float x, float c, float w){ return 1.0 - smoothstep(w*0.5, w*0.5 + 0.06, abs(x - c)); }',
+    vert: 'attribute vec4 aInfo; attribute vec4 aEdge; attribute vec4 aEnds; varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv; varying vec4 vEnds;',
+    frag: 'varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv; varying vec4 vEnds;\nfloat band(float x, float c, float w){ return 1.0 - smoothstep(w*0.5, w*0.5 + 0.06, abs(x - c)); }',
     colorFrag: /* glsl */`
       float code = vInfo.x, de = vInfo.y, w = vInfo.z, mk = vInfo.w;
-      float cw = step(255.5, mk); mk = mod(mk, 256.0);
+      float fl = vRUv.x + vEnds.x <= vEnds.y - vRUv.x ? vEnds.z : vEnds.w; float op = step(1.5, fl), cw = mod(fl, 2.0);
+      float opening = op * (1.0 - step(w * 0.55 + 6.0, de));   // the median opens here for a junction
       float mode = mod(mk, 8.0), lanes = floor(mk / 8.0 + 0.01);
       float across = vRUv.y, along = vRUv.x;          // metres; left of the centre line is negative
       float cL = vEdge.x, cR = vEdge.y, gL = vEdge.z, gR = vEdge.w;
@@ -668,14 +747,16 @@ export function roadMaterial() {
       }
       // median: the strip between this carriageway's left edge and the middle of a divided road
       float med = gL - cL;
-      if (across < -cL - 0.02 && med > 1.0) {
+      if (across < -cL - 0.02 && med > 1.0 && opening < 0.5) {
         float kerb = 1.0 - smoothstep(0.0, 0.25, -cL - across);
         vec3 conc = vec3(0.17, 0.17, 0.16) * (0.85 + 0.25 * fbm(vWP.xz * 1.7));
         col = mix(conc, vec3(0.32, 0.32, 0.3), kerb * 0.8);
       }
-      if (across > cR + 0.02 && gR - cR > 1.0) col = vec3(0.17, 0.17, 0.16) * (0.85 + 0.25 * fbm(vWP.xz * 1.7));
+      if (across > cR + 0.02 && gR - cR > 1.0 && opening < 0.5) col = vec3(0.17, 0.17, 0.16) * (0.85 + 0.25 * fbm(vWP.xz * 1.7));
       // crosswalk stripes just before busy junctions
-      if (cw > 0.5 && de < w * 0.55 + 4.0 && de > w * 0.55 + 1.0 && across > -cL + 0.25 && across < cR - 0.25) col = mix(col, vec3(0.8), step(0.5, fract((across + cL) / 1.2)) * 0.85);
+      // (through a median opening the stripes run on to the middle, where the other half's stripes meet them)
+      float xL = opening > 0.5 && med > 0.3 ? -gL : -cL + 0.25, xR = opening > 0.5 && gR - cR > 0.3 ? gR : cR - 0.25;
+      if (cw > 0.5 && de < w * 0.55 + 4.0 && de > w * 0.55 + 1.0 && across > xL && across < xR) col = mix(col, vec3(0.8), step(0.5, fract((across + cL) / 1.2)) * 0.85);
       diffuseColor.rgb = col;`,
     emissive: 'totalEmissiveRadiance += lampLight(vWP) * (diffuseColor.rgb * 3.0 + 0.3);',
   });
@@ -685,7 +766,7 @@ export function patchRoadUv(m) {
   const old = m.onBeforeCompile;
   m.onBeforeCompile = (sh) => {
     old(sh);
-    sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vInfo = aInfo; vEdge = aEdge; vRUv = uv;');
+    sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vInfo = aInfo; vEdge = aEdge; vRUv = uv; vEnds = aEnds;');
   };
   return m;
 }

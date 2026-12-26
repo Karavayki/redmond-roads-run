@@ -23,7 +23,9 @@ export class World {
     this.T = new Terrain(D); this.R = new Roads(D, this.T); const ts0 = performance.now(); this.seated = /[?&]nofit/.test(location.search) ? 0 : seatRoads(this.T, this.R, D.water || []); this.seatMs = Math.round(performance.now() - ts0); this.B = new Buildings(D, this.T);
     this.trees = new Trees(D, this.T); // no trunk on a road or inside a building
     this.trees.setBlock((x, z) => !!this.R.blocks(x, z, 0.9) || !!this.B.insideAny(x, z, null)); this.water = new WaterIndex(D.water);
-    this.props = new Props(D, this.T, this.R, scene, this.B); this.SW = new Sidewalks(D, this.T, this.R); this.swSeated = /[?&]nofit/.test(location.search) ? 0 : this.SW.seat();
+    this.props = new Props(D, this.T, this.R, scene, this.B);
+    { const P = this.props.p, xs = []; for (let i = 0; i < P.length / 3; i++) if (P[3 * i + 2] === 2) xs.push(P[3 * i], P[3 * i + 1]); this.R.setSignals(xs); }   // traffic signals mark junctions for crossings
+    this.SW = new Sidewalks(D, this.T, this.R); this.swSeated = /[?&]nofit/.test(location.search) ? 0 : this.SW.seat();
     // open sky and tree crowns over every spot, for the sky light of the ground, roads and sidewalks
     { const t0 = performance.now(); const sk = buildSkyMap(this.T, this.B, this.trees); U.uSkyMap.value = sk.tex; U.uSkyExt.value.copy(sk.ext); this.sky = sk; this.skyMs = Math.round(performance.now() - t0); }
     const [x0, z0, x1, z1] = D.meta.extent; this.ext = D.meta.extent;
@@ -82,8 +84,10 @@ export class World {
   // are too small to see far off, are only built within NEAR metres. A large budget (a new run, a test) builds
   // everything at once.
   update(cx, cz, budgetMs = 3) {
-    const t0 = performance.now(), vd = this.viewDist, NEAR = 1100;
-    const ring = (d) => (d < 1100 ? 1 : d < 2200 ? 2 : d < 3600 ? 4 : 8);
+    // groundNear: the ground's full-detail ring (the Lite level, for drawing without a graphics chip, keeps it small:
+    // every ground triangle costs the processor there)
+    const t0 = performance.now(), vd = this.viewDist, gn = this.groundNear || 1100, NEAR = Math.min(1100, gn);
+    const ring = (d) => (d < gn ? 1 : d < gn * 2 ? 2 : d < gn * 3.3 ? 4 : 8);
     const treeRing = (d) => (d < 210 ? Math.max(0, this.treeDetail) : d < this.treeNear ? 1 : d < vd * 0.8 + 260 ? 2 : 3);
     const slack = (fn, d, cur) => { const a = fn(d - 60), b = fn(d + 60); return cur === a || cur === b ? cur : fn(d); };
     const jobs = this.jobs || (this.jobs = []); jobs.length = 0;
