@@ -53,7 +53,11 @@ export class Weather {
   setMode(m) { this.mode = m; if (m !== 'changing') this.kind = m; else this.pick(); this.timer = 0; }
   pick() { let r = this.rand() * 100; for (const [k, w] of ODDS) { r -= w; if (r <= 0) { this.kind = k; break; } } this.timer = 0; this.span = 150 + this.rand() * 150; }
   // jump straight to the current target (a new run, a test)
-  snap() { Object.assign(this.cur, WEATHER[this.kind]); this.wet = this.cur.rain > 0.05 ? Math.min(1, 0.4 + this.cur.rain) : 0; }
+  snap() {
+    Object.assign(this.cur, WEATHER[this.kind]); this.wet = this.cur.rain > 0.05 ? Math.min(1, 0.4 + this.cur.rain) : 0;
+    this.flash = 0; this.thunderAt = -1; this.nextBolt = 8 + this.rand() * 10;   // no lightning left over from before
+    U.uWet.value = this.wet; U.uRain.value = this.cur.rain; U.uCloud.value = this.cur.cloud; U.uFlash.value = 0;
+  }
   update(dt, cam, sky, audio, playing) {
     if (this.mode === 'changing' && playing) { this.timer += dt; if (this.timer > (this.span || 200)) this.pick(); }
     const T = WEATHER[this.kind], k = Math.min(1, dt / 25);

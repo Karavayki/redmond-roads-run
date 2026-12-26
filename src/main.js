@@ -77,7 +77,9 @@ async function boot() {
   const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null, envHour = -99;
   const envScene = new THREE.Scene(); const envDome = new THREE.Mesh(sky.dome.geometry, sky.dome.material); envDome.scale.setScalar(50); envScene.add(envDome);
   const envGround = new THREE.Mesh(new THREE.CircleGeometry(60, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3a4a30 })); envGround.position.y = -2; envScene.add(envGround);
-  function refreshEnv() { if (Math.abs(sky.hour - envHour) < 0.25) return; envHour = sky.hour; envGround.material.color.copy(sky.hemi.groundColor).multiplyScalar(0.8); const rt = pmrem.fromScene(envScene, 0.02); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture; }
+  // re-made when the hour or the cloud cover has moved on; never during a lightning flash, which would stay baked in
+  let envCloud = -1;
+  function refreshEnv() { if (Math.abs(sky.hour - envHour) < 0.25 && Math.abs(U.uCloud.value - envCloud) < 0.1) return; if (U.uFlash.value > 0.01) return; envHour = sky.hour; envCloud = U.uCloud.value; envGround.material.color.copy(sky.hemi.groundColor).multiplyScalar(0.8); const rt = pmrem.fromScene(envScene, 0.02); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture; }
   const hud = new Hud(); hud.prerenderMap(world);
   const audio = new Audio(); const input = new Input(); input.bindTouch(document);
   const traffic = new Traffic(scene, world.R, world.T, q.traffic);
