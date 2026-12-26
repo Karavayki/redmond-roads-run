@@ -51,6 +51,17 @@ export class Traffic {
     car.vt = Math.max(9, n.e.mph * 0.447 * (0.85 + Math.random() * 0.25)); car.v = car.vt * 0.8;
     this.place(car, true); this.cars.push(car);
   }
+  // the car's height, pitch and roll from its four wheels on the drawn surface (hint: about where it is now)
+  sit(c, hint) {
+    const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw), h = c.h || (c.h = [0, 0, 0, 0]);
+    let q = 0; for (const f of [1.4, -1.4]) for (const r of [-0.8, 0.8]) {
+      const x = c.x + fx * f + rx * r, z = c.z + fz * f + rz * r; let y = this.sy(x, z, hint);
+      // as for the player's car: a road surface above a wheel that is not a bridge deck lifts the wheel onto it
+      const up = this.R.drawnY(x, z, hint + 6, 0, true, true); if (up !== null && up > y) y = up;
+      h[q++] = y;
+    }
+    c.y = (h[0] + h[1] + h[2] + h[3]) / 4 + Math.abs(h[0] - h[1] - h[2] + h[3]) / 4 + 0.01; c.pitch = Math.asin(Math.max(-0.9, Math.min(0.9, (h[0] + h[1] - h[2] - h[3]) / (4 * 1.4)))); c.roll = Math.asin(Math.max(-0.9, Math.min(0.9, (h[1] + h[3] - h[0] - h[2]) / (4 * 0.8 * Math.cos(c.pitch)))));   // no tyre below the road, even on a twisted surface
+  }
   place(c, snap = false) {
     const e = this.R.edges[c.ei]; const s = c.dir > 0 ? c.s : e.len - c.s;
     const p = e.pts, cum = e.cum; let k = 0; while (k < cum.length - 2 && cum[k + 1] < s) k++;
@@ -71,14 +82,7 @@ export class Traffic {
     // a tyre steps at most about a metre up
     // the car's own road where it is (a deck, an embankment or a road cut), never another surface above or below
     const base = (e.fl & 2) ? this.R.edgeY(e, s) : Math.max(this.T.H(c.x, c.z), this.R.ribbonY(e, s)), hint = base + 0.6;
-    const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw), h = c.h || (c.h = [0, 0, 0, 0]);
-    let q = 0; for (const f of [1.4, -1.4]) for (const r of [-0.8, 0.8]) {
-      const x = c.x + fx * f + rx * r, z = c.z + fz * f + rz * r; let y = this.sy(x, z, hint);
-      // as for the player's car: a road surface above a wheel that is not a bridge deck lifts the wheel onto it
-      const up = this.R.drawnY(x, z, hint + 6, 0, true, true); if (up !== null && up > y) y = up;
-      h[q++] = y;
-    }
-    c.y = (h[0] + h[1] + h[2] + h[3]) / 4 + Math.abs(h[0] - h[1] - h[2] + h[3]) / 4 + 0.01; c.pitch = Math.asin(Math.max(-0.9, Math.min(0.9, (h[0] + h[1] - h[2] - h[3]) / (4 * 1.4)))); c.roll = Math.asin(Math.max(-0.9, Math.min(0.9, (h[1] + h[3] - h[0] - h[2]) / (4 * 0.8 * Math.cos(c.pitch)))));   // no tyre below the road, even on a twisted surface
+    this.sit(c, hint);
   }
   update(dt, player, events) {
     const px = player.x, pz = player.z;
@@ -91,7 +95,7 @@ export class Traffic {
       if (dP > 750 || (c.knock > 0 && c.knock < 0.05)) { this.cars.splice(i, 1); continue; }
       c.hitCool -= dt;
       if (c.knock > 0) {
-        c.knock -= dt; c.x += c.kvx * dt; c.z += c.kvz * dt; c.kvx *= Math.exp(-dt * 1.6); c.kvz *= Math.exp(-dt * 1.6); c.yaw += c.kw * dt; c.kw *= Math.exp(-dt * 2); c.y = this.sy(c.x, c.z, c.y + 1.0); c.pitch = 0; c.roll = 0;
+        c.knock -= dt; c.x += c.kvx * dt; c.z += c.kvz * dt; c.kvx *= Math.exp(-dt * 1.6); c.kvz *= Math.exp(-dt * 1.6); c.yaw += c.kw * dt; c.kw *= Math.exp(-dt * 2); this.sit(c, c.y + 1.0);   // a knocked car sits on its four wheels too
       } else {
         // slow down behind the player or another car
         let vt = c.vt;
