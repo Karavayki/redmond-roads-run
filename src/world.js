@@ -10,6 +10,7 @@ import { buildSkyMap } from './skylight.js';
 import { Props } from './props.js';
 import { Sidewalks, sidewalkMaterial } from './sidewalks.js';
 import { U, hashInt } from './shared.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const CH = 64;   // terrain cells per chunk (512 m)
 
@@ -74,44 +75,109 @@ export class World {
   }
   normal(x, z, out) { return this.T.normal(x, z, out); }
   // chunk streaming --------------------------------------------------------
-  update(cx, cz, budgetMs = 6) {
-    const t0 = performance.now(); const vd = this.viewDist;
+  // Chunk streaming. Everything a chunk needs (ground detail, roads, buildings, pavements, props, trees, and
+  // throwing old meshes away) is cut into small steps, and each frame runs steps nearest-first only until its time
+  // budget is spent, so a new neighbourhood builds over many frames instead of stalling a few. Detail levels switch
+  // with some slack (a chunk near a ring edge does not flip back and forth), and pavements and street props, which
+  // are too small to see far off, are only built within NEAR metres. A large budget (a new run, a test) builds
+  // everything at once.
+  update(cx, cz, budgetMs = 3) {
+    const t0 = performance.now(), vd = this.viewDist, NEAR = 1100;
+    const ring = (d) => (d < 1100 ? 1 : d < 2200 ? 2 : d < 3600 ? 4 : 8);
+    const treeRing = (d) => (d < 210 ? Math.max(0, this.treeDetail) : d < this.treeNear ? 1 : d < vd * 0.8 + 260 ? 2 : 3);
+    const slack = (fn, d, cur) => { const a = fn(d - 60), b = fn(d + 60); return cur === a || cur === b ? cur : fn(d); };
+    const jobs = this.jobs || (this.jobs = []); jobs.length = 0;
     for (const c of this.chunks) {
-      const d = Math.hypot(c.cx - cx, c.cz - cz);
-      const lod = d < 1100 ? 1 : d < 2200 ? 2 : d < 3600 ? 4 : 8;   // full detail wherever roads are seen up close
-      if (lod !== c.lod) {
-        const g = this.T.chunkGeometry(c.ci * CH, c.cj * CH, CH, lod);
-        if (c.terrain) { c.terrain.geometry.dispose(); c.terrain.geometry = g; } else { c.terrain = new THREE.Mesh(g, this.mats.ground); c.terrain.receiveShadow = true; this.terrainGroup.add(c.terrain); }
-        c.lod = lod;
-      }
-      const want = d < vd + 300;
-      if (want && !c.built && !c.queued) { c.queued = true; this.queue.push(c); }
-      if (!want && c.built) this.unbuild(c);
-      if (c.built) {
-        const tl = d < 210 ? Math.max(0, this.treeDetail) : d < this.treeNear ? 1 : d < vd * 0.8 + 260 ? 2 : 3;
-        if (tl !== c.treeLod) this.buildTrees(c, tl);
+      const d = Math.hypot(c.cx - cx, c.cz - cz); c.d = d;
+      const lod = c.lod < 0 ? ring(d) : slack(ring, d, c.lod);
+      if (lod !== c.lod) jobs.push([c.lod < 0 ? -1 : d, 'lod', c, lod]);           // a chunk with no ground at all goes first
+      const want = d < vd + (c.built ? 420 : 300);
+      if (want) {
+        if (!c.built) { if (!c.steps) c.steps = this.buildSteps(c); }
+        else {
+          const near = c.nearBuilt ? d < NEAR + 150 : d < NEAR;
+          if (near && !c.nearBuilt && !c.nearSteps) c.nearSteps = this.nearSteps(c);
+          if (!near && (c.nearBuilt || c.nearSteps)) this.dropNear(c);
+          const tl = c.treeLod < 0 ? treeRing(d) : slack(treeRing, d, c.treeLod);
+          if (tl !== c.treeLod) jobs.push([d + 5, 'trees', c, tl]);
+        }
+        if (c.steps) jobs.push([d, 'build', c]);
+        if (c.nearSteps) jobs.push([d + 2, 'near', c]);
+      } else if (c.built || c.steps) this.unbuild(c);
+    }
+    for (let k = 0; k < 24 && this.trash && this.trash.length; k++) this.trash.pop().dispose();   // old meshes go a few at a time, every frame
+    if (this.trash && this.trash.length) jobs.push([1e9, 'trash']);
+    jobs.sort((a, b) => a[0] - b[0]);
+    let done = 0;
+    const left = () => performance.now() - t0 < budgetMs || !done;
+    for (const j of jobs) {
+      if (!left()) break;
+      const c = j[2];
+      if (j[1] === 'lod') {
+        const ts = performance.now(); const g = this.T.chunkGeometry(c.ci * CH, c.cj * CH, CH, j[3]); this.stat('lod' + j[3], performance.now() - ts);
+        if (c.terrain) { this.trashGeo(c.terrain.geometry); c.terrain.geometry = g; } else { c.terrain = new THREE.Mesh(g, this.mats.ground); c.terrain.receiveShadow = true; this.terrainGroup.add(c.terrain); }
+        c.lod = j[3]; done++;
+      } else if (j[1] === 'trees') { const ts = performance.now(); this.buildTrees(c, j[3]); this.stat('trees' + j[3], performance.now() - ts); done++; }
+      else if (j[1] === 'trash') { while (this.trash.length && left()) { this.trash.pop().dispose(); done++; } }
+      else {
+        const key = j[1] === 'build' ? 'steps' : 'nearSteps';
+        // a step may stop early when the frame's time is up (returns false) and carry on next frame
+        while (c[key] && c[key].length && left()) { const f = c[key][0], ts = performance.now(); const fin = f(t0 + budgetMs) !== false; if (fin) c[key].shift(); this.stat(f.k || 'step', performance.now() - ts); done++; if (!fin) break; }
+        if (c[key] && !c[key].length) c[key] = null;
       }
     }
-    this.queue.sort((a, b) => Math.hypot(a.cx - cx, a.cz - cz) - Math.hypot(b.cx - cx, b.cz - cz));
-    while (this.queue.length && performance.now() - t0 < budgetMs) { const c = this.queue.shift(); c.queued = false; const d = Math.hypot(c.cx - cx, c.cz - cz); if (d < vd + 300 && !c.built) this.build(c); }
   }
-  build(c) {
-    const g = c.group = new THREE.Group();
-    if (c.edges.length) {
-      const m = new THREE.Mesh(this.R.buildGeometry(c.edges), this.mats.road); m.receiveShadow = true; g.add(m);
-      const sg = this.R.skirtGeometry(c.edges); if (sg) { const sk = new THREE.Mesh(sg, this.mats.ground); sk.receiveShadow = true; g.add(sk); }   // banks by road edges
-      const br = c.edges.filter((ei) => this.R.edges[ei].fl & 2);
-      if (br.length) { const b = new THREE.Mesh(this.R.bridgeGeometry(br), this.mats.bridge); b.castShadow = true; b.receiveShadow = true; g.add(b); }
+  // is any streaming work still waiting (for tests and for a run's start)
+  get busy() { return this.chunks.some((c) => c.steps || c.nearSteps) || (this.trash && this.trash.length > 0); }
+  // how long each kind of step takes (max and total ms), for the speed tests
+  stat(k, ms) { const S = this.stats || (this.stats = {}); const e = S[k] || (S[k] = [0, 0, 0]); e[0]++; e[1] += ms; if (ms > e[2]) e[2] = ms; }
+  trashGeo(g) { (this.trash || (this.trash = [])).push(g); }
+  // the steps that build a chunk's roads, junctions, banks, bridges, buildings and small water; buildings come in
+  // slices of 30 that are joined into one mesh at the end (one draw call)
+  buildSteps(c) {
+    const S = [], g = new THREE.Group(), R = this.R;
+    const L = (k, f) => { f.k = k; return f; };
+    S.push(L('roads', () => { c.group = g; this.scene.add(g); c.treeLod = -1; c.nearBuilt = false; c.trees = [];
+      if (c.edges.length) { const m = new THREE.Mesh(R.buildGeometry(c.edges), this.mats.road); m.receiveShadow = true; g.add(m); }
+      const br = c.edges.filter((ei) => R.edges[ei].fl & 2);
+      if (br.length) { const b = new THREE.Mesh(R.bridgeGeometry(br), this.mats.bridge); b.castShadow = true; b.receiveShadow = true; g.add(b); } }));
+    // banks by road edges: working out where they go is slow the first time (every spot is checked against nearby
+    // roads), so it runs a few roads at a time until the frame's time is up, then the mesh is made in one go
+    if (c.edges.length) { let k = 0; S.push(L('skirts', (until) => {
+      while (k < c.edges.length) { R.skirt(R.edges[c.edges[k++]]); if (performance.now() > until) return false; }
+      const sg = R.skirtGeometry(c.edges); if (sg) { const sk = new THREE.Mesh(sg, this.mats.ground); sk.receiveShadow = true; g.add(sk); } })); }
+    if (c.nodes.length) S.push(L('junctions', () => { const j = new THREE.Mesh(R.junctionGeometry(c.nodes), this.mats.junction); j.receiveShadow = true; g.add(j); }));
+    if (c.water.length) S.push(L('water', () => { g.add(new THREE.Mesh(waterGeometry(c.water.map((i) => this.D.water[i])), this.mats.water)); }));
+    if (c.buildings.length) {
+      const parts = [];
+      for (let k = 0; k < c.buildings.length; k += 30) { const ids = c.buildings.slice(k, k + 30); S.push(L('buildings', () => parts.push(this.B.buildGeometry(ids)))); }
+      S.push(L('bmerge', () => { const geo = parts.length === 1 ? parts[0] : mergeGeometries(parts); if (parts.length > 1) for (const p of parts) p.dispose();
+        const b = new THREE.Mesh(geo, this.mats.building); b.castShadow = true; b.receiveShadow = true; g.add(b); }));
     }
-    if (c.nodes.length) { const j = new THREE.Mesh(this.R.junctionGeometry(c.nodes), this.mats.junction); j.receiveShadow = true; g.add(j); }
-    if (c.buildings.length) { const b = new THREE.Mesh(this.B.buildGeometry(c.buildings), this.mats.building); b.castShadow = true; b.receiveShadow = true; g.add(b); }
-    if (c.sidewalks.length) { const sw = new THREE.Mesh(this.SW.buildGeometry(c.sidewalks), this.mats.sidewalk); sw.receiveShadow = true; g.add(sw); }
-    if (c.water.length) { const w = new THREE.Mesh(waterGeometry(c.water.map((i) => this.D.water[i])), this.mats.water); g.add(w); }
-    for (const m of this.props.chunkMeshes(c.props)) g.add(m);
-    this.scene.add(g); c.built = true; c.treeLod = -1;
+    S.push(() => { c.built = true; });
+    return S;
+  }
+  build(c) { for (const st of this.buildSteps(c)) st(); c.steps = null; }
+  // pavements and street props, in slices, for chunks near the camera
+  nearSteps(c) {
+    const S = [], g = c.group, meshes = c.nearMeshes = [], L = (k, f) => { f.k = k; return f; };
+    if (c.sidewalks.length) {
+      const parts = [];
+      for (let k = 0; k < c.sidewalks.length; k += 60) { const ids = c.sidewalks.slice(k, k + 60); S.push(L('sidewalks', () => parts.push(this.SW.buildGeometry(ids)))); }
+      S.push(L('swmerge', () => { const geo = parts.length === 1 ? parts[0] : mergeGeometries(parts); if (parts.length > 1) for (const p of parts) p.dispose();
+        const sw = new THREE.Mesh(geo, this.mats.sidewalk); sw.receiveShadow = true; g.add(sw); meshes.push(sw); }));
+    }
+    if (c.props.length) S.push(L('props', () => { for (const m of this.props.chunkMeshes(c.props)) { g.add(m); meshes.push(m); } c.propsIn = true; }));
+    S.push(() => { c.nearBuilt = true; });
+    return S;
+  }
+  dropNear(c) {
+    for (const m of c.nearMeshes || []) { c.group.remove(m); if (m.isInstancedMesh) this.trashGeo(m); else this.trashGeo(m.geometry); }
+    if (c.propsIn) this.props.forget(c.props);
+    c.nearMeshes = []; c.nearSteps = null; c.nearBuilt = false; c.propsIn = false;
   }
   buildTrees(c, lod) {
-    for (const m of c.trees) { c.group.remove(m); m.dispose(); }
+    for (const m of c.trees) { c.group.remove(m); this.trashGeo(m); }
     c.trees = [];
     if (lod < 3) {
       if (!c.treeList) c.treeList = this.trees.chunkTrees(c.ci * CH, c.cj * CH, CH);
@@ -125,11 +191,12 @@ export class World {
   }
   restoreProps() { const cs = new Set(this.props.restore().map(([x, z]) => this.chunkOf(x, z))); for (const c of cs) if (c.built) this.unbuild(c); }
   unbuild(c) {
-    if (!c.group) return;
+    c.steps = null; c.nearSteps = null;
+    if (!c.group) { c.built = false; return; }
     this.scene.remove(c.group);
-    c.group.traverse((o) => { if (o.isMesh && o.geometry && !o.isInstancedMesh) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
-    this.props.forget(c.props);
-    c.group = null; c.built = false; c.trees = []; c.treeLod = -1;
+    c.group.traverse((o) => { if (o.isInstancedMesh) this.trashGeo(o); else if (o.isMesh && o.geometry) this.trashGeo(o.geometry); });   // thrown away a few at a time
+    if (c.propsIn) this.props.forget(c.props);
+    c.group = null; c.built = false; c.trees = []; c.treeLod = -1; c.nearBuilt = false; c.nearMeshes = []; c.propsIn = false;
   }
   // test hook: one tree of each species in a row (near models), for screenshots
   gallery(x, z, dx = 1, dz = 0, gap = 13) {

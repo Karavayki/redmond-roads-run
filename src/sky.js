@@ -68,7 +68,9 @@ export class Sky {
     this.hemi = new THREE.HemisphereLight(0xbcd4ff, 0x4a5a3a, 0.8); scene.add(this.hemi);
     scene.fog = new THREE.FogExp2(0xb8d4ea, 0.00042);
   }
-  setShadowSize(n) { if (!n) { this.sun.castShadow = false; return; } this.sun.castShadow = true; this.sun.shadow.mapSize.set(n, n); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
+  // Turning shadows on or off rebuilds every shader in the scene (a stall of seconds on some systems), so they are
+  // never switched off: the lowest setting keeps a tiny shadow map that is redrawn only twice a second.
+  setShadowSize(n) { this.slowShadow = !n; if (!n) n = 256; this.sun.castShadow = true; this.sun.shadow.autoUpdate = !this.slowShadow; this.sun.shadow.needsUpdate = true; this.sun.shadow.mapSize.set(n, n); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
   update(center, fogDensity) {
     const h = ((this.hour % 24) + 24) % 24;
     let i = 0; while (KEYS[i + 1][0] < h) i++;
@@ -93,6 +95,7 @@ export class Sky {
     this.hemi.color.copy(zen).lerp(K(0xffffff), 0.35); this.hemi.groundColor.copy(hor).multiplyScalar(0.35);
     this.hemi.color.lerp(K(0xc8ccd2), cl * 0.6); this.hemi.intensity = amb * 1.25 * (1 - 0.2 * cl) + fl * 2;
     this.scene.fog.color.copy(hor).lerp(zen, 0.15); const fg = this.scene.fog.color, lum = fg.r * 0.3 + fg.g * 0.55 + fg.b * 0.15; fg.lerp(K(0xffffff).multiplyScalar(lum * 0.92), cl * 0.75); this.scene.fog.density = fogDensity;
+    if (this.slowShadow) { const t = performance.now(); if (!(t - (this.shT || 0) < 500)) { this.shT = t; this.sun.shadow.needsUpdate = true; } }
     this.dome.position.copy(center);
     return { night, elev };
   }

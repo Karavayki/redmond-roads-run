@@ -138,6 +138,7 @@ check(ai.tc1 && ai.tc1.tc > 0 && ai.tc1.spin === 0 && ai.tc0.spin > 0, 'traction
 check(Math.abs(ai.air1.pitch) < 0.05 && Math.abs(ai.air1.roll) < 0.05 && ai.air0.pitch < 0.1, 'in the air the aids level the car; without them the nose drops', JSON.stringify([ai.air1, ai.air0]));
 check(ai.stuck1.back && ai.stuck1.onRoad && ai.stuck1.moved > 5 && !ai.stuck0.back, 'a car pinned with the throttle down goes back to a recent spot on the road', JSON.stringify([ai.stuck1, ai.stuck0]));
 
+
 // the detailed car: every body style builds with glass, a roof, four wheels touching the ground, stays within its
 // size, and is light enough to draw (pieces and triangles)
 const cm = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE; const out = [];
@@ -167,6 +168,24 @@ check(Object.keys(K6).length === 6 && !K6.clear.drops && K6.rain.drops && K6.sto
 check(wx.wetAfter60 > 0.6 && wx.wetAfterDry === 0, 'roads get wet in a minute of rain and dry out after it stops', `wet ${wx.wetAfter60} after a minute of rain, ${wx.wetAfterDry} five minutes after`);
 check(wx.flashAfterSnap === 0, 'starting a run in a storm leaves no lightning flash from before', `flash ${wx.flashAfterSnap}`);
 check(wx.wetGrip < wx.dry * 0.92, 'a wet road holds less in a hard turn', `${wx.dry} m/s2 dry, ${wx.wetGrip} wet`);
+
+// streaming without stalls: a 4 km drive at 70 mph through town and woods, one simulated frame at a time, with the
+// usual per-frame budget; no frame's map work may stall the game, nothing may be left half built, and no shader may
+// be compiled mid-drive (every one is prepared before the run starts)
+const st = await p.evaluate(() => { const r = window.__rr, w = r.world, R = w.R, cam = r.camera.position;
+  const route = []; let n = R.nearest(-3000, -600, 3000, (e) => e.code >= 2 && e.code <= 4 && e.len > 300 && !(e.fl & 2));
+  let x = n.px, z = n.pz, dx = n.dirx, dz = n.dirz;
+  for (let k = 0; k < 4000 / 0.5; k++) { const m = R.nearest(x + dx * 0.5, z + dz * 0.5, 40, (e) => e.code <= 6 && !(e.fl & 2)); if (m) { const d = m.dirx * dx + m.dirz * dz >= 0 ? 1 : -1; dx = m.dirx * d; dz = m.dirz * d; x = m.px + dx * 0.5; z = m.pz + dz * 0.5; } else { x += dx * 0.5; z += dz * 0.5; } route.push(x, z); }
+  const progs0 = r.renderer.info.programs.length, times = []; let frames = 0;
+  for (let i = 0; i < route.length; i += 1) {   // 0.5 m a step = 60 frames a second at 30 m/s
+    const t = performance.now(); w.update(route[2 * i] || x, route[2 * i + 1] || z, 3); times.push(performance.now() - t); frames++;
+    if (i % 240 === 0) { cam.set(route[2 * i] || x, w.T.H(route[2 * i] || x, route[2 * i + 1] || z) + 3, route[2 * i + 1] || z); r.renderer.render(r.scene, r.camera); }
+    if (2 * i >= route.length) break;
+  }
+  let settle = 0; while (w.busy && settle < 4000) { w.update(x, z, 3); settle++; }
+  times.sort((a, b) => a - b);
+  return { frames, p99: +times[Math.floor(times.length * 0.99)].toFixed(1), max: +times[times.length - 1].toFixed(1), over50: times.filter((v) => v > 50).length, settle, busy: w.busy, newPrograms: r.renderer.info.programs.length - progs0, stats: Object.fromEntries(Object.entries(w.stats || {}).map(([k, v]) => [k, +v[2].toFixed(0)])) }; });
+check(st.p99 < 12 && st.over50 <= 3 && !st.busy && st.newPrograms === 0, 'a long drive builds the map in small steps: no long stall, nothing left half built, no shader built mid-drive', `${st.frames} frames, 99% under ${st.p99} ms, longest ${st.max} ms, ${st.over50} over 50 ms (this machine draws in software and runs about 4 times slower than a laptop), ${st.newPrograms} shaders built mid-drive; slowest steps ${JSON.stringify(st.stats)}`);
 
 check(counts.hmin > 0 && counts.hmax < 260 && counts.hmax - counts.hmin > 40, 'lidar terrain decoded with real relief', `${counts.hmin.toFixed(1)}..${counts.hmax.toFixed(1)} m`);
 check(await p.isVisible('#menu'), 'main menu shows');

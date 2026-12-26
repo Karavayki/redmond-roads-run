@@ -297,6 +297,21 @@ async function boot() {
   $('#achbtn').onclick = () => $('#achs').classList.toggle('show');
   const placeShowcase = () => { if (state !== 'menu') return; const n = world.R.nearest(-2600, 380, 300, (e) => e.code >= 2 && e.code <= 4); if (n) car.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); };
   let starting = false;
+  // Build every shader before driving starts: a material seen for the first time mid-drive (a delivery beacon, its
+  // icon, the nitro flame, the far woods) would otherwise stop the game while the graphics driver compiles it, which
+  // can take seconds on some systems. Small stand-ins for the hidden or not-yet-made things are drawn once, off screen.
+  let warmed = false;
+  function warmShaders() {
+    if (warmed) return; warmed = true;
+    const g = new THREE.Group(), geo = new THREE.PlaneGeometry(0.01, 0.01), m4 = new THREE.Matrix4();
+    for (const m of Object.values(game.beaconMat || {})) g.add(new THREE.Mesh(geo, m));
+    for (const m of Object.values(game.icon || {})) g.add(new THREE.Sprite(m));
+    g.add(new THREE.Sprite(flame.material));
+    if (world.kit && world.kit.farMat) { const im = new THREE.InstancedMesh(geo, world.kit.farMat, 1); im.setMatrixAt(0, m4); im.setColorAt(0, new THREE.Color(1, 1, 1)); g.add(im); }   // as the far woods are drawn: per-tree tint
+    g.position.copy(camera.position).add(new THREE.Vector3(0, -50, 0));
+    scene.add(g); const t0 = performance.now(); renderer.compile(scene, camera); warmMs = Math.round(performance.now() - t0); scene.remove(g); geo.dispose();
+  }
+  let warmMs = 0;
   async function startRun(mode) {
     if (starting) return;                       // a second click while the first start is still running does nothing
     starting = true;
@@ -304,6 +319,7 @@ async function boot() {
     save.car = spec.id; game.persist();
     menu.classList.remove('show'); over.classList.remove('show'); pause.classList.remove('show'); $('#hud').classList.remove('hidden');
     if (weatherName === 'changing') weather.pick(); weather.snap(); car.wet = weather.wet;
+    warmShaders();
     traffic.clear(); game.start(mode, car); traffic.fill(car.x, car.z); camYaw = car.yaw; camPos.set(car.x, car.y + 5, car.z);
     for (let i = 0; i < 3; i++) world.update(car.x, car.z, 40);
     state = 'play'; hud.setHood(''); 
@@ -326,8 +342,9 @@ async function boot() {
   function simulate(dt) {
     const inp = state === 'play' ? input.read() : { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
     acc += dt; let n = 0;
-    while (acc >= STEP && n < 8) { car.step(STEP, inp); acc -= STEP; n++; }
-    if (n === 8) acc = 0;
+    // the car keeps real time through slow frames (up to a quarter second), so a slow frame never turns into slow motion
+    while (acc >= STEP && n < 30) { car.step(STEP, inp); acc -= STEP; n++; }
+    if (n === 30) acc = 0;
     const ev = car.events.splice(0); traffic.update(dt, car, ev);
     for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); }
     if (state === 'play') { game.onEvents(ev); game.update(dt); if (game.state === 'over') state = 'over'; }
@@ -354,7 +371,7 @@ async function boot() {
   }
   function frame(now) {
     if (window.__rr && window.__rr.paused) { last = now; requestAnimationFrame(frame); return; }
-    const rawDt = (now - last) / 1000, dt = Math.min(0.05, rawDt); last = now;
+    const rawDt = (now - last) / 1000, dt = Math.min(0.25, rawDt); last = now;
     input.poll();
     U.uTime.value = now / 1000;
     if (state === 'play' || state === 'menu' || state === 'over') {
@@ -389,7 +406,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) car.step(STEP, I); const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };
