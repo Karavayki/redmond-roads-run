@@ -132,6 +132,24 @@ export class WaterIndex {
       for (let a = Math.floor(x0 / C); a <= Math.floor(x1 / C); a++) for (let b = Math.floor(z0 / C); b <= Math.floor(z1 / C); b++) { const key = a * 100003 + b; let l = this.grid.get(key); if (!l) this.grid.set(key, l = []); l.push(i); }
     });
   }
+  // what at() would say anywhere in the box [x0, x1] x [z0, z1]: 'dry' (no water anywhere in it), 'wet' (all of it in
+  // one water) or 'edge' (a shore crosses it: ask point by point). One pass over the nearby shores per box, instead
+  // of one per point, which for a long shoreline was most of the cost of placing grass
+  boxState(x0, z0, x1, z1) {
+    const seen = this._seen || (this._seen = new Set()); seen.clear();
+    const cross = (R) => { for (let k = 0, m = R.length / 2, j = m - 1; k < m; j = k++) { const ax = R[2 * j], az = R[2 * j + 1], bx = R[2 * k], bz = R[2 * k + 1];
+      if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(az, bz) < z0 || Math.min(az, bz) > z1) continue;
+      const sd = (qx, qz) => (bx - ax) * (qz - az) - (bz - az) * (qx - ax), s1 = sd(x0, z0), s2 = sd(x1, z0), s3 = sd(x0, z1), s4 = sd(x1, z1);
+      if (Math.min(s1, s2, s3, s4) <= 0 && Math.max(s1, s2, s3, s4) >= 0) return true; } return false; };
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    for (let a = Math.floor(x0 / this.C); a <= Math.floor(x1 / this.C); a++) for (let b = Math.floor(z0 / this.C); b <= Math.floor(z1 / this.C); b++) {
+      const l = this.grid.get(a * 100003 + b); if (!l) continue;
+      for (const i of l) { if (seen.has(i)) continue; seen.add(i); const w = this.polys[i], bb = w.bb; if (bb[0] > x1 || bb[2] < x0 || bb[1] > z1 || bb[3] < z0) continue;
+        if (cross(w.ext) || w.holes.some(cross)) return 'edge';
+        if (inRing(w.ext, cx, cz) && !w.holes.some((h) => inRing(h, cx, cz))) return 'wet'; }
+    }
+    return 'dry';
+  }
   at(x, z) {
     const l = this.grid.get(Math.floor(x / this.C) * 100003 + Math.floor(z / this.C)); if (!l) return null;
     for (const i of l) {

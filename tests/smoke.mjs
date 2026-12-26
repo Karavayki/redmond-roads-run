@@ -85,6 +85,18 @@ const imp = await ev(() => { const r = window.__rr, T = r.THREE, R = r.renderer,
   R.setRenderTarget(prev); R.setClearColor(cc, ca); t2.dispose(); basic.dispose(); cardMat.dispose(); return res; });
 check(imp.every(([up, down]) => up > 0.35 && up > down + 0.1), 'far tree cards show their trees upright, matching each tree\'s outline', JSON.stringify(imp));
 
+// grass placing: each tile looks once at which roads can reach it and whether a shore crosses it, then tests its
+// blades against those alone; it must give exactly the blades that testing every blade against everything gives,
+// in less time
+const gt = await ev(() => { const g = window.__rr.grass, spots = [[-3399, 875], [-3000, -600], [0, 0], [1200, 1800], [-1500, 2500], [2500, -1500], [-3282, 160], [500, -2500]];
+  const run = (plain) => { const keep = g.tiles; g.tiles = new Map(); let h = 0, n = 0; const t0 = performance.now();
+    for (const [sx, sz] of spots) for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) for (const f of [false, true]) {
+      const t = g.tile(Math.floor(sx / 8) + a, Math.floor(sz / 8) + b, f, plain); n += t.ks.length;
+      for (let i = 0; i < t.mats.length; i++) h = (h * 31 + Math.round(t.mats[i] * 1000)) | 0; for (let i = 0; i < t.cols.length; i++) h = (h * 7 + Math.round(t.cols[i] * 1e4)) | 0; for (const k of t.ks) h = (h * 17 + k) | 0; }
+    g.tiles = keep; return { h, n, ms: performance.now() - t0 }; };
+  run(false); const a = run(true), b = run(false); return { same: a.h === b.h && a.n === b.n, blades: b.n, plainMs: Math.round(a.ms), fastMs: Math.round(b.ms) }; });
+check(gt.same && gt.blades > 10000 && gt.fastMs < gt.plainMs, 'grass tiles give the same blades with one look per tile at nearby roads and shores, in less time', JSON.stringify(gt));
+
 const inB = await ev(() => { const W = window.__rr.world, B = W.B, tl = W.trees, t = tl.t, tmp = []; let trees = 0, n = 0;
   for (let i = 0; i < t.nz; i += 3) for (let j = 0; j < t.nx; j += 3) { if (!tl.mask[i * t.nx + j]) continue; tmp.length = 0; tl.cellTrees(i, j, tmp); for (let q = 0; q < tmp.length; q += 4) { n++; if (B.insideAny(tmp[q], tmp[q + 1], null)) trees++; } }
   for (let q = 0; q < tl.real.length; q += 4) { n++; if (B.insideAny(tl.real[q], tl.real[q + 1], null)) trees++; }

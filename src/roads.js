@@ -64,7 +64,7 @@ export class Roads {
         e.deckY[k] = Math.max(e.ya + (e.yb - e.ya) * (e.cum[k] / Math.max(1, e.len)), g);
       }
     }
-    this.driveable = (e) => e.code <= 6;
+    this.driveable = (e) => e.code <= 6; this.within7 = (e) => e.code <= 7;
     this.anyRoad = (e) => e.code <= 8;
   }
   // The median of a divided road is drawn as two halves, one by each carriageway, each out to the half-width the
@@ -124,10 +124,46 @@ export class Roads {
     const cum = e.cum; let k = 0; while (k < cum.length - 2 && cum[k + 1] < s) k++;
     const L = cum[k + 1] - cum[k] || 1; return this.sideAt(e, k, Math.min(1, Math.max(0, (s - cum[k]) / L)), out);
   }
+  // the furthest any edge of the road reaches from its centre line, anywhere along it (kept per side table: medians
+  // are only ever cut back in place, which keeps it an upper bound, and a rounded bend brings a new table)
+  widest(e) {
+    const S = e.side; if (!S) return e.w / 2;
+    if (e._wideOf !== S) { let m = 0; for (let i = 0; i < S.length; i++) if (S[i] > m) m = S[i]; e._wide = m; e._wideOf = S; }
+    return e._wide;
+  }
+  // The roads that can matter anywhere in the box [x0, x1] x [z0, z1]: every road whose widest edge (plus pad), drawn
+  // blacktop search reach (the width plus 8 m, as drawnY looks) or junction disc (plus pad) comes near the box. Any
+  // other road gives nothing to blocks() with a margin up to pad or to drawnY() anywhere in the box, so a caller
+  // placing many points in it (grass blades) can hand them this set and skip the rest. Returns a Set of edges.
+  nearBox(x0, z0, x1, z1, pad, out = new Set()) {
+    out.clear();
+    const c0 = Math.floor((x0 - 64 - this.gx0) / CELL), c1 = Math.floor((x1 + 64 - this.gx0) / CELL), r0 = Math.floor((z0 - 64 - this.gz0) / CELL), r1 = Math.floor((z1 + 64 - this.gz0) / CELL);
+    const box = (px, pz) => Math.hypot(Math.max(x0 - px, 0, px - x1), Math.max(z0 - pz, 0, pz - z1));
+    for (let cz = r0; cz <= r1; cz++) for (let cx = c0; cx <= c1; cx++) {
+      const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
+      for (let i = 0; i < l.length; i += 2) {
+        const e = this.edges[l[i]]; if (out.has(e)) continue;
+        const k = l[i + 1], p = e.pts, reach = Math.min(64, Math.max(this.widest(e) + pad, e.w + 8));
+        const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
+        // distance from the piece to the box: zero if they cross, otherwise the least of the ends to the box and the
+        // box's corners to the piece
+        let d = Math.min(box(ax, az), box(bx, bz));
+        if (d > 0) { const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-9;
+          for (const [qx, qz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) { let t = ((qx - ax) * dx + (qz - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t; d = Math.min(d, Math.hypot(qx - ax - dx * t, qz - az - dz * t)); }
+          if (Math.max(ax, bx) >= x0 && Math.min(ax, bx) <= x1 && Math.max(az, bz) >= z0 && Math.min(az, bz) <= z1) { const ccw = (qx, qz) => Math.sign((bx - ax) * (qz - az) - (bz - az) * (qx - ax)); const sg = [ccw(x0, z0), ccw(x1, z0), ccw(x0, z1), ccw(x1, z1)]; if (Math.min(...sg) <= 0 && Math.max(...sg) >= 0) d = 0; } }
+        if (d < reach) { out.add(e); continue; }
+        for (const ni of [e.a, e.b]) { const r = this.junctionR(ni); if (r > 0 && box(this.nodes[2 * ni], this.nodes[2 * ni + 1]) < r + pad) { out.add(e); break; } }
+      }
+    }
+    return out;
+  }
   // Is (x, z) on a drivable surface (a carriageway or a junction), with a margin? Returns what it is on, or null.
   // Medians wide enough to stand on (1.6 m or more) are not drivable.
-  blocks(x, z, margin = 0.5, filter = (e) => e.code <= 7) {
-    const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL);
+  blocks(x, z, margin = 0.5, filter = this.within7) {
+    // called for every grass blade, road-edge piece and wheel, so far pieces are turned away before their widths are
+    // looked up: a point further across than the road's widest edge anywhere along it can't be on it; and each road's
+    // junction discs are tried once per call, not once per piece of it
+    const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL), stamp = this._bstamp = (this._bstamp || 0) + 1;
     const sd = this._bsd || (this._bsd = [0, 0, 0, 0]); let best = null;
     for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
       const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
@@ -135,18 +171,20 @@ export class Roads {
         const ei = l[i], k = l[i + 1], e = this.edges[ei]; if (!filter(e)) continue;
         const p = e.pts, ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
         const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz); if (L < 0.05) continue;
-        const ux = dx / L, uz = dz / L;
-        const al = (x - ax) * ux + (z - az) * uz; if (al < -0.01 || al > L + 0.01) continue;
-        const t = al / L; this.sideAt(e, k, t, sd);
-        const across = (x - ax) * -uz + (z - az) * ux;
-        const op = e._op || this.openings(e), sAt = e.cum[k] + al, open = (op[0] && sAt < op[0]) || (op[1] && e.len - sAt < op[1]);
-        const medL = sd[0] - sd[1] >= 1.6 && !open ? sd[1] : sd[0], medR = sd[2] - sd[3] >= 1.6 && !open ? sd[3] : sd[2];
-        if (across > -medL - margin && across < medR + margin) {
-          const depth = Math.min(across + medL + margin, medR + margin - across);
-          if (!best || depth > best.depth) best = { kind: 'road', e, ei, k, t, across, depth, ux, uz, out: across < 0 ? -(sd[1] + margin) : sd[3] + margin, px: ax + ux * al, pz: az + uz * al };
+        const ux = dx / L, uz = dz / L, al = (x - ax) * ux + (z - az) * uz; if (al < -0.01 || al > L + 0.01) continue;
+        const across = (x - ax) * -uz + (z - az) * ux, wide = this.widest(e) + margin;
+        if (across > -wide && across < wide) {
+          const t = al / L; this.sideAt(e, k, t, sd);
+          const op = e._op || this.openings(e), sAt = e.cum[k] + al, open = (op[0] && sAt < op[0]) || (op[1] && e.len - sAt < op[1]);
+          const medL = sd[0] - sd[1] >= 1.6 && !open ? sd[1] : sd[0], medR = sd[2] - sd[3] >= 1.6 && !open ? sd[3] : sd[2];
+          if (across > -medL - margin && across < medR + margin) {
+            const depth = Math.min(across + medL + margin, medR + margin - across);
+            if (!best || depth > best.depth) best = { kind: 'road', e, ei, k, t, across, depth, ux, uz, out: across < 0 ? -(sd[1] + margin) : sd[3] + margin, px: ax + ux * al, pz: az + uz * al };
+          }
         }
-        for (const ni of [e.a, e.b]) {   // junction and dead-end discs (junctionR is 0 where none is drawn)
-          const r = this.junctionR(ni) + margin, nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1], d = Math.hypot(x - nx, z - nz);
+        if (e._bst === stamp) continue; e._bst = stamp;
+        for (let q = 0; q < 2; q++) {   // junction and dead-end discs (junctionR is 0 where none is drawn)
+          const ni = q ? e.b : e.a, r = this.junctionR(ni) + margin, nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1], d = Math.hypot(x - nx, z - nz);
           if (r > margin && d < r && (!best || r - d > best.depth)) best = { kind: 'junction', ni, d, r, depth: r - d, nx, nz };
         }
       }
@@ -175,7 +213,7 @@ export class Roads {
   // Height of the topmost road surface as it is drawn at (x, z): the ribbon triangles and junction discs, exactly
   // as the meshes are built. Surfaces more than `above` over yHint are ignored, so a car under a bridge stays
   // under it. Returns null where no road is drawn.
-  drawnY(x, z, yHint = Infinity, above = 1.6, noDecks = false, noBanks = false) {   // noDecks: leave bridge decks out; noBanks: blacktop only
+  drawnY(x, z, yHint = Infinity, above = 1.6, noDecks = false, noBanks = false, only = null) {   // noDecks: leave bridge decks out; noBanks: blacktop only; only: a set of the roads to try (from nearBox)
     const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL);
     let best = -Infinity; const seen = this._seen || (this._seen = new Set()); seen.clear();
     const T = this.T, lim = yHint + above;
@@ -190,7 +228,7 @@ export class Roads {
       const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
       for (let i = 0; i < l.length; i += 2) {
         const ei = l[i]; if (seen.has(ei)) continue; seen.add(ei);
-        const e = this.edges[ei]; if (noDecks && (e.fl & 2)) continue;
+        const e = this.edges[ei]; if ((noDecks && (e.fl & 2)) || (only && !only.has(e))) continue;
         const p = e.pts; let near = false;
         for (let k = 0; k < p.length / 2 - 1 && !near; k++) {
           const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];

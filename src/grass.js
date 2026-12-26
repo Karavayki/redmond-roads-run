@@ -67,20 +67,24 @@ export class Grass {
   // One tile's blades, worked out once and kept, in the order of their hash index (so a far tile takes the first few,
   // a near tile more). The short filler blades between the tufts are a second set, built only for tiles by the camera.
   // Moving onto the next tile only builds the new tiles, a few milliseconds' worth per frame.
-  tile(tx, tz, filler) {
-    const key = tx + ',' + tz + (filler ? 'f' : ''); let t = this.tiles.get(key); if (t) return t;
+  tile(tx, tz, filler, plain = false) {   // plain: every blade through every test, no whole-tile looks (kept for the check)
+    const key = tx + ',' + tz + (filler ? 'f' : ''); let t = plain ? null : this.tiles.get(key); if (t) return t;
     const W = this.W, mats = [], cols = [], ks = [];
     const k0 = filler ? 230 : 0, k1 = filler ? 380 : 230;
+    // one look for the whole tile first: which roads can reach it (its blades are tested against those alone, none at
+    // all if no road comes near) and whether a shore crosses it; most of the cost of building grass was these tests
+    const bx0 = tx * TILE - 0.5, bz0 = tz * TILE - 0.5, bx1 = bx0 + TILE + 1, bz1 = bz0 + TILE + 1, near = plain ? null : W.R.nearBox(bx0, bz0, bx1, bz1, 3.0, this.nearSet || (this.nearSet = new Set())), clear = !plain && near.size === 0,
+      onNear = plain ? W.R.within7 : this.onNear || (this.onNear = (e) => e.code <= 7 && this.nearSet.has(e)), wet = plain ? 'edge' : W.water.boxState(bx0, bz0, bx1, bz1);
     for (let k = k0; k < k1; k++) {
       const x = (tx + hashInt(tx * 31 + k, tz * 17)) * TILE, z = (tz + hashInt(tx * 13, tz * 29 + k)) * TILE;
       const gk = this.grassAt(x, z); if (gk < 0) continue;
       // cheapest tests first
-      if (W.R.blocks(x, z, 0.15) || W.B.insideAny(x, z, null)) continue;
-      if (W.R.drawnY(x, z, W.T.H(x, z) + 1.5, 3, false, true) !== null) continue;   // nothing on a paved median or other drawn blacktop
+      if ((!clear && W.R.blocks(x, z, 0.15, onNear)) || W.B.insideAny(x, z, null)) continue;
+      if (!clear && W.R.drawnY(x, z, W.T.H(x, z) + 1.5, 3, false, true, near) !== null) continue;   // nothing on a paved median or other drawn blacktop
       if (W.SW.near(x, z, 0.15, true)) continue;
-      if (!this.exact && W.water.at(x, z)) continue;   // only spots taken from a green cell nearby can be in water
+      if (!this.exact && wet !== 'dry' && (wet === 'wet' || W.water.at(x, z))) continue;   // only spots taken from a green cell nearby can be in water
       // taller on verges by the road, short mown lawn by buildings, in between elsewhere; filler blades are short
-      const hr = hashInt(k * 7 + tx, tz * 3), verge = !filler && !!W.R.blocks(x, z, 3.0), lawn = !filler && !verge && !!W.B.collide(x, z, 6, null);
+      const hr = hashInt(k * 7 + tx, tz * 3), verge = !filler && !clear && !!W.R.blocks(x, z, 3.0, onNear), lawn = !filler && !verge && !!W.B.collide(x, z, 6, null);
       const hgt = filler ? 0.06 + 0.07 * hr : verge ? 0.3 + 0.28 * hr : lawn ? 0.09 + 0.08 * hr : 0.16 + 0.2 * hr;
       const wide = (filler ? 1.3 : 0.8) + 0.5 * hashInt(tz, k * 5 + tx), rot = hashInt(tx, k * 11 + tz) * Math.PI * 2;
       this.q.setFromAxisAngle(this.v.set(0, 1, 0), rot); this.s.set(wide, hgt, wide);
@@ -91,6 +95,7 @@ export class Grass {
       ks.push(k);
     }
     t = { mats: new Float32Array(mats), cols: new Float32Array(cols), ks };
+    if (plain) return t;
     if (this.tiles.size > 900) this.tiles.clear();
     this.tiles.set(key, t); return t;
   }
