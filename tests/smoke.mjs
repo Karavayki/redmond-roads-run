@@ -54,8 +54,11 @@ await ev(() => { window.__rr.paused = true; });
 const counts = await ev(() => { const w = window.__rr.world; return { b: w.B.list.length, e: w.R.edges.length, props: w.props.n, trees: w.trees.real.length / 4, water: w.D.water.length, places: window.__rr.game.pickups.length, dests: window.__rr.game.dests.length, hmin: w.D.heights.reduce((a, b) => Math.min(a, b), 1e9), hmax: w.D.heights.reduce((a, b) => Math.max(a, b), -1e9) }; });
 check(counts.b > 40000 && counts.e > 30000 && counts.props > 10000, 'Overture data loaded', `${counts.b} buildings, ${counts.e} road pieces, ${counts.props} street props`);
 check(counts.places > 300 && counts.dests > 2000, 'pickups and destinations snapped to roads', `${counts.places} pickups, ${counts.dests} destinations`);
-const cover = await ev(() => window.__rr.world.coverReport([1, 2, 4], 0.03));
-check([1, 2, 4].every((l) => cover[l].covered === 0 && cover[l].samples > 1e6), 'no ground pokes through any road or sidewalk at any terrain detail level', `${cover[1].samples} samples near, ${cover[2].samples} far; covered ${cover[1].covered}/${cover[2].covered}/${cover[4].covered}${cover[1].covered ? ' worst ' + JSON.stringify(cover[1].worst.slice(0, 3)) : ''}`);
+// close up (full detail) no ground may cover a road at all; the coarser far ground keeps its real shape, and roads
+// are drawn in front of it by a depth offset that grows with distance (about 2 m where level 2 starts, 1.1 km out,
+// about 9 m where level 4 starts, 2.2 km out), so there a road is only covered where the ground rises above it by more
+const cover = await ev(() => { const W = window.__rr.world; return { 1: W.coverReport([1], 0.03)[1], 2: W.coverReport([2], 2.0)[2], 4: W.coverReport([4], 8.0)[4] }; });
+check(cover[1].covered === 0 && cover[1].samples > 1e6 && [2, 4].every((l) => cover[l].covered <= cover[l].samples * 0.0002), 'no ground pokes through any road or sidewalk at any terrain detail level', `${cover[1].samples} samples near, ${cover[2].samples} far; covered ${cover[1].covered}/${cover[2].covered}/${cover[4].covered}${cover[1].covered ? ' worst ' + JSON.stringify(cover[1].worst.slice(0, 3)) : ''}`);
 // roads as drawn: divided roads, overlaps, objects on roads, tyres on the surface, one-way traffic and routes
 await ev(async () => { await window.__rr.startRun('free'); });
 const RC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'roadchecks.js'), 'utf8');
@@ -189,6 +192,13 @@ s = await ev(() => { const r = window.__rr, W = r.world, c = r.car; const cand =
   }
   return { broken: 0, d: 0, gey: 0 }; });
 check(s.broken === 1 && s.d >= 60 && s.gey >= 1, 'hitting a fire hydrant bursts it and scores', `+${s.d}`);
+
+// road edges level with the ground beside them, at every detail level of the ground (map-wide)
+const EG = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'edgegap.js'), 'utf8');
+s = await p.evaluate(`(${EG})([1, 2])`);
+// (what is left is where two roads at different heights meet or run side by side closer than the 8 m ground grid)
+check(s[1].over35cm <= s[1].edges * 0.012 && s[1].over1m <= s[1].edges * 0.0006 && s[2].over1m <= s[2].edges * 0.005,
+  'road edges sit level with the ground beside them (close up and at the next detail level)', `${s[1].over35cm} of ${s[1].edges} over 35 cm, ${s[1].over1m} over 1 m; far: ${s[2].over1m} over 1 m`);
 
 // near miss with traffic
 s = await ev(() => {

@@ -130,7 +130,7 @@ async function boot() {
   const SK = 1600; const skPos = new Float32Array(SK * 4 * 3), skA = new Float32Array(SK * 4); const skIdx = [];
   for (let i = 0; i < SK; i++) skIdx.push(4 * i, 4 * i + 2, 4 * i + 1, 4 * i + 1, 4 * i + 2, 4 * i + 3);
   const skGeo = new THREE.BufferGeometry(); skGeo.setAttribute('position', new THREE.BufferAttribute(skPos, 3)); skGeo.setAttribute('a', new THREE.BufferAttribute(skA, 1)); skGeo.setIndex(skIdx);
-  const skids = new THREE.Mesh(skGeo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  const skids = new THREE.Mesh(skGeo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -24,
     vertexShader: 'attribute float a; varying float vA; void main(){ vA = a; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'varying float vA; void main(){ gl_FragColor = vec4(0.02, 0.02, 0.02, vA * 0.55); }' }));
   skids.frustumCulled = false; scene.add(skids); let skI = 0; const lastW = [null, null];

@@ -15,7 +15,7 @@ export class World {
   constructor(D, scene, landTex) {
     this.D = D; this.scene = scene;
     this.fitted = /[?&]nofit/.test(location.search) ? 0 : fitTerrainToRoads(D.heights, D.meta.terrain, D.roads.edges);   // before anything reads the ground (?nofit: raw lidar, for comparison)
-    this.T = new Terrain(D); this.R = new Roads(D, this.T); this.seated = /[?&]nofit/.test(location.search) ? 0 : seatRoads(this.T, this.R); this.B = new Buildings(D, this.T);
+    this.T = new Terrain(D); this.R = new Roads(D, this.T); this.seated = /[?&]nofit/.test(location.search) ? 0 : seatRoads(this.T, this.R, D.water || []); this.B = new Buildings(D, this.T);
     this.trees = new Trees(D, this.T); // no trunk on a road or inside a building
     this.trees.setBlock((x, z) => !!this.R.blocks(x, z, 0.9) || !!this.B.insideAny(x, z, null)); this.water = new WaterIndex(D.water);
     this.props = new Props(D, this.T, this.R, scene, this.B); this.SW = new Sidewalks(D, this.T, this.R);
@@ -72,7 +72,7 @@ export class World {
     const t0 = performance.now(); const vd = this.viewDist;
     for (const c of this.chunks) {
       const d = Math.hypot(c.cx - cx, c.cz - cz);
-      const lod = d < 800 ? 1 : d < 1700 ? 2 : d < 3200 ? 4 : 8;
+      const lod = d < 1100 ? 1 : d < 2200 ? 2 : d < 3600 ? 4 : 8;   // full detail wherever roads are seen up close
       if (lod !== c.lod) {
         const g = this.T.chunkGeometry(c.ci * CH, c.cj * CH, CH, lod);
         if (c.terrain) { c.terrain.geometry.dispose(); c.terrain.geometry = g; } else { c.terrain = new THREE.Mesh(g, this.mats.ground); c.terrain.receiveShadow = true; this.terrainGroup.add(c.terrain); }

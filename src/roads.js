@@ -468,14 +468,16 @@ export class Roads {
 // junction and dead-end discs: the same asphalt as the road (colour and grain), so a turning circle beyond
 // the end of a road reads as road, not as a dark patch
 export function junctionMaterial() {
-  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  // drawn a little in front of the ground: the offset grows with distance (under 1 cm within 50 m, about 2 m at 1.1 km,
+  // where the ground's next detail level starts), so the coarser far ground never hides a road that sits level with the detailed ground
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -16 });
   return patch(m, { colorFrag: /* glsl */`
       float n = fbm(vWP.xz * 0.35);
       diffuseColor.rgb = vec3(0.075, 0.078, 0.085) * (0.85 + 0.3 * n);`,
     emissive: 'totalEmissiveRadiance += lampLight(vWP) * (diffuseColor.rgb * 3.0 + 0.3);' });   // street lamps, as on the road
 }
 export function roadMaterial() {
-  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -20 });   // in front of junction discs and the ground
   return patch(m, {
     vert: 'attribute vec4 aInfo; attribute vec4 aEdge; varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv;',
     frag: 'varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv;\nfloat band(float x, float c, float w){ return 1.0 - smoothstep(w*0.5, w*0.5 + 0.06, abs(x - c)); }',

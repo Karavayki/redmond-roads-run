@@ -65,38 +65,103 @@ export function fitTerrainToRoads(heights, t, edges) {
   return moved;
 }
 
-// Second pass, once the road ribbons exist: any ground node that a road quad overlaps (or that is one cell
-// from it) is lowered to just under the drawn road there, so no terrain triangle can poke through between
-// ribbon vertices. Only moves nodes down, and only by the few cm to tens of cm that are needed.
-export function seatRoads(T, R) {
-  const nx = T.nx, nz = T.nz, c = T.cell, h = T.h; let lowered = 0;
-  const lower = (k, y) => { if (h[k] > y) { h[k] = y; lowered++; } };
-  // every ribbon first, all from the same ground; lowering the ground under one road before the next road's ribbon
+// Second pass, once the road ribbons exist: the ground near every road takes the road's own height, so the drawn
+// road always meets the ground right beside it. A grid node under a road goes just under the road surface there
+// (so no terrain triangle pokes through between ribbon vertices), a node within one cell of a road edge goes just
+// under that edge, and nodes further out blend back to the fitted ground over two more cells (a gentle bank where a
+// road is truly raised or cut in).
+// Where roads are close, the nearest one decides; under two roads, the lower. Ground is never raised in a river,
+// creek or lake beside a road, or near a bridge deck. Last, any ground still above a road surface between grid
+// nodes is pressed down under it. Bridges and tunnels are left alone.
+export function seatRoads(T, R, water = []) {
+  const nx = T.nx, nz = T.nz, c = T.cell, h = T.h, N = nx * nz, DROP = 0.08, BLEND = 2 * c;
+  // every ribbon first, all from the same ground; changing the ground under one road before the next road's ribbon
   // is built would set roads that meet at different heights (a step at the junction)
   for (const e of R.edges) if (e.code <= 7 && !(e.fl & 3)) R.ribbon(e);
+  const best = new Float32Array(N).fill(1e9), tgt = new Float32Array(N), noRaise = new Uint8Array(N);
+  const offer = (k, d, y) => {   // d: distance outside the road (0 under it); y: height for that node
+    if (d < best[k] - 1e-3 || (d < 1e-3 && best[k] < 1e-3 && y < tgt[k])) { best[k] = d; tgt[k] = y; }
+  };
+  // visit the grid nodes near one quad of a ribbon (corners [L0, R0, L1, R1]) with their distance outside it and
+  // the road height at their nearest point on it
+  const nearQuad = (q, reach, fn) => {
+    const m0x = (q[0][0] + q[1][0]) / 2, m0z = (q[0][2] + q[1][2]) / 2, m1x = (q[2][0] + q[3][0]) / 2, m1z = (q[2][2] + q[3][2]) / 2;
+    let ux = m1x - m0x, uz = m1z - m0z; const ul = Math.hypot(ux, uz); if (ul < 0.05) return;   // a repeated point: no quad
+    ux /= ul; uz /= ul;
+    const hw0 = Math.hypot(q[1][0] - q[0][0], q[1][2] - q[0][2]) / 2 || 0.5, hw1 = Math.hypot(q[3][0] - q[2][0], q[3][2] - q[2][2]) / 2 || 0.5;
+    const rr = Math.max(hw0, hw1) + reach;
+    const j0 = Math.max(0, Math.floor((Math.min(m0x, m1x) - rr - T.x0) / c)), j1 = Math.min(nx - 1, Math.ceil((Math.max(m0x, m1x) + rr - T.x0) / c));
+    const i0 = Math.max(0, Math.floor((Math.min(m0z, m1z) - rr - T.z0) / c)), i1 = Math.min(nz - 1, Math.ceil((Math.max(m0z, m1z) + rr - T.z0) / c));
+    for (let i = i0; i <= i1; i++) for (let jj = j0; jj <= j1; jj++) {
+      const x = T.x0 + jj * c, z = T.z0 + i * c, al = (x - m0x) * ux + (z - m0z) * uz;
+      const a = Math.min(1, Math.max(0, al / ul)), hw = hw0 + (hw1 - hw0) * a, cr = (x - m0x) * -uz + (z - m0z) * ux;
+      // past the quad's ends the distance grows, so the quad that a node is level with always wins
+      const d = Math.max(0, Math.abs(cr) - hw) + Math.max(0, -al, al - ul); if (d > reach) continue;
+      const b = Math.min(1, Math.max(0, (cr / hw + 1) / 2));
+      fn(i * nx + jj, d, (q[0][1] * (1 - b) + q[1][1] * b) * (1 - a) + (q[2][1] * (1 - b) + q[3][1] * b) * a);
+    }
+  };
   for (const e of R.edges) {
-    if (e.code > 7 || (e.fl & 3)) continue;
+    if (e.code > 7 || (e.fl & 1)) continue;
     const { L, Rr } = R.ribbon(e);
     for (let j = 0; j < L.length - 1; j++) {
       const q = [L[j], Rr[j], L[j + 1], Rr[j + 1]];
-      let ax = Infinity, az = Infinity, bx = -Infinity, bz = -Infinity, ymin = Infinity;
-      for (const v of q) { ax = Math.min(ax, v[0]); bx = Math.max(bx, v[0]); az = Math.min(az, v[2]); bz = Math.max(bz, v[2]); ymin = Math.min(ymin, v[1]); }
-      const j0 = Math.max(0, Math.floor((ax - T.x0) / c) - 1), j1 = Math.min(nx - 1, Math.ceil((bx - T.x0) / c) + 1);
-      const i0 = Math.max(0, Math.floor((az - T.z0) / c) - 1), i1 = Math.min(nz - 1, Math.ceil((bz - T.z0) / c) + 1);
-      // road height at the node's spot on the quad (clamped to the quad), by bilinear blend of its corners
-      const m0 = [(q[0][0] + q[1][0]) / 2, (q[0][2] + q[1][2]) / 2], m1 = [(q[2][0] + q[3][0]) / 2, (q[2][2] + q[3][2]) / 2];
-      let ux = m1[0] - m0[0], uz = m1[1] - m0[1]; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
-      const hw = Math.hypot(q[1][0] - q[0][0], q[1][2] - q[0][2]) / 2 || 1;
-      for (let i = i0; i <= i1; i++) for (let jj = j0; jj <= j1; jj++) {
-        const x = T.x0 + jj * c, z = T.z0 + i * c;
-        const a = Math.min(1, Math.max(0, ((x - m0[0]) * ux + (z - m0[1]) * uz) / ul));
-        const b = Math.min(1, Math.max(0, (((x - m0[0]) * -uz + (z - m0[1]) * ux) / hw + 1) / 2));
-        const y = (q[0][1] * (1 - b) + q[1][1] * b) * (1 - a) + (q[2][1] * (1 - b) + q[3][1] * b) * a;
-        lower(i * nx + jj, y - 0.08);
-      }
+      if (e.fl & 2) nearQuad(q, c + BLEND, (k) => { noRaise[k] = 1; });   // a bridge deck: the ground by it is never raised
+      else nearQuad(q, c + BLEND, (k, d, y) => offer(k, d, y - DROP));
     }
   }
-  return lowered;
+  // rivers, creeks and lakes: no raising beside a road (under the road itself the ground is the road's)
+  const inPoly = (ext, x, z) => { let ins = false; for (let a = 0, b = ext.length - 2; a < ext.length; b = a, a += 2) { const ya = ext[a + 1], yb = ext[b + 1]; if ((ya > z) !== (yb > z) && x < (ext[b] - ext[a]) * (z - ya) / (yb - ya) + ext[a]) ins = !ins; } return ins; };
+  const wl = water.filter((w) => w.kind === 2 || w.kind === 3).map((w) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; const e = w.ext;
+    for (let k = 0; k < e.length; k += 2) { x0 = Math.min(x0, e[k]); x1 = Math.max(x1, e[k]); z0 = Math.min(z0, e[k + 1]); z1 = Math.max(z1, e[k + 1]); }
+    return { ext: e, bb: [x0, z0, x1, z1] };
+  });
+  // nodes within a cell of a shore or bank count too: their ground triangles reach into the water
+  for (const w of wl) { const e = w.ext; for (let a = 0, b = e.length - 2; a < e.length; b = a, a += 2) {
+    const ax = e[b], az = e[b + 1], bx = e[a], bz = e[a + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-6;
+    const j0 = Math.max(0, Math.floor((Math.min(ax, bx) - c - T.x0) / c)), j1 = Math.min(nx - 1, Math.ceil((Math.max(ax, bx) + c - T.x0) / c));
+    const i0 = Math.max(0, Math.floor((Math.min(az, bz) - c - T.z0) / c)), i1 = Math.min(nz - 1, Math.ceil((Math.max(az, bz) + c - T.z0) / c));
+    for (let i = i0; i <= i1; i++) for (let jj = j0; jj <= j1; jj++) { const k = i * nx + jj; if (best[k] > c + BLEND || noRaise[k]) continue;
+      const x = T.x0 + jj * c, z = T.z0 + i * c; let t = ((x - ax) * dx + (z - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      if ((x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 <= c * c) noRaise[k] = 1; }
+  } }
+  const inWater = (k) => { const x = T.x0 + (k % nx) * c, z = T.z0 + Math.floor(k / nx) * c; for (const w of wl) { const b = w.bb; if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue; if (inPoly(w.ext, x, z)) return true; } return false; };
+  let moved = 0;
+  for (let k = 0; k < N; k++) {
+    const d = best[k]; if (d > c + BLEND) continue;
+    // under a road and within one cell of its edge: the road's height; then back to the fitted ground over two cells
+    const y = d <= c ? tgt[k] : tgt[k] + (h[k] - tgt[k]) * ((t) => t * t * (3 - 2 * t))((d - c) / BLEND);
+    if (y > h[k] && d > 1e-3 && (noRaise[k] || inWater(k))) continue;
+    if (Math.abs(h[k] - y) > 0.01) { h[k] = y; moved++; }
+  }
+  // any ground still above a road surface between grid nodes: lower the corners of that ground triangle under it
+  for (let pass = 0; pass < 6; pass++) {
+    let fixed = 0;
+    for (const e of R.edges) {
+      if (e.code > 7 || (e.fl & 1)) continue;   // bridge decks too: no ground above a deck either
+      const { L, Rr } = R.ribbon(e);
+      for (let j = 0; j < L.length - 1; j++) {
+        for (const [al, ac] of [[0.25, 0.1], [0.5, 0.5], [0.75, 0.9], [0.1, 0.5], [0.9, 0.5], [0.5, 0.05], [0.5, 0.95], [0.05, 0.05], [0.95, 0.95], [0.05, 0.95], [0.95, 0.05]]) {
+          // the quad is drawn as triangles (L0, R0, L1) and (L1, R0, R1)
+          const tri = al + ac < 1 ? [L[j], Rr[j], L[j + 1], ac, al] : [Rr[j + 1], L[j + 1], Rr[j], 1 - ac, 1 - al];
+          const [P0, P1, P2, w1, w2] = tri;
+          const x = P0[0] + (P1[0] - P0[0]) * w1 + (P2[0] - P0[0]) * w2, y = P0[1] + (P1[1] - P0[1]) * w1 + (P2[1] - P0[1]) * w2, z = P0[2] + (P1[2] - P0[2]) * w1 + (P2[2] - P0[2]) * w2;
+          const over = T.H(x, z) - (y - 0.04); if (over <= 0) continue;
+          let fx = (x - T.x0) / c, fz = (z - T.z0) / c; fx = Math.min(Math.max(fx, 0), nx - 1.001); fz = Math.min(Math.max(fz, 0), nz - 1.001);
+          // lower the triangle's corners by the least that does it: each in proportion to its weight at this point
+          // (the corner nearest the point moves most, a corner off beside the road hardly at all)
+          const jj = fx | 0, i = fz | 0, u = fx - jj, v = fz - i, k = i * nx + jj;
+          const ks = u + v < 1 ? [k, k + 1, k + nx] : [k + nx + 1, k + nx, k + 1], ws = u + v < 1 ? [1 - u - v, u, v] : [u + v - 1, 1 - u, 1 - v];
+          const s2 = ws[0] * ws[0] + ws[1] * ws[1] + ws[2] * ws[2], need = over + 0.02;
+          for (let q = 0; q < 3; q++) h[ks[q]] -= need * ws[q] / s2;
+          fixed++;
+        }
+      }
+    }
+    if (!fixed) break;
+  }
+  return moved;
 }
 
 // Checks every road and sidewalk against the terrain as drawn at each detail level. Returns, per level,
