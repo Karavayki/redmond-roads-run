@@ -153,23 +153,6 @@ check(sp75.cars.every((x) => x.top <= 75.01 && x.ntop <= 75.01) && sp75.over.len
 check(sp75.cars.every((x) => x.t !== null && x.t > 15 && x.t < 23 && x.nt !== null && x.nt > 8 && x.nt < x.t * 0.8), 'the speedometer takes about 19 s from 65 to 75 mph with the throttle held, and less with nitro', sp75.cars.map((x) => `${x.id} ${x.t === null ? 'never' : x.t.toFixed(1)} s, nitro ${x.nt === null ? 'never' : x.nt.toFixed(1)} s`).join('; '));
 check(sp75.cars.every((x) => x.jump < 0.6), 'the pull fades smoothly through 55 mph, with no jolt', sp75.cars.map((x) => `${x.id} ${x.jump}`).join(', '));
 
-// the map: up to a fifth of the screen each way, tilted, turning with the car, sharp close up, quick to draw
-const MAPC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'mapchecks.js'), 'utf8');
-const mode0 = await ev(async () => { const r = window.__rr, m = r.game.mode; await r.startRun('rush'); return m; });
-const mp = await p.evaluate(`(${MAPC.slice(MAPC.indexOf('(async')).trim().replace(/;$/, '')})()`);
-await ev(async (m) => { await window.__rr.startRun(m || 'free'); }, mode0);
-check(mp.size[0] <= Math.max(200, mp.size[2] * 0.2) + 1 && mp.size[1] <= Math.max(130, mp.size[3] * 0.2) + 1 && mp.size[0] >= 200, 'the map is larger, and no more than a fifth of the screen each way', `${mp.size[0]} x ${mp.size[1]} px on ${mp.size[2]} x ${mp.size[3]}`);
-check(mp.tiles >= 4 && mp.stepMax < 10, 'the close view gets sharp tiles, each built in short steps', `${mp.tiles} tiles, longest step ${mp.stepMax} ms (this machine runs about 4 times slower than a laptop)`);
-check(Math.max(...mp.ms) < 2.5, 'drawing the map takes little time, at both zooms, day and night', `${mp.ms.join(', ')} ms (close by day, close by night, wide by day, wide by night)`);
-check(mp.marks === mp.want && mp.want > 0 && mp.badPin === 0 && mp.zoomed, 'every place to go has a beacon on the map or pinned to its frame, and the zoom switches', JSON.stringify(mp));
-
-// the 3D picture at no more than 1080p (stretched to a larger window), and the graphics chip on the pause screen
-await p.setViewportSize({ width: 2560, height: 1440 }); await p.waitForTimeout(300);
-const rs = await ev(() => { const r = window.__rr, c = r.renderer.domElement; r.applyQuality('high'); return { px: c.width * c.height, css: [innerWidth, innerHeight], res: r.resName }; });
-await p.setViewportSize({ width: 960, height: 540 }); await p.waitForTimeout(300);
-check(rs.res === 'auto' && rs.px <= 1920 * 1080 * 1.01 && rs.px > 1920 * 1080 * 0.9, 'in a 1440p window the 3D picture is drawn at 1080p', `${rs.px} pixels in a ${rs.css.join(' x ')} window`);
-const gp = await ev(() => { const r = window.__rr; r.applyQuality('auto'); document.querySelector('#gpu').textContent = ''; r.showGpu(); return { t: document.querySelector('#gpu').textContent, soft: r.softGL, name: r.glName }; });   // what the pause screen shows
-check(gp.t.includes('Drawing with:') && gp.t.includes(gp.name) && (!gp.soft || gp.t.includes('graphics acceleration')), 'the pause screen names the graphics chip, with a hint when the browser draws without one', gp.t.slice(0, 160));
 
 // the detailed car: every body style builds with glass, a roof, four wheels touching the ground, stays within its
 // size, and is light enough to draw (pieces and triangles)
@@ -225,6 +208,22 @@ await shot('01-menu');
 
 // a run starts
 await ev(async () => { await window.__rr.startRun('rush'); });
+// (in this rush run)
+// the map: up to a fifth of the screen each way, tilted, turning with the car, sharp close up, quick to draw
+const MAPC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'mapchecks.js'), 'utf8');
+const mp = await p.evaluate(`(${MAPC.slice(MAPC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(mp.size[0] <= Math.max(200, mp.size[2] * 0.2) + 1 && mp.size[1] <= Math.max(130, mp.size[3] * 0.2) + 1 && mp.size[0] >= 200, 'the map is larger, and no more than a fifth of the screen each way', `${mp.size[0]} x ${mp.size[1]} px on ${mp.size[2]} x ${mp.size[3]}`);
+check(mp.tiles >= 4 && mp.stepMax < 10, 'the close view gets sharp tiles, each built in short steps', `${mp.tiles} tiles, longest step ${mp.stepMax} ms (this machine runs about 4 times slower than a laptop)`);
+check(Math.max(...mp.ms) < 2.5, 'drawing the map takes little time, at both zooms, day and night', `${mp.ms.join(', ')} ms (close by day, close by night, wide by day, wide by night)`);
+check(mp.marks === mp.want && mp.want > 0 && mp.badPin === 0 && mp.zoomed, 'every place to go has a beacon on the map or pinned to its frame, and the zoom switches', JSON.stringify(mp));
+
+// the 3D picture at no more than 1080p (stretched to a larger window), and the graphics chip on the pause screen
+await p.setViewportSize({ width: 2560, height: 1440 }); await p.waitForTimeout(300);
+const rs = await ev(() => { const r = window.__rr, c = r.renderer.domElement; r.applyQuality('high'); return { px: c.width * c.height, css: [innerWidth, innerHeight], res: r.resName }; });
+await p.setViewportSize({ width: 960, height: 540 }); await p.waitForTimeout(300);
+check(rs.res === 'auto' && rs.px <= 1920 * 1080 * 1.01 && rs.px > 1920 * 1080 * 0.9, 'in a 1440p window the 3D picture is drawn at 1080p', `${rs.px} pixels in a ${rs.css.join(' x ')} window`);
+const gp = await ev(() => { const r = window.__rr; r.applyQuality('auto'); document.querySelector('#gpu').textContent = ''; r.showGpu(); return { t: document.querySelector('#gpu').textContent, soft: r.softGL, name: r.glName }; });   // what the pause screen shows
+check(gp.t.includes('Drawing with:') && gp.t.includes(gp.name) && (!gp.soft || gp.t.includes('graphics acceleration')), 'the pause screen names the graphics chip, with a hint when the browser draws without one', gp.t.slice(0, 160));
 let s = await ev(() => { const g = window.__rr.game; return { st: window.__rr.state, t: g.time, offers: g.offers.length, onRoad: window.__rr.world.ground(window.__rr.car.x, window.__rr.car.z, window.__rr.car.y).onRoad }; });
 check(s.st === 'play' && s.t === 120 && s.offers >= 1 && s.onRoad, 'a Rush hour run starts on a street with a 2:00 clock and order offers');
 const life = await ev(() => { const r = window.__rr, k = r.world.SW.kinds; let sw = 0; for (const v of k) if (v === 0) sw++; return { sw, paths: k.length - sw, cars: r.traffic.cars.length }; });
