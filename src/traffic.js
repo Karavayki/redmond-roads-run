@@ -23,6 +23,7 @@ function carGeo() {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
 }
+const TL = 2.25, TW = 0.92;   // a traffic car's half length and half width, from its drawn body
 const COLS = [0xd8d8d8, 0x1c1c20, 0x8a9098, 0x6a1a1a, 0x1e3a6a, 0xf0f0f0, 0x405040, 0xb0a080, 0x2a2a2a, 0xc0c4c8];
 
 export class Traffic {
@@ -47,7 +48,7 @@ export class Traffic {
     if (!n) return;
     for (const c of this.cars) if (Math.hypot(c.x - n.px, c.z - n.pz) < 18) return;
     const dir = n.e.oneway || Math.random() < 0.5 ? 1 : -1;
-    const car = { lane: Math.random(), tall: Math.random() < 0.3 ? 1.16 : 1, ei: n.ei, dir, s: dir > 0 ? n.s : n.e.len - n.s, v: 0, vt: 0, x: n.px, z: n.pz, y: 0, yaw: 0, color: COLS[Math.floor(Math.random() * COLS.length)], knock: 0, kvx: 0, kvz: 0, kw: 0, prevD: 999, near: false, hitCool: 0 };
+    const car = { lane: Math.random(), tall: Math.random() < 0.3 ? 1.16 : 1, ei: n.ei, dir, s: dir > 0 ? n.s : n.e.len - n.s, v: 0, vt: 0, x: n.px, z: n.pz, y: 0, yaw: 0, color: COLS[Math.floor(Math.random() * COLS.length)], free: false, ft: 0, rest: 0, kvx: 0, kvz: 0, kw: 0, prevD: 999, near: false, hitCool: 0 };
     car.vt = Math.max(9, n.e.mph * 0.447 * (0.85 + Math.random() * 0.25)); car.v = car.vt * 0.8;
     this.place(car, true); this.cars.push(car);
   }
@@ -86,6 +87,114 @@ export class Traffic {
     const base = (e.fl & 2) ? this.R.edgeY(e, s) : Math.max(this.T.H(c.x, c.z), this.R.ribbonY(e, s)), hint = base + 0.6;
     this.sit(c, hint, (e.fl & 2) ? base - 0.3 : -Infinity);
   }
+
+  // ---------------- contacts
+  // Every car is an oriented box the size of its drawn body. On every physics step (1/120 s, so even a 90 mph
+  // head-on moves less than the narrowest half-width between steps) each touching pair is pushed fully apart,
+  // shared by mass, and gets an impulse at the contact point: an off-centre hit spins both cars, and friction
+  // along the touching sides makes a scrape drag. Pushing on keeps shoving the other car and slows ours.
+  box(o, x, z, yaw, hl, hw) { o.x = x; o.z = z; o.fx = -Math.sin(yaw); o.fz = -Math.cos(yaw); o.rx = -o.fz; o.rz = o.fx; o.hl = hl; o.hw = hw; return o; }
+  // separating axes: null, or the least overlap, its normal (from A towards B) and the contact point
+  sat(A, B, out) {
+    const dx = B.x - A.x, dz = B.z - A.z; let best = Infinity, nx = 0, nz = 0, own = 0;
+    const axes = [A.fx, A.fz, A.rx, A.rz, B.fx, B.fz, B.rx, B.rz];
+    for (let k = 0; k < 4; k++) {
+      const ax = axes[2 * k], az = axes[2 * k + 1];
+      const ra = A.hl * Math.abs(A.fx * ax + A.fz * az) + A.hw * Math.abs(A.rx * ax + A.rz * az);
+      const rb = B.hl * Math.abs(B.fx * ax + B.fz * az) + B.hw * Math.abs(B.rx * ax + B.rz * az);
+      const dd = dx * ax + dz * az, ov = ra + rb - Math.abs(dd);
+      if (ov <= 0) return null;
+      if (ov < best - 1e-6) { best = ov; const sg = dd >= 0 ? 1 : -1; nx = ax * sg; nz = az * sg; own = k < 2 ? 0 : 1; }
+    }
+    // contact point: the corners of the other box that reach deepest across the face (two of them for a square hit)
+    const I = own === 0 ? B : A, sg = own === 0 ? -1 : 1;
+    let dmax = -Infinity, cx = 0, cz = 0, cn = 0;
+    const cs = this._cs || (this._cs = new Float32Array(8));
+    for (let q = 0; q < 4; q++) { const a = q & 1 ? 1 : -1, b = q & 2 ? 1 : -1; cs[2 * q] = I.x + I.fx * I.hl * a + I.rx * I.hw * b; cs[2 * q + 1] = I.z + I.fz * I.hl * a + I.rz * I.hw * b; const v = (cs[2 * q] * nx + cs[2 * q + 1] * nz) * sg; if (v > dmax) dmax = v; }
+    for (let q = 0; q < 4; q++) { const v = (cs[2 * q] * nx + cs[2 * q + 1] * nz) * sg; if (v > dmax - 0.05) { cx += cs[2 * q]; cz += cs[2 * q + 1]; cn++; } }
+    out.depth = best; out.nx = nx; out.nz = nz; out.px = cx / cn; out.pz = cz / cn; return out;
+  }
+  // A and B: { m, I, x, z, vx, vz, w } (w: turn rate, a point r from the middle moves at v + w (r.z, -r.x))
+  resolve(A, B, C, e = 0.25, mu = 0.3) {
+    const iA = 1 / A.m, iB = 1 / B.m, iS = iA + iB, nx = C.nx, nz = C.nz;
+    A.x -= nx * C.depth * iA / iS; A.z -= nz * C.depth * iA / iS; B.x += nx * C.depth * iB / iS; B.z += nz * C.depth * iB / iS;
+    const rax = C.px - A.x, raz = C.pz - A.z, rbx = C.px - B.x, rbz = C.pz - B.z;
+    const rvx = (B.vx + B.w * rbz) - (A.vx + A.w * raz), rvz = (B.vz - B.w * rbx) - (A.vz - A.w * rax);
+    const vn = rvx * nx + rvz * nz;
+    if (vn >= 0) return 0;
+    const kA = raz * nx - rax * nz, kB = rbz * nx - rbx * nz;
+    const jn = -(1 + e) * vn / (iS + kA * kA / A.I + kB * kB / B.I);
+    const tx = -nz, tz = nx, vt = rvx * tx + rvz * tz, tA = raz * tx - rax * tz, tB = rbz * tx - rbx * tz;
+    let jt = -vt / (iS + tA * tA / A.I + tB * tB / B.I); jt = Math.max(-mu * jn, Math.min(mu * jn, jt));
+    const jx = nx * jn + tx * jt, jz = nz * jn + tz * jt, kjA = raz * jx - rax * jz, kjB = rbz * jx - rbx * jz;
+    A.vx -= jx * iA; A.vz -= jz * iA; A.w -= kjA / A.I; B.vx += jx * iB; B.vz += jz * iB; B.w += kjB / B.I;
+    return -vn;
+  }
+  // a traffic car as a body; one that is still driving is knocked loose by its first contact
+  body(c, o) { if (!c.free) { c.free = true; c.ft = 0; c.rest = 0; c.kvx = -Math.sin(c.yaw) * c.v; c.kvz = -Math.cos(c.yaw) * c.v; c.kw = 0; } o.m = 1; o.I = 1 * (4.5 * 4.5 + 1.84 * 1.84) / 12; o.x = c.x; o.z = c.z; o.vx = c.kvx; o.vz = c.kvz; o.w = c.kw; return o; }
+  unbody(c, o) { c.x = o.x; c.z = o.z; c.kvx = o.vx; c.kvz = o.vz; c.kw = o.w; }
+  // the depth by which the player's car and traffic car c overlap (0 when apart)
+  overlap(c, player) { const S = player.spec; const C = this.sat(this.box(this._bA || (this._bA = {}), player.x, player.z, player.yaw, S.len / 2, S.wid / 2), this.box(this._bB || (this._bB = {}), c.x, c.z, c.yaw, TL, TW), {}); return C ? C.depth : 0; }
+  step(dt, player) {
+    const S = player.spec, cars = this.cars, C = this._C || (this._C = {});
+    const A = this._bA || (this._bA = {}), B = this._bB || (this._bB = {}), PA = this._pA || (this._pA = {}), PB = this._pB || (this._pB = {});
+    // driving cars move on between frames (their road position is worked out once a frame); knocked cars roll, slide and stop
+    for (const c of cars) {
+      if (!c.free) { const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw); c.x += fx * c.v * dt; c.z += fz * c.v * dt; continue; }
+      const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw); let vf = c.kvx * fx + c.kvz * fz, vl = c.kvx * fz - c.kvz * fx;
+      vf -= Math.sign(vf) * Math.min(Math.abs(vf), 4.5 * dt);    // the driver brakes
+      vl -= Math.sign(vl) * Math.min(Math.abs(vl), 8 * dt);      // tyres sliding sideways
+      c.kvx = fx * vf + fz * vl; c.kvz = fz * vf - fx * vl;
+      c.kw -= Math.sign(c.kw) * Math.min(Math.abs(c.kw), 3 * dt); c.kw *= Math.exp(-dt * 1.5);
+      c.x += c.kvx * dt; c.z += c.kvz * dt; c.yaw += c.kw * dt;
+      // knocked cars bounce off buildings and never end up inside one
+      if (this.B && (c.kvx || c.kvz)) for (const off of [1.35, -1.35]) {
+        const hit = this.B.collide(c.x + fx * off, c.z + fz * off, 0.95, c.y);
+        if (!hit) continue;
+        c.x += hit.nx * hit.depth; c.z += hit.nz * hit.depth;
+        const vn = c.kvx * hit.nx + c.kvz * hit.nz;
+        if (vn < 0) { c.kvx -= 1.2 * vn * hit.nx; c.kvz -= 1.2 * vn * hit.nz; c.kvx *= 0.8; c.kvz *= 0.8; c.kw += off * vn * 0.12 * Math.sign(fx * hit.nz - fz * hit.nx); }
+      }
+    }
+    // the player's car against each traffic car near it
+    PA.m = S.mass; PA.I = S.mass * (S.len * S.len + S.wid * S.wid) / 12;
+    for (const c of cars) {
+      if (Math.abs(c.x - player.x) > 7 || Math.abs(c.z - player.z) > 7 || Math.abs(c.y - player.y) > 2.2) continue;
+      for (let it = 0; it < 2; it++) {
+        if (!this.sat(this.box(A, player.x, player.z, player.yaw, S.len / 2, S.wid / 2), this.box(B, c.x, c.z, c.yaw, TL, TW), C)) break;
+        PA.x = player.x; PA.z = player.z; PA.vx = player.vx; PA.vz = player.vz; PA.w = player.w;
+        this.body(c, PB);
+        const sp = this.resolve(PA, PB, C);
+        player.x = PA.x; player.z = PA.z; player.vx = PA.vx; player.vz = PA.vz; player.w = PA.w; this.unbody(c, PB);
+        if (sp > 1.5 && c.hitCool <= 0) { c.hitCool = 0.6; player.events.push({ type: 'hitcar', speed: sp }); }   // the cooldown only spaces out sound, damage and score
+      }
+    }
+    // knocked cars against every other car near them (driving cars never touch each other: they keep to their lanes)
+    for (let i = 0; i < cars.length; i++) {
+      const a = cars[i];
+      for (let j = i + 1; j < cars.length; j++) {
+        const b = cars[j]; if (!a.free && !b.free) continue;
+        if (Math.abs(a.x - b.x) > 5.5 || Math.abs(a.z - b.z) > 5.5 || Math.abs(a.y - b.y) > 2.2) continue;
+        if (!this.sat(this.box(A, a.x, a.z, a.yaw, TL, TW), this.box(B, b.x, b.z, b.yaw, TL, TW), C)) continue;
+        this.body(a, PA); this.body(b, PB); this.resolve(PA, PB, C); this.unbody(a, PA); this.unbody(b, PB);
+      }
+    }
+  }
+  // a knocked car at rest drives off again if it stopped in a lane facing the way that lane goes
+  rejoin(c) {
+    const n = this.R.nearest(c.x, c.z, 5, (e) => e.code <= 5 && e.len > 25); if (!n) return false;
+    for (const dir of [1, -1]) {
+      if (dir < 0 && n.e.oneway) continue;
+      const t = Object.assign({}, c, { ei: n.ei, dir, s: dir > 0 ? n.s : n.e.len - n.s, h: [0, 0, 0, 0] });
+      this.place(t, true);
+      let dy = t.yaw - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      if (Math.hypot(t.x - c.x, t.z - c.z) < 1.0 && Math.abs(dy) < 0.45) {
+        c.ei = n.ei; c.dir = dir; c.s = t.s; c.free = false; c.v = 0; c.kvx = c.kvz = c.kw = 0; c.rest = 0;
+        c.vt = Math.max(9, n.e.mph * 0.447 * 0.9); return true;
+      }
+    }
+    return false;
+  }
   update(dt, player, events) {
     const px = player.x, pz = player.z;
     this.spawnTimer -= dt;
@@ -94,10 +203,17 @@ export class Traffic {
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
       const dP = Math.hypot(c.x - px, c.z - pz);
-      if (dP > 750 || (c.knock > 0 && c.knock < 0.05)) { this.cars.splice(i, 1); continue; }
+      // a knocked car that has come to rest goes only where nobody sees it go: far away, or behind the player
+      const hidden = dP > 260 || (dP > 90 && (c.x - px) * pfx + (c.z - pz) * pfz < 0);
+      if (dP > 750 || (c.free && hidden && (c.rest > 1.5 || dP > 260))) { this.cars.splice(i, 1); continue; }
       c.hitCool -= dt;
-      if (c.knock > 0) {
-        c.knock -= dt; c.x += c.kvx * dt; c.z += c.kvz * dt; c.kvx *= Math.exp(-dt * 1.6); c.kvz *= Math.exp(-dt * 1.6); c.yaw += c.kw * dt; c.kw *= Math.exp(-dt * 2); this.sit(c, c.y + 1.0);   // a knocked car sits on its four wheels too
+      if (c.free) {
+        // knocked loose: the contact steps move it; here it comes to rest on its four wheels and, if it stopped
+        // in its lane facing the right way, drives off again
+        c.ft += dt;
+        if (Math.hypot(c.kvx, c.kvz) < 0.3 && Math.abs(c.kw) < 0.15) c.rest += dt; else c.rest = 0;
+        this.sit(c, c.y + 1.0);
+        if (c.rest > 1.5) this.rejoin(c);
       } else {
         // slow down behind the player or another car
         let vt = c.vt;
@@ -123,33 +239,20 @@ export class Traffic {
         }
         this.place(c);
       }
-      // player interaction
+      // near misses (contacts are handled on every physics step, in step())
       const dx = c.x - px, dz = c.z - pz, d = Math.hypot(dx, dz);
-      if (Math.abs(c.y - player.y) < 2.5) {
-        if (d < 2.6 && c.hitCool <= 0) {
-          const nx = dx / (d || 1), nz = dz / (d || 1);
-          const cvx = c.knock > 0 ? c.kvx : -Math.sin(c.yaw) * c.v, cvz = c.knock > 0 ? c.kvz : -Math.cos(c.yaw) * c.v;
-          const rel = (player.vx - cvx) * nx + (player.vz - cvz) * nz;
-          if (rel > 0) {
-            const m = player.spec.mass, J = rel * 1.3 / (1 / m + 1);
-            player.vx -= J / m * nx; player.vz -= J / m * nz;
-            c.knock = 3.2; c.kvx = cvx + J * nx; c.kvz = cvz + J * nz; c.kw = (Math.random() - 0.5) * rel * 0.5; c.hitCool = 0.6;
-            events.push({ type: 'hitcar', speed: rel });
-          }
-          player.x -= nx * (2.6 - d) * 0.6; player.z -= nz * (2.6 - d) * 0.6;
-        } else if (c.knock <= 0) {
-          const relSp = Math.hypot(player.vx + Math.sin(c.yaw) * c.v, player.vz + Math.cos(c.yaw) * c.v);
-          if (d > 4.6) c.nearScored = false;                        // clear of the car again: the next pass can score
-          if (d < 4.6 && relSp > 13 && !c.nearScored) c.near = true;
-          if (c.near && d > c.prevD && d > 2.6) { c.near = false; if (c.prevD < 4.6) { c.nearScored = true; events.push({ type: 'near', d: c.prevD, speed: relSp }); } }   // one pass, one near miss
-        }
+      if (Math.abs(c.y - player.y) < 2.5 && !c.free) {
+        const relSp = Math.hypot(player.vx + Math.sin(c.yaw) * c.v, player.vz + Math.cos(c.yaw) * c.v);
+        if (d > 4.6) c.nearScored = false;                        // clear of the car again: the next pass can score
+        if (d < 4.6 && relSp > 13 && !c.nearScored) c.near = true;
+        if (c.near && d > c.prevD && d > 2.6) { c.near = false; if (c.prevD < 4.6) { c.nearScored = true; events.push({ type: 'near', d: c.prevD, speed: relSp }); } }   // one pass, one near miss
       }
       c.prevD = d;
     }
     // draw
     const n = this.cars.length; this.mesh.count = n;
     for (let i = 0; i < n; i++) {
-      const c = this.cars[i]; this.e.set(c.pitch || 0, c.yaw, (c.roll || 0) + (c.knock > 0 ? Math.sin(c.knock * 9) * 0.05 : 0)); this.q.setFromEuler(this.e);
+      const c = this.cars[i]; this.e.set(c.pitch || 0, c.yaw, (c.roll || 0) + (c.free && c.ft < 0.5 ? Math.sin(c.ft * 40) * 0.08 * (0.5 - c.ft) : 0)); this.q.setFromEuler(this.e);
       this.m4.compose(new THREE.Vector3(c.x, c.y, c.z), this.q, new THREE.Vector3(1, c.tall, c.tall > 1 ? 1.05 : 1)); this.mesh.setMatrixAt(i, this.m4);
       this.c.setHex(c.color); this.mesh.setColorAt(i, this.c);
       const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw);
