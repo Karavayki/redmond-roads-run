@@ -311,7 +311,7 @@ check(s.pieces > 1e5 && s.over30 <= s.pieces * 0.03 && s.over60 <= s.pieces * 0.
 // long drives over every class of road at 25, 45 and 90 mph, onto roads from the side, landings and pushes:
 // no wheel, body corner or belly point of the player's car, and no traffic wheel, is ever under the blacktop
 const DC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'drivecheck.js'), 'utf8');
-s = await p.evaluate(`(${DC})({ perClass: 2, speeds: [25, 45, 90], secs: 6 })`);
+s = await p.evaluate(`(${DC})({ perClass: 2, speeds: [25, 45, 75], secs: 6 })`);   // 75 mph: the top speed
 check(s.wheelSink === 0 && s.bodyHit === 0 && s.trafficSink === 0, 'no car is ever cut by the road surface (wheels, body, belly, traffic)', `${s.frames} frames: ${s.wheelSink} wheel, ${s.bodyHit} body; traffic ${s.trafficSink} of ${s.trafficFrames}; worst ${JSON.stringify(s.worst.slice(0, 2))}`);
 
 // near miss with traffic

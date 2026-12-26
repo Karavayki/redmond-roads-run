@@ -158,7 +158,7 @@ export class Traffic {
       }
     }
     // the player's car against each traffic car near it
-    PA.m = S.mass; PA.I = S.mass * (S.len * S.len + S.wid * S.wid) / 12;
+    PA.m = S.mass; PA.I = S.mass * (S.len * S.len + S.wid * S.wid) / 12; let pushed = false;
     for (const c of cars) {
       if (Math.abs(c.x - player.x) > 7 || Math.abs(c.z - player.z) > 7 || Math.abs(c.y - player.y) > 2.2) continue;
       for (let it = 0; it < 2; it++) {
@@ -166,10 +166,13 @@ export class Traffic {
         PA.x = player.x; PA.z = player.z; PA.vx = player.vx; PA.vz = player.vz; PA.w = player.w;
         this.body(c, PB);
         const sp = this.resolve(PA, PB, C);
-        player.x = PA.x; player.z = PA.z; player.vx = PA.vx; player.vz = PA.vz; player.w = PA.w; this.unbody(c, PB);
+        player.x = PA.x; player.z = PA.z; player.vx = PA.vx; player.vz = PA.vz; player.w = PA.w; this.unbody(c, PB); pushed = true;
         if (sp > 1.5 && c.hitCool <= 0) { c.hitCool = 0.6; player.events.push({ type: 'hitcar', speed: sp }); }   // the cooldown only spaces out sound, damage and score
       }
     }
+    // a push moves our car sideways: it settles onto the surface where it now stands, so no part of it is left in a kerb
+    // or a bank until the next step
+    if (pushed && player.grounded && player.wheels) player.y = player.wheels(player.y + 0.6);
     // knocked cars against every other car near them (driving cars never touch each other: they keep to their lanes)
     for (let i = 0; i < cars.length; i++) {
       const a = cars[i];

@@ -285,7 +285,24 @@ export class Car {
       }
     }
     if (ng.water && this.y < ng.waterLevel + 0.4) this.inWater += dt; else this.inWater = 0;
+    this.clearBody();
     this.watchStuck(dt, inp, g.onRoad && !g.water);
+  }
+  // the body never sits in a raised road: crossing a driveway or a road edge from the side at speed, the bumpers, sills
+  // and belly (about 0.28 m above the tyres' contact) ride up over it, as the wheels already do
+  clearBody() {
+    const S = this.spec, R = this.W.R, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), fx = -sy, fz = -cy, rx = cy, rz = -sy;
+    const sp = Math.sin(this.pitchT), sr = Math.sin(this.rollT) * Math.cos(this.pitchT), L = S.len / 2, Wd = S.wid / 2;
+    const pts = this._bodyPts || (this._bodyPts = [[1, -1], [1, 1], [-1, -1], [-1, 1], [1, 0], [-1, 0], [0, -1], [0, 1], [0, 0], [0.5, 0], [-0.5, 0]]);
+    let lift = 0;
+    for (const [a, b] of pts) {
+      const f = a === 0.5 || a === -0.5 ? a * this.wz : a * L, q = b * Wd, py = this.y + f * sp + q * sr;
+      const x = this.x + fx * f + rx * q, z = this.z + fz * f + rz * q;
+      const u = R.drawnY(x, z, py + 3, 0, true, true), v = R.drawnY(x, z, py + 0.6, 0, false, true);
+      const top = Math.max(u === null ? -Infinity : u, v === null ? -Infinity : v);
+      if (top - py - 0.28 > lift) lift = top - py - 0.28;
+    }
+    if (lift > 0) { this.y += lift; if (this.vy < 0) this.vy = 0; }
   }
   // Every half second on the road and moving, remember the spot. Pinned (pressing to go but not moving), tipped far
   // over, or caught off the ground for a long time: after a few seconds go back to a spot from a few seconds ago,
