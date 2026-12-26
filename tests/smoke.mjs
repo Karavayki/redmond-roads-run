@@ -71,6 +71,20 @@ const mk = await p.evaluate(`(${MK.slice(MK.indexOf('(async')).trim().replace(/;
 check(mk.crossings > 1000 && mk.half === 0 && mk.inJunction === 0 && mk.short === 0, 'pedestrian crossings run kerb to kerb, through the median opening on a divided road, clear of the junction', `${mk.crossings} crossings, ${mk.half} that would stop at a median, ${mk.inJunction} inside a junction, ${mk.short} on roads too short`);
 check(mk.openings > 100 && mk.closedAtStreet === 0 && mk.dividedCrossings > 20 && mk.unpaired <= Math.ceil(mk.dividedCrossings * 0.03), 'medians open wherever a street meets a divided road from across, and a crossing on one half has its partner on the other', `${mk.openings} openings, ${mk.closedAtStreet} streets blocked by a median; ${mk.dividedCrossings} crossings on divided roads, ${mk.unpaired} without a partner found`);
 check(mk.medianSpill < mk.medianPts * 0.01, 'the concrete of a median stays off the lanes of the carriageway beside it', `${mk.medianSpill} of ${mk.medianPts} median points spill onto lanes; ${mk.medianCuts} cut back to the real gap`);
+// far trees: each far card shows its tree upright, matching the tree's own outline seen from the side (upside down,
+// far woods showed as dark blocks under rows of bare trunks): the card's outline and the tree's outline overlap well,
+// and much better than the card's outline turned upside down would
+const imp = await ev(() => { const r = window.__rr, T = r.THREE, R = r.renderer, kit = r.world.kit, n = kit.far.length, S = 96;
+  const t2 = new T.WebGLRenderTarget(S, S), px = new Uint8Array(S * S * 4), prev = R.getRenderTarget(), cc = new T.Color(); R.getClearColor(cc); const ca = R.getClearAlpha();
+  const mask = (obj, h) => { const sc = new T.Scene(); sc.add(obj); const cam = new T.OrthographicCamera(-h * 0.6, h * 0.6, h + 0.6, -0.6, -50, 50); cam.position.set(0, 0, 10);
+    R.setRenderTarget(t2); R.setClearColor(0x000000, 0); R.clear(); R.render(sc, cam); R.readRenderTargetPixels(t2, 0, 0, S, S, px); return Array.from({ length: S * S }, (_, i) => px[4 * i + 3] > 0 || px[4 * i] + px[4 * i + 1] + px[4 * i + 2] > 0); };
+  const iou = (a, b) => { let i = 0, u = 0; for (let k = 0; k < a.length; k++) { if (a[k] && b[k]) i++; if (a[k] || b[k]) u++; } return u ? i / u : 0; };
+  const flip = (a) => a.map((_, k) => a[(S - 1 - Math.floor(k / S)) * S + (k % S)]);
+  const basic = new T.MeshBasicMaterial({ map: kit.atlas, vertexColors: true, alphaTest: 0.5, side: T.DoubleSide }), cardMat = new T.MeshBasicMaterial({ map: kit.farTex, alphaTest: 0.42, side: T.DoubleSide });
+  const res = []; for (let i = 0; i < n; i++) { const h = kit.dims[i].h; const tree = mask(new T.Mesh(kit.near[i], basic), h), card = mask(new T.Mesh(kit.far[i], cardMat), h); res.push([+iou(tree, card).toFixed(2), +iou(tree, flip(card)).toFixed(2)]); }
+  R.setRenderTarget(prev); R.setClearColor(cc, ca); t2.dispose(); basic.dispose(); cardMat.dispose(); return res; });
+check(imp.every(([up, down]) => up > 0.35 && up > down + 0.1), 'far tree cards show their trees upright, matching each tree\'s outline', JSON.stringify(imp));
+
 const inB = await ev(() => { const W = window.__rr.world, B = W.B, tl = W.trees, t = tl.t, tmp = []; let trees = 0, n = 0;
   for (let i = 0; i < t.nz; i += 3) for (let j = 0; j < t.nx; j += 3) { if (!tl.mask[i * t.nx + j]) continue; tmp.length = 0; tl.cellTrees(i, j, tmp); for (let q = 0; q < tmp.length; q += 4) { n++; if (B.insideAny(tmp[q], tmp[q + 1], null)) trees++; } }
   for (let q = 0; q < tl.real.length; q += 4) { n++; if (B.insideAny(tl.real[q], tl.real[q + 1], null)) trees++; }

@@ -262,8 +262,10 @@ function impostorGeo(h, r, sIndex) {
   for (let k = 0; k < 3; k++) {
     const a = k / 3 * Math.PI, dx = Math.cos(a) * r, dz = Math.sin(a) * r, b = G.pos.length / 3;
     const nr = norm([0, 0.6, 0]);
-    G.v([-dx, -0.4, -dz], nr, [u0, 1], [1, 1, 1]); G.v([dx, -0.4, dz], nr, [u0 + du, 1], [1, 1, 1]);
-    G.v([dx, h, dz], nr, [u0 + du, 0], [1, 1, 1]); G.v([-dx, h, -dz], nr, [u0, 0], [1, 1, 1]);
+    // the baked picture's row 0 is its bottom (a render target is not flipped), so v runs up the card, and the card
+    // spans the same height as the picture (-0.4 to h + 0.5); upside down, far woods showed as dark blocks under bare trunks
+    G.v([-dx, -0.4, -dz], nr, [u0, 0], [1, 1, 1]); G.v([dx, -0.4, dz], nr, [u0 + du, 0], [1, 1, 1]);
+    G.v([dx, h + 0.5, dz], nr, [u0 + du, 1], [1, 1, 1]); G.v([-dx, h + 0.5, -dz], nr, [u0, 1], [1, 1, 1]);
     G.tri(b, b + 1, b + 2); G.tri(b, b + 2, b + 3);
   }
   return G.build();
@@ -286,17 +288,18 @@ export class TreeKit {
     const rt = new THREE.WebGLRenderTarget(W * n, Hh, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
     const scene = new THREE.Scene();
     const mat = new THREE.MeshBasicMaterial({ map: this.atlas, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide });
+    // each species goes in its own slot, set on the target itself in real pixels (the renderer's own viewport is in
+    // screen units scaled by the pixel ratio, which stretched every picture past its slot on Low and Lite)
     const prevTarget = renderer.getRenderTarget(), prevClear = new THREE.Color(); renderer.getClearColor(prevClear); const prevAlpha = renderer.getClearAlpha();
-    const prevVP = new THREE.Vector4(); renderer.getViewport(prevVP); const prevSc = renderer.getScissorTest();
-    renderer.setRenderTarget(rt); renderer.setClearColor(0x1c2e18, 0); renderer.clear(); renderer.setScissorTest(true);
-    const pr = renderer.getPixelRatio();
+    renderer.setRenderTarget(rt); renderer.setClearColor(0x1c2e18, 0); renderer.clear();
     for (let i = 0; i < n; i++) {
       const { h, r } = this.dims[i]; const mesh = new THREE.Mesh(this.near[i], mat); scene.add(mesh);
       const cam = new THREE.OrthographicCamera(-r, r, h + 0.5, -0.4, -50, 50); cam.position.set(0, 0, 10); cam.lookAt(0, 0, 0);
-      renderer.setViewport(i * W / pr, 0, W / pr, Hh / pr); renderer.setScissor(i * W / pr, 0, W / pr, Hh / pr);
+      rt.viewport.set(i * W, 0, W, Hh); rt.scissor.set(i * W, 0, W, Hh); rt.scissorTest = true; renderer.setRenderTarget(rt);
       renderer.render(scene, cam); scene.remove(mesh);
     }
-    renderer.setScissorTest(prevSc); renderer.setViewport(prevVP); renderer.setRenderTarget(prevTarget); renderer.setClearColor(prevClear, prevAlpha);
+    rt.viewport.set(0, 0, W * n, Hh); rt.scissor.set(0, 0, W * n, Hh); rt.scissorTest = false;
+    renderer.setRenderTarget(prevTarget); renderer.setClearColor(prevClear, prevAlpha);
     mat.dispose();
     this.farTex = rt.texture;
     this.far = SPECIES.map((s, i) => impostorGeo(this.dims[i].h, this.dims[i].r, i));
