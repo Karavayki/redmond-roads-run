@@ -184,6 +184,18 @@ const cm = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE; cons
   return out; });
 check(cm.length === 5 && cm.every((c) => c.glass >= 1 && c.wheels === 4 && Math.abs(c.low) < 0.02 && c.bottom > -0.02 && c.len < c.speclen + 0.3 && c.wid < c.specwid + 0.35 && c.meshes < 260 && c.tris < 60000), 'every car is built in detail: glass, roof, four wheels on the ground, within its size, light to draw', cm.map((c) => `${c.id} ${c.meshes} pieces ${c.tris} tris ${c.len}x${c.wid} m`).join('; '));
 
+// tail pipes: each tucked up under the bumper with its top half behind the body and its lower half showing under it
+// (hanging below the body, an open chrome tube read as a white blob under the car), with a dark bore
+const pipes = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE, out = [];
+  for (const spec of r.CARS) { const m = r.buildCarModel(spec, spec.color, r.PROFILES[spec.shape]); m.updateMatrixWorld(true);
+    const body = m.userData.body.children[0], ray = new THREE.Raycaster(); let n = 0, tucked = 0, shows = 0;   // shows: the body is right in front of the pipe's lower edge too
+    m.traverse((o) => { if (!o.userData.tailPipe) return; n++; const R = o.userData.tailPipe, c = new THREE.Vector3(); o.getWorldPosition(c);
+      ray.set(new THREE.Vector3(c.x, c.y + R * 0.8, c.z + 2), new THREE.Vector3(0, 0, -1)); if (ray.intersectObject(body)[0]) tucked++;
+      ray.set(new THREE.Vector3(c.x, c.y - R * 0.8, c.z + 2), new THREE.Vector3(0, 0, -1)); const h = ray.intersectObject(body)[0]; if (h && h.point.z > c.z - 0.15) shows++; });
+    out.push({ id: spec.id, n, tucked, shows }); m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  return out; });
+check(pipes.every((c) => c.n >= 1 && c.tucked === c.n && c.shows === c.n), 'tail pipes sit tucked under the bumper, the body right in front of their top and bottom (none hanging below it)', JSON.stringify(pipes));
+
 // the car's surface: lights, grille, plates and trim on the nose and tail lie on the skin (never sunk into it and
 // never more than 2 cm proud of it), the side glass is flat from the beltline to the roof, and no rim shows past
 // the tyre's sidewall

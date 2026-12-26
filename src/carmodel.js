@@ -251,7 +251,14 @@ export function buildCarModel(spec, paint, P) {
   add(onSkin(0.5, 0.145, 0.02, 0, base + 0.25, 1, 0.004), dark, 0, 0, 0);
   add(onSkin(0.46, 0.11, 0.015, 0, base + 0.25, 1, 0.007), plateMat, 0, 0, 0);
   add(skinLip(base + 0.13, 1, 0.8, 0.015, 0.16, 0.07), dark, 0, 0, 0);                                       // diffuser, following the tail
-  for (const sx of spec.shape === 'gt' ? [-1, 1] : [1]) { const ey = base + 0.06, ez = surfZ(sx * W * 0.55, ey + 0.06, 1) ?? L - 0.2; add(new THREE.CylinderGeometry(0.045, 0.05, 0.16, 12, 1, true).rotateX(Math.PI / 2), chrome, sx * W * 0.55, ey, ez - 0.05).material.side = THREE.DoubleSide; }   // tail pipes just showing under the bumper
+  // tail pipes tucked up under the bumper: the centre just above the body's lowest edge there, so only the lower half
+  // shows below it, with a dark bore (an open chrome tube seen end-on read as a white blob hanging under the car)
+  for (const sx of spec.shape === 'gt' ? [-1, 1] : [1]) {
+    const px = sx * W * 0.55; let yb = base; while (yb < base + 0.4 && surfZ(px, yb, 1) == null) yb += 0.01;
+    const ey = yb + 0.035, ez = surfZ(px, ey, 1) ?? L - 0.2;
+    const pipe = add(new THREE.CylinderGeometry(0.04, 0.04, 0.14, 14, 1, true).rotateX(Math.PI / 2), chrome, px, ey, ez - 0.05); pipe.material.side = THREE.DoubleSide; pipe.userData.tailPipe = 0.04;
+    add(new THREE.CircleGeometry(0.034, 14), dark, px, ey, ez);   // the bore, 2 cm inside the tip
+  }
   // windscreen wipers
   const wzp = cz0 + 0.12;
   for (const sx of [-0.45, 0.25]) { const wp = add(new THREE.BoxGeometry(0.5, 0.012, 0.02), dark, sx * W, lineAt(top, wzp) + 0.02, wzp); wp.rotation.set(-0.5, 0, 0.12); }
