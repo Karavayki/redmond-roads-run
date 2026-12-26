@@ -169,6 +169,38 @@ const cm = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE; cons
   return out; });
 check(cm.length === 5 && cm.every((c) => c.glass >= 1 && c.wheels === 4 && Math.abs(c.low) < 0.02 && c.bottom > -0.02 && c.len < c.speclen + 0.3 && c.wid < c.specwid + 0.35 && c.meshes < 260 && c.tris < 60000), 'every car is built in detail: glass, roof, four wheels on the ground, within its size, light to draw', cm.map((c) => `${c.id} ${c.meshes} pieces ${c.tris} tris ${c.len}x${c.wid} m`).join('; '));
 
+// the car's surface: lights, grille, plates and trim on the nose and tail lie on the skin (never sunk into it and
+// never more than 2 cm proud of it), the side glass is flat from the beltline to the roof, and no rim shows past
+// the tyre's sidewall
+const skin = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE, out = [];
+  for (const spec of r.CARS) { const m = r.buildCarModel(spec, spec.color, r.PROFILES[spec.shape]); m.updateMatrixWorld(true);
+    const body = m.userData.body.children[0], ray = new THREE.Raycaster(); let pieces = 0, worstOut = 0, worstIn = 0, n = 0;
+    m.userData.body.traverse((o) => { if (!o.isMesh || !o.geometry.userData.skin) return; pieces++; const { end } = o.geometry.userData.skin, P = o.geometry.attributes.position;
+      for (let i = 0; i < P.count; i += 3) { const v = new THREE.Vector3(P.getX(i), P.getY(i), P.getZ(i)); ray.set(new THREE.Vector3(v.x, v.y, v.z + end * 0.5), new THREE.Vector3(0, 0, -end));
+        // distance to the skin measured along the car and across it; the smaller one is the true gap (a ray that runs
+        // almost along the skin, at the corners, overstates it)
+        let d = Infinity; const hit = ray.intersectObject(body)[0]; if (hit) d = (v.z - hit.point.z) * end;
+        const sx = Math.sign(v.x) || 1; ray.set(new THREE.Vector3(v.x + sx * 0.6, v.y, v.z), new THREE.Vector3(-sx, 0, 0)); const h2 = ray.intersectObject(body)[0];
+        if (h2) { const d2 = Math.abs(v.x) - Math.abs(h2.point.x); if (Math.abs(d2) < Math.abs(d)) d = d2; }
+        if (d === Infinity) continue; n++; worstOut = Math.max(worstOut, d); worstIn = Math.min(worstIn, d); } });
+    // side glass: points across the middle of the glass's height lie on the straight line from its bottom to its top
+    let glass = null; m.userData.body.traverse((o) => { if (o.isMesh && o.material.color && o.material.color.getHex() === 0x0b1218 && (!glass || o.geometry.attributes.position.count > glass.geometry.attributes.position.count)) glass = o; });
+    const G = glass.geometry.attributes.position, M = 28, N = (G.count - 2) / M; let bulge = 0;
+    for (let i = Math.floor(N * 0.3); i < N * 0.7; i++) { const ring = []; for (let j = 0; j < M; j++) { const k = i * M + j; if (G.getX(k) > 0) ring.push([G.getX(k), G.getY(k)]); }
+      const y0 = Math.min(...ring.map((q) => q[1])), y1 = Math.max(...ring.map((q) => q[1])), mid = ring.filter((q) => q[1] > y0 + 0.2 * (y1 - y0) && q[1] < y1 - 0.2 * (y1 - y0));
+      if (mid.length < 2) continue; mid.sort((a, b) => a[1] - b[1]); const [a, b] = [mid[0], mid[mid.length - 1]];
+      for (const q of mid) { const t = (q[1] - a[1]) / (b[1] - a[1] || 1); bulge = Math.max(bulge, Math.abs(q[0] - (a[0] + (b[0] - a[0]) * t))); } }
+    // wheels: nothing of the rim reaches past the tyre's outer sidewall
+    const w = m.userData.wheels[1], wb = new THREE.Box3(); let rimOut = 0; w.spin.updateMatrixWorld(true);
+    const tyre = new THREE.Box3().setFromObject(w.spin.children[0]); w.spin.children.forEach((c) => { if (c.isGroup) { wb.setFromObject(c); rimOut = Math.max(rimOut, wb.max.x - tyre.max.x); } });
+    // the tyre's tread faces outwards (facing in, it is culled and the rim shows through it from behind)
+    const tg = w.spin.children[0].geometry, tp = tg.attributes.position, tn = tg.attributes.normal; let inward = 0, tread = 0;
+    for (let i = 0; i < tp.count; i++) { const ry = tp.getY(i), rz = tp.getZ(i), rr = Math.hypot(ry, rz); if (rr < m.userData.wr * 0.95) continue; tread++; if (tn.getY(i) * ry + tn.getZ(i) * rz < 0) inward++; }
+    out.push({ id: spec.id, pieces, n, out: +worstOut.toFixed(3), sunk: +(-worstIn).toFixed(3), bulge: +bulge.toFixed(3), rimOut: +rimOut.toFixed(3), tread, inward });
+    m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  return out; });
+check(skin.every((c) => c.pieces >= 10 && c.n > 100 && c.out < 0.02 && c.sunk < 0.004 && c.bulge < 0.01 && c.rimOut <= 0 && c.tread > 0 && c.inward === 0), 'lights, grille and plates lie on the skin, side glass is flat, tyres face outwards and no rim shows past them', skin.map((c) => `${c.id}: ${c.pieces} pieces, out ${c.out} m, sunk ${c.sunk} m, glass bulge ${c.bulge} m, rim past tyre ${c.rimOut} m, tread facing in ${c.inward} of ${c.tread}`).join('; '));
+
 // weather: each condition sets the sky, rain and haze it should; roads get wet in the rain and dry after it;
 // wet roads hold less; every surface still draws (a shader that fails to build is a page error)
 const wx = await p.evaluate(() => { const r = window.__rr, w = r.weather, c = r.car, R = r.world.R, out = { kinds: {} }, was = w.mode;
