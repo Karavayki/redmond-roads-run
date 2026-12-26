@@ -27,6 +27,9 @@
   out.badPin = drawn.filter((k) => !(k.x <= k.m + 1 || k.x >= k.W - k.m - 1 || k.y <= k.m + 1 || k.y >= k.H - k.m - 1)).length;
   out.overlap = drawn.filter((k, i) => drawn.some((q, j) => j < i && Math.hypot(q.x - k.x, q.y - k.y) < 16)).length;
   // names: street names close up, neighbourhood names further out and across the whole city
-  out.names = []; for (const z of [0, 1, 2]) { h.mapZoom = z; draw(2); out.names.push((h.mapNames || []).length); }
+  // (at a fixed spot in town, so the test does not depend on where the run happened to start)
+  { const px = c.x, pz = c.z, py = c.yaw, n = r.world.R.nearest(-3282, 160, 60, (e) => e.code <= 4); if (n) c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz));
+    out.names = []; for (const z of [0, 1, 2]) { h.mapZoom = z; draw(3); out.names.push((h.mapNames || []).length); }
+    c.place(px, pz, py); c.vx = c.vz = 0; draw(1); }
   h.mapZoom = 0; const z0b = h.mapZoom; h.toggleMapZoom(); const z1 = h.mapZoom; h.toggleMapZoom(); const z2 = h.mapZoom; h.toggleMapZoom(); out.zooms = [z0b, z1, z2, h.mapZoom];
   h.mapZoom = was; return out; })

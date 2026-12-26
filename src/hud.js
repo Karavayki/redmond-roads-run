@@ -174,10 +174,11 @@ export class Hud {
     if (this.labels && Z) for (const l of this.labels) { const [a, b] = toS(l.x, l.z); names.push([l.name, [[a, b]], 0, Math.hypot(l.x - car.x, l.z - car.z), 'hood']); }
     names.sort((p, q) => p[3] - q[3]); let shown = 0; this.mapNames = []; this._nameCands = names.length;
     for (const [nm, spots, , , kind] of names) {
-      const size = kind === 'street' ? 9.5 : 10.5, [hw, hh] = measure(nm, size, 600);
-      // a name near the frame slides inwards, as long as its own road or place still sits under it
-      let at = null; for (const [a0, b0] of spots) { const a = Math.min(Math.max(a0, hw + 5 * dpr), W - hw - 5 * dpr), b = Math.min(Math.max(b0, hh + 5 * dpr), H - hh - 5 * dpr);
-        if (Math.abs(a - a0) < hw * 0.85 && Math.abs(b - b0) < hh * 1.5 && free(a, b, hw, hh)) { at = [a, b]; break; } }
+      // a name near the frame slides inwards, as long as its own road or place still sits under it; where there is
+      // no room at the normal size it tries a size smaller
+      let at = null, size = 0, hw = 0, hh = 0;
+      for (const sz of kind === 'street' ? [9.5, 8] : [10.5, 9]) { size = sz; [hw, hh] = measure(nm, size, 600); for (const [a0, b0] of spots) { const a = Math.min(Math.max(a0, hw + 5 * dpr), W - hw - 5 * dpr), b = Math.min(Math.max(b0, hh + 5 * dpr), H - hh - 5 * dpr);
+        if (Math.abs(a - a0) < hw * 0.85 && Math.abs(b - b0) < hh * 1.5 && free(a, b, hw, hh)) { at = [a, b]; break; } } if (at) break; }
       if (!at) continue; const [a, b] = at;
       pill(nm, a, b, kind === 'street' ? 'rgba(235,232,215,0.95)' : 'rgba(210,235,215,0.95)', size, 600); this.mapNames.push(nm);
       if (++shown >= (city ? 6 : 3)) break;
