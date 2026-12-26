@@ -12,6 +12,7 @@ import { U } from './shared.js';
 import { Grass } from './grass.js';
 import { PROP_INFO } from './props.js';
 import { store } from './store.js';
+import { AutoQuality, startLevel, lostCount } from './autoquality.js';
 
 const $ = (s) => document.querySelector(s);
 const QUALITY = {
@@ -25,6 +26,7 @@ function guessQuality() {
     const c = document.createElement('canvas'); const gl = c.getContext('webgl2') || c.getContext('webgl'); const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
     const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
     if (/swiftshader|llvmpipe|software/i.test(r)) return 'low';
+    if (/RTX|Radeon RX|Arc A|Apple M[2-9]/i.test(r)) return 'high';
     if (/intel|mali|adreno|powervr|apple gpu/i.test(r) || (navigator.hardwareConcurrency || 4) <= 4 || /Mobi/.test(navigator.userAgent)) return 'med';
     return 'high';
   } catch (e) { return 'med'; }
@@ -42,12 +44,21 @@ async function boot() {
   landTex.colorSpace = THREE.NoColorSpace; landTex.anisotropy = 4; landTex.minFilter = THREE.LinearMipmapLinearFilter;
 
   let qName = store.get('rrr.quality', 'auto');
-  let q = QUALITY[qName === 'auto' ? guessQuality() : qName];
+  const startName = startLevel(guessQuality(), lostCount());
+  let q = QUALITY[qName === 'auto' ? startName : qName];
   const renderer = new THREE.WebGLRenderer({ antialias: q !== QUALITY.low, powerPreference: 'high-performance' });
   renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   document.body.prepend(renderer.domElement); renderer.domElement.id = 'gl';
+  // the graphics card dropped out (driver reset, too much load): say so and start again, lighter if it keeps happening
+  renderer.domElement.addEventListener('webglcontextlost', (ev) => {
+    ev.preventDefault(); const n = lostCount(1);
+    const box = document.createElement('div'); box.id = 'lost';
+    box.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b0f14ee;color:#fff;font:600 18px system-ui;text-align:center;padding:24px;z-index:99';
+    box.textContent = n > 3 ? 'The graphics card keeps dropping out. Close other programs or tabs and reload the page.' : 'The graphics card dropped out for a moment. Starting again…';
+    document.body.appendChild(box); if (n <= 3) setTimeout(() => location.reload(), 1500);
+  });
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 12000);
   addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
@@ -221,20 +232,25 @@ async function boot() {
 
   // ---------------- quality
   // one place sets everything a quality level controls: the Graphics button and the automatic step-down both use it
-  const setLevel = (lv) => {
-    q = lv;
-    renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow);
+  // scale: the automatic sharpness, a share of the level's pixel ratio (lowered before a whole level is dropped)
+  let pxScale = 1;
+  const setLevel = (lv, scale = 1) => {
+    q = lv; pxScale = scale;
+    renderer.setPixelRatio(q.pr * scale); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow);
     world.viewDist = q.view; world.treeNear = q.treeNear; const td = q === QUALITY.low ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
     traffic.max = q.traffic; camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
     U.uSkyAmt.value = U.uBumpAmt.value = q === QUALITY.low ? 0 : 1;   // Low keeps the plain light and flat surfaces
     grass.on = q !== QUALITY.low; grass.density = q === QUALITY.med ? 0.55 : 1;
   };
   const applyQuality = (name) => {
-    qName = name; store.set('rrr.quality', name); setLevel(QUALITY[name === 'auto' ? guessQuality() : name]);
+    qName = name; store.set('rrr.quality', name); setLevel(QUALITY[name === 'auto' ? startName : name]);
+    aq.reset(name === 'auto' ? startName : name);
     $('#qbtn').textContent = `Graphics: ${name === 'auto' ? 'Auto' : name[0].toUpperCase() + name.slice(1)}`;
   };
+  // automatic graphics: sharpness first, then whole levels, back up when there is room (see autoquality.js)
+  const LV = ['low', 'med', 'high'], NICE = { low: 'Low', med: 'Medium', high: 'High' };
+  const aq = new AutoQuality(LV, startName, (name, scale) => setLevel(QUALITY[name], scale));
   applyQuality(qName);
-  let slowT = 0;
 
   // ---------------- menus
   const menu = $('#menu'), over = $('#over'), pause = $('#pause');
@@ -322,7 +338,7 @@ async function boot() {
   }
   function frame(now) {
     if (window.__rr && window.__rr.paused) { last = now; requestAnimationFrame(frame); return; }
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const rawDt = (now - last) / 1000, dt = Math.min(0.05, rawDt); last = now;
     input.poll();
     U.uTime.value = now / 1000;
     if (state === 'play' || state === 'menu' || state === 'over') {
@@ -344,7 +360,11 @@ async function boot() {
     grass.update(camera.position.x, camera.position.z);
     renderer.render(scene, camera);
     input.endFrame();
-    if (qName === 'auto' && state === 'play') { const ft = dt * 1000; slowT = ft > 36 ? slowT + dt : Math.max(0, slowT - dt * 0.5); if (slowT > 3) { slowT = 0; const cur = Object.keys(QUALITY).find((k) => QUALITY[k] === q); const nxt = cur === 'high' ? 'med' : 'low'; if (cur !== 'low') { setLevel(QUALITY[nxt]); hud.toast(`Graphics lowered to ${nxt === 'med' ? 'Medium' : 'Low'} for speed`); } } }
+    if (qName === 'auto') {
+      const step = aq.tick(rawDt, state === 'play' && !document.hidden, now / 1000);
+      if (step === 'down') hud.toast(`Graphics lowered to ${NICE[aq.level]} for speed`);
+      else if (step === 'up') hud.toast(`Graphics raised to ${NICE[aq.level]}`);
+    }
     requestAnimationFrame(frame);
   }
   let rnT = 0, rn = '';
@@ -352,7 +372,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) car.step(STEP, I); const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };

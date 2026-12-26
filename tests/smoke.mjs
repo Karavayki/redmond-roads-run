@@ -371,6 +371,17 @@ s = await ev(() => { const R = window.__rr.world.R, sd = [0, 0, 0, 0]; let n = 0
       const x = mx + uz * a, z = mz - ux * a; n++; if (R.drawnY(x, z, Infinity) === null) { bare++; if (ex.length < 3) ex.push([Math.round(x), Math.round(z)]); } } });
   return { n, bare, ex }; });
 check(s.n > 100 && s.bare === 0, 'divided roads: the paved median closes the gap between the two halves', JSON.stringify(s));
+// automatic graphics: lowers sharpness before a level, steps up when there is room, undoes a step up that turns slow
+s = await ev(() => { const AQ = window.__rr.aq.constructor, log = []; const a = new AQ(['low', 'med', 'high'], 'high', (l, sc) => log.push(l + ':' + sc.toFixed(2)));
+  let t = 0; const run = (dt, secs) => { const out = []; for (let k = 0; k < secs / dt; k++) { t += dt; const r = a.tick(dt, true, t); if (r) out.push(r); } return out; };
+  const slow = run(1 / 25, 20), afterSlow = { level: a.level, scale: +a.scale.toFixed(2) };
+  const fast = run(1 / 90, 60), afterFast = { level: a.level, scale: +a.scale.toFixed(2) };
+  // now pretend the machine is slow again right after a step up: the step is undone
+  a.i = 1; a.scale = 1; a.top = 1; a.trial = null; a.cool = 0; const up = run(1 / 90, 12); const back = run(1 / 25, 4);
+  const paused = new AQ(['low', 'med', 'high'], 'high', () => {}); for (let k = 0; k < 600; k++) paused.tick(1 / 20, false, k / 20);
+  return { slow, afterSlow, fast, afterFast, up, back, levelAfterBack: a.level, pausedLevel: paused.level, firstSlow: log[0] }; });
+check(s.slow[0] === 'sharpness down' && s.slow.includes('down') && s.afterSlow.level === 'med' && s.fast.includes('up') && s.afterFast.level === 'high' && s.up.includes('up') && s.back.includes('back') && s.levelAfterBack === 'med' && s.pausedLevel === 'high',
+  'automatic graphics: sharpness drops first, levels step up when there is room, a slow step up is undone, menus and pauses are not judged', JSON.stringify(s));
 // traffic on every bridge deck: no tyre drops through where two decks meet (seen at a Redmond Way bridge end)
 s = await ev(() => { const W = window.__rr.world, R = W.R, TR = window.__rr.traffic; let n = 0, bad = 0; const ex = [];
   const road = (x, z, y) => { let v = -Infinity; const a = R.drawnY(x, z, y + 3, 0, true, true); if (a !== null && a > v) v = a; const b = R.drawnY(x, z, y + 0.6, 0, false, true); if (b !== null && b > v) v = b; return v; };
