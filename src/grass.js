@@ -41,10 +41,11 @@ export class Grass {
         // fewer and shorter towards the edge of the patch, so there is no line where the grass starts
         float dc = distance(ip.xz, cameraPosition.xz); transformed *= 1.0 - smoothstep(26.0, 44.0, dc); }`,
       colorFrag: 'diffuseColor.rgb *= mix(0.93, 1.03, vUv.y);',   // the ground colour at the root, a little lighter at the tip
-      emissive: 'totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 2.4;' });   // street lamps light the blades like the ground
+      // street lamps light the blades like the ground; a little of their own colour so tufts in deep shade still read
+      emissive: 'totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 2.4 + diffuseColor.rgb * 0.07 * vUv.y;' });
     m.onBeforeCompile = ((old) => (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvUv = uv;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);   // lit like the ground under it, from either side'); })(m.onBeforeCompile);
-    this.max = 16000;
+    this.max = 20000;
     this.mesh = new THREE.InstancedMesh(g, m, this.max); this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.receiveShadow = true;   // in the shade of a tree the blades darken with the ground
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 3), 3);
@@ -53,7 +54,7 @@ export class Grass {
   }
   grassAt(x, z) {
     const j = Math.floor((x - this.x0) / this.w * this.mw), i = Math.floor((z - this.z0) / this.d * this.mh);
-    if (i < 0 || j < 0 || i >= this.mh || j >= this.mw) return -1; const k = i * this.mw + j; if (this.mask[k]) return k;
+    this.exact = false; if (i < 0 || j < 0 || i >= this.mh || j >= this.mw) return -1; const k = i * this.mw + j; if (this.mask[k]) { this.exact = true; return k; }
     // the map's cells are about 6 m, so cells by a road take the road's colour: take the nearest green within two cells
     // (the caller still keeps blades off the road itself)
     for (let r = 1; r <= 2; r++) for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) {
@@ -63,32 +64,59 @@ export class Grass {
     }
     return -1;
   }
+  // One tile's blades, worked out once and kept, in the order of their hash index (so a far tile takes the first few,
+  // a near tile more). The short filler blades between the tufts are a second set, built only for tiles by the camera.
+  // Moving onto the next tile only builds the new tiles, a few milliseconds' worth per frame.
+  tile(tx, tz, filler) {
+    const key = tx + ',' + tz + (filler ? 'f' : ''); let t = this.tiles.get(key); if (t) return t;
+    const W = this.W, mats = [], cols = [], ks = [];
+    const k0 = filler ? 230 : 0, k1 = filler ? 380 : 230;
+    for (let k = k0; k < k1; k++) {
+      const x = (tx + hashInt(tx * 31 + k, tz * 17)) * TILE, z = (tz + hashInt(tx * 13, tz * 29 + k)) * TILE;
+      const gk = this.grassAt(x, z); if (gk < 0) continue;
+      // cheapest tests first
+      if (W.R.blocks(x, z, 0.15) || W.B.insideAny(x, z, null)) continue;
+      if (W.R.drawnY(x, z, W.T.H(x, z) + 1.5, 3, false, true) !== null) continue;   // nothing on a paved median or other drawn blacktop
+      if (W.SW.near(x, z, 0.15, true)) continue;
+      if (!this.exact && W.water.at(x, z)) continue;   // only spots taken from a green cell nearby can be in water
+      // taller on verges by the road, short mown lawn by buildings, in between elsewhere; filler blades are short
+      const hr = hashInt(k * 7 + tx, tz * 3), verge = !filler && !!W.R.blocks(x, z, 3.0), lawn = !filler && !verge && !!W.B.collide(x, z, 6, null);
+      const hgt = filler ? 0.06 + 0.07 * hr : verge ? 0.3 + 0.28 * hr : lawn ? 0.09 + 0.08 * hr : 0.16 + 0.2 * hr;
+      const wide = (filler ? 1.3 : 0.8) + 0.5 * hashInt(tz, k * 5 + tx), rot = hashInt(tx, k * 11 + tz) * Math.PI * 2;
+      this.q.setFromAxisAngle(this.v.set(0, 1, 0), rot); this.s.set(wide, hgt, wide);
+      this.m4.compose(this.v.set(x, W.T.H(x, z) - 0.02, z), this.q, this.s); for (const v of this.m4.elements) mats.push(v);
+      const r = this.col[3 * gk] / 255, g = this.col[3 * gk + 1] / 255, bl = this.col[3 * gk + 2] / 255, f = 0.94 + 0.12 * hashInt(k, tx * 5 + tz);
+      // the ground's own colour (its shader takes 0.86 of the map)
+      cols.push(Math.pow(r, 2.2) * f * 0.86, Math.pow(g, 2.2) * f * 0.88, Math.pow(bl, 2.2) * f * 0.8);
+      ks.push(k);
+    }
+    t = { mats: new Float32Array(mats), cols: new Float32Array(cols), ks };
+    if (this.tiles.size > 900) this.tiles.clear();
+    this.tiles.set(key, t); return t;
+  }
   update(cx, cz) {
     this.mesh.visible = this.on; if (!this.on) return;
+    if (!this.tiles) this.tiles = new Map();
     const ti = Math.floor(cx / TILE), tj = Math.floor(cz / TILE), key = ti + ',' + tj + ',' + this.density;
-    if (key === this.key) return; this.key = key;
-    const W = this.W; let n = 0;
+    if (key === this.key) return;
+    // nearest tiles first; after the first fill (key empty: build everything) stop after about 4 ms and finish next frame
+    const want = [];
+    for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) { const dt = Math.hypot(a, b); if (dt > R + 0.5) continue;
+      if (!this.tiles.has((ti + a) + ',' + (tj + b))) want.push([dt, a, b, false]);
+      if (dt < 3.2 && !this.tiles.has((ti + a) + ',' + (tj + b) + 'f')) want.push([dt, a, b, true]); }
+    want.sort((p, q) => p[0] - q[0]);
+    const t0 = performance.now(); let pending = false;
+    for (const [, a, b, f] of want) { if (this.key !== '' && performance.now() - t0 > 4) { pending = true; break; } this.tile(ti + a, tj + b, f); }
+    const IM = this.mesh.instanceMatrix.array, IC = this.mesh.instanceColor.array; let n = 0;
+    const put = (t, lim) => { for (let i = 0; i < t.ks.length && n < this.max; i++) { if (t.ks[i] >= lim) break;
+      IM.set(t.mats.subarray(16 * i, 16 * i + 16), 16 * n); IC[3 * n] = t.cols[3 * i]; IC[3 * n + 1] = t.cols[3 * i + 1]; IC[3 * n + 2] = t.cols[3 * i + 2]; n++; } };
     for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
-      const tx = ti + a, tz = tj + b, dt = Math.hypot(a, b); if (dt > R + 0.5) continue;
+      const dt = Math.hypot(a, b); if (dt > R + 0.5) continue;
       // dense by the camera, thinning out smoothly with distance (the shader shrinks the far ones too)
-      const per = Math.round(230 * this.density * (dt < 2 ? 1 : Math.max(0.18, 1 - (dt - 2) / (R - 1.2))));
-      for (let k = 0; k < per; k++) {
-        const x = (tx + hashInt(tx * 31 + k, tz * 17)) * TILE, z = (tz + hashInt(tx * 13, tz * 29 + k)) * TILE;
-        const gk = this.grassAt(x, z); if (gk < 0) continue;
-        if (W.R.blocks(x, z, 0.15) || W.B.insideAny(x, z, null) || W.water.at(x, z)) continue;
-        if (W.SW.near(x, z, 0.15, true)) continue;
-        // taller on verges by the road, short mown lawn by buildings, in between elsewhere
-        const hr = hashInt(k * 7 + tx, tz * 3), verge = !!W.R.blocks(x, z, 3.0), lawn = !verge && !!W.B.collide(x, z, 6, null);
-        const hgt = verge ? 0.3 + 0.28 * hr : lawn ? 0.09 + 0.08 * hr : 0.16 + 0.2 * hr;
-        const wide = 0.8 + 0.5 * hashInt(tz, k * 5 + tx), rot = hashInt(tx, k * 11 + tz) * Math.PI * 2;
-        this.q.setFromAxisAngle(this.v.set(0, 1, 0), rot); this.s.set(wide, hgt, wide);
-        this.m4.compose(this.v.set(x, W.T.H(x, z) - 0.02, z), this.q, this.s); this.mesh.setMatrixAt(n, this.m4);
-        const r = this.col[3 * gk] / 255, g = this.col[3 * gk + 1] / 255, bl = this.col[3 * gk + 2] / 255, f = 0.94 + 0.12 * hashInt(k, tx * 5 + tz);
-        // the ground's own colour (its shader takes 0.86 of the map)
-        this.c.setRGB(Math.pow(r, 2.2) * f * 0.86, Math.pow(g, 2.2) * f * 0.88, Math.pow(bl, 2.2) * f * 0.8); this.mesh.setColorAt(n, this.c);
-        if (++n >= this.max) break;
-      }
+      const t = this.tiles.get((ti + a) + ',' + (tj + b)); if (t) put(t, Math.round(230 * this.density * (dt < 2 ? 1 : Math.max(0.18, 1 - (dt - 2) / (R - 1.2)))));
+      if (dt < 3.2) { const f = this.tiles.get((ti + a) + ',' + (tj + b) + 'f'); if (f) put(f, 230 + Math.round(150 * this.density)); }
     }
+    if (!pending) this.key = key;
     this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true;
   }
 }

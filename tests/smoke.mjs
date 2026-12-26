@@ -371,6 +371,13 @@ s = await ev(() => { const R = window.__rr.world.R, sd = [0, 0, 0, 0]; let n = 0
       const x = mx + uz * a, z = mz - ux * a; n++; if (R.drawnY(x, z, Infinity) === null) { bare++; if (ex.length < 3) ex.push([Math.round(x), Math.round(z)]); } } });
   return { n, bare, ex }; });
 check(s.n > 100 && s.bare === 0, 'divided roads: the paved median closes the gap between the two halves', JSON.stringify(s));
+// grass tufts never stand on drawn blacktop, paved medians included
+s = await ev(() => { const r = window.__rr, W = r.world, g = r.grass, R = W.R; let n = 0, bad = 0, checked = 0;
+  for (const e of R.edges) { if (checked >= 40) break; const sd = []; R.sideAt(e, 0, 0.5, sd); if (sd[0] - sd[1] < 1.0 || !e.pts || e.pts.length < 4) continue; checked++;
+    const x = e.pts[0], z = e.pts[1]; g.on = true; g.key = ''; g.update(x, z); const m = g.mesh, a = m.instanceMatrix.array;
+    for (let i = 0; i < m.count; i++) { const px = a[16 * i + 12], pz = a[16 * i + 14]; if (Math.hypot(px - x, pz - z) > 40) continue; n++; if (R.drawnY(px, pz, W.T.H(px, pz) + 1.5, 3, false, true) !== null) bad++; } }
+  return { checked, n, bad }; });
+check(s.checked > 5 && s.n > 1000 && s.bad === 0, 'grass tufts never stand on drawn blacktop, paved medians included', JSON.stringify(s));
 // one record per wheel: each wheel knows what it is on and how much it slides
 s = await ev(async () => { const r = window.__rr, c = r.car, R = r.world.R; await r.startRun('free');
   const n = R.nearest(-2500, 200, 3000, (e) => e.code <= 4 && e.len > 120); c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); r.render(0.05);
