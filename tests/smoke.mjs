@@ -97,6 +97,15 @@ const gt = await ev(() => { const g = window.__rr.grass, spots = [[-3399, 875], 
   run(false); const a = run(true), b = run(false); return { same: a.h === b.h && a.n === b.n, blades: b.n, plainMs: Math.round(a.ms), fastMs: Math.round(b.ms) }; });
 check(gt.same && gt.blades > 10000 && gt.fastMs < gt.plainMs, 'grass tiles give the same blades with one look per tile at nearby roads and shores, in less time', JSON.stringify(gt));
 
+// road banks: each road looks once at the other roads' pieces near it and tests only the bank points that lie by one;
+// the banks must come out exactly as testing every point gives
+const bk = await ev(() => { const R = window.__rr.world.R, E = R.edges, pick = []; for (let i = 0; i < E.length; i += 9) pick.push(E[i]);
+  const run = (plain) => { R.plainBanks = plain; let h = 0, banks = 0; const t0 = performance.now(); for (const e of pick) { const keep = e._sk; delete e._sk; delete e._skS; const sk = R.skirt(e); if (sk) { banks++;
+      for (const a of [sk.needL, sk.needR]) for (const v of a) h = (h * 31 + (v ? 1 : 2)) | 0; for (const a of [sk.Lo, sk.Ro]) for (const v of a) h = (h * 31 + (v ? Math.round(v[0] * 100) + Math.round(v[1] * 100) : 3)) | 0; } else h = (h * 31 + 7) | 0; if (keep !== undefined && !plain) e._sk = keep; }
+    R.plainBanks = false; return { h, banks, ms: performance.now() - t0 }; };
+  const a = run(true), b = run(false); return { same: a.h === b.h, banks: b.banks, roads: pick.length, plainMs: Math.round(a.ms), fastMs: Math.round(b.ms) }; });
+check(bk.same && bk.banks > 500 && bk.fastMs < bk.plainMs, 'road banks come out the same when only points by another road are tested, in less time', JSON.stringify(bk));
+
 const inB = await ev(() => { const W = window.__rr.world, B = W.B, tl = W.trees, t = tl.t, tmp = []; let trees = 0, n = 0;
   for (let i = 0; i < t.nz; i += 3) for (let j = 0; j < t.nx; j += 3) { if (!tl.mask[i * t.nx + j]) continue; tmp.length = 0; tl.cellTrees(i, j, tmp); for (let q = 0; q < tmp.length; q += 4) { n++; if (B.insideAny(tmp[q], tmp[q + 1], null)) trees++; } }
   for (let q = 0; q < tl.real.length; q += 4) { n++; if (B.insideAny(tl.real[q], tl.real[q + 1], null)) trees++; }

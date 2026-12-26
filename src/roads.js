@@ -131,31 +131,26 @@ export class Roads {
     if (e._wideOf !== S) { let m = 0; for (let i = 0; i < S.length; i++) if (S[i] > m) m = S[i]; e._wide = m; e._wideOf = S; }
     return e._wide;
   }
-  // The roads that can matter anywhere in the box [x0, x1] x [z0, z1]: every road whose widest edge (plus pad), drawn
-  // blacktop search reach (the width plus 8 m, as drawnY looks) or junction disc (plus pad) comes near the box. Any
-  // other road gives nothing to blocks() with a margin up to pad or to drawnY() anywhere in the box, so a caller
-  // placing many points in it (grass blades) can hand them this set and skip the rest. Returns a Set of edges.
-  nearBox(x0, z0, x1, z1, pad, out = new Set()) {
-    out.clear();
-    const c0 = Math.floor((x0 - 64 - this.gx0) / CELL), c1 = Math.floor((x1 + 64 - this.gx0) / CELL), r0 = Math.floor((z0 - 64 - this.gz0) / CELL), r1 = Math.floor((z1 + 64 - this.gz0) / CELL);
-    const box = (px, pz) => Math.hypot(Math.max(x0 - px, 0, px - x1), Math.max(z0 - pz, 0, pz - z1));
-    for (let cz = r0; cz <= r1; cz++) for (let cx = c0; cx <= c1; cx++) {
+  // The pieces and junction discs of roads that could reach into the box [x0, x1] x [z0, z1], as a flat list of lines
+  // [ax, az, bx, bz, reach]: each piece reaches its road's widest edge plus pad, each disc its radius plus pad (a disc
+  // is a line of no length). skip(f) leaves a road out. A point that nearPiece() finds clear of every line gets
+  // nothing from blocks() with a margin up to pad, so callers testing many points in one place test this first.
+  piecesNear(x0, z0, x1, z1, pad, skip = null) {
+    const out = [], seenP = new Set(), seenN = new Set(), P = 40 + pad;
+    for (let cz = Math.floor((z0 - P - this.gz0) / CELL); cz <= Math.floor((z1 + P - this.gz0) / CELL); cz++) for (let cx = Math.floor((x0 - P - this.gx0) / CELL); cx <= Math.floor((x1 + P - this.gx0) / CELL); cx++) {
       const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
-      for (let i = 0; i < l.length; i += 2) {
-        const e = this.edges[l[i]]; if (out.has(e)) continue;
-        const k = l[i + 1], p = e.pts, reach = Math.min(64, Math.max(this.widest(e) + pad, e.w + 8));
-        const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
-        // distance from the piece to the box: zero if they cross, otherwise the least of the ends to the box and the
-        // box's corners to the piece
-        let d = Math.min(box(ax, az), box(bx, bz));
-        if (d > 0) { const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-9;
-          for (const [qx, qz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) { let t = ((qx - ax) * dx + (qz - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t; d = Math.min(d, Math.hypot(qx - ax - dx * t, qz - az - dz * t)); }
-          if (Math.max(ax, bx) >= x0 && Math.min(ax, bx) <= x1 && Math.max(az, bz) >= z0 && Math.min(az, bz) <= z1) { const ccw = (qx, qz) => Math.sign((bx - ax) * (qz - az) - (bz - az) * (qx - ax)); const sg = [ccw(x0, z0), ccw(x1, z0), ccw(x0, z1), ccw(x1, z1)]; if (Math.min(...sg) <= 0 && Math.max(...sg) >= 0) d = 0; } }
-        if (d < reach) { out.add(e); continue; }
-        for (const ni of [e.a, e.b]) { const r = this.junctionR(ni); if (r > 0 && box(this.nodes[2 * ni], this.nodes[2 * ni + 1]) < r + pad) { out.add(e); break; } }
-      }
+      for (let i = 0; i < l.length; i += 2) { const fi = l[i], f = this.edges[fi]; if (skip && skip(f)) continue; const k = l[i + 1], key = fi * 4096 + k; if (seenP.has(key)) continue; seenP.add(key);
+        const q = f.pts, ax = q[2 * k], az = q[2 * k + 1], bx = q[2 * k + 2], bz = q[2 * k + 3], r = this.widest(f) + pad + 0.02;
+        if (Math.max(ax, bx) + r >= x0 && Math.min(ax, bx) - r <= x1 && Math.max(az, bz) + r >= z0 && Math.min(az, bz) - r <= z1) out.push(ax, az, bx, bz, r);
+        for (const ni of [f.a, f.b]) { if (seenN.has(ni)) continue; seenN.add(ni); const jr = this.junctionR(ni); if (jr <= 0) continue; const nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1], rr = jr + pad + 0.02;
+          if (nx + rr >= x0 && nx - rr <= x1 && nz + rr >= z0 && nz - rr <= z1) out.push(nx, nz, nx, nz, rr); } }
     }
     return out;
+  }
+  nearPiece(list, x, z) {
+    for (let i = 0; i < list.length; i += 5) { const ax = list[i], az = list[i + 1], dx = list[i + 2] - ax, dz = list[i + 3] - az, r = list[i + 4], L2 = dx * dx + dz * dz;
+      let t = L2 > 0 ? ((x - ax) * dx + (z - az) * dz) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = x - ax - dx * t, ez = z - az - dz * t; if (ex * ex + ez * ez < r * r) return true; }
+    return false;
   }
   // Is (x, z) on a drivable surface (a carriageway or a junction), with a margin? Returns what it is on, or null.
   // Medians wide enough to stand on (1.6 m or more) are not drivable.
@@ -213,9 +208,9 @@ export class Roads {
   // Height of the topmost road surface as it is drawn at (x, z): the ribbon triangles and junction discs, exactly
   // as the meshes are built. Surfaces more than `above` over yHint are ignored, so a car under a bridge stays
   // under it. Returns null where no road is drawn.
-  drawnY(x, z, yHint = Infinity, above = 1.6, noDecks = false, noBanks = false, only = null) {   // noDecks: leave bridge decks out; noBanks: blacktop only; only: a set of the roads to try (from nearBox)
+  drawnY(x, z, yHint = Infinity, above = 1.6, noDecks = false, noBanks = false) {   // noDecks: leave bridge decks out; noBanks: blacktop only
     const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL);
-    let best = -Infinity; const seen = this._seen || (this._seen = new Set()); seen.clear();
+    let best = -Infinity; const stamp = this._dyStamp = (this._dyStamp || 0) + 1;   // each road once per call (marked on the road: no set to clear)
     const T = this.T, lim = yHint + above;
     const tri = (a, b, c) => {     // height on triangle abc (vertices [x, y, z]) at (x, z), or NaN outside
       const v0x = b[0] - a[0], v0z = b[2] - a[2], v1x = c[0] - a[0], v1z = c[2] - a[2], v2x = x - a[0], v2z = z - a[2];
@@ -227,20 +222,19 @@ export class Roads {
     for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
       const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
       for (let i = 0; i < l.length; i += 2) {
-        const ei = l[i]; if (seen.has(ei)) continue; seen.add(ei);
-        const e = this.edges[ei]; if ((noDecks && (e.fl & 2)) || (only && !only.has(e))) continue;
-        const p = e.pts; let near = false;
-        for (let k = 0; k < p.length / 2 - 1 && !near; k++) {
+        const ei = l[i], e = this.edges[ei]; if (e._dyst === stamp) continue; e._dyst = stamp;
+        if (noDecks && (e.fl & 2)) continue;
+        const p = e.pts, bb = this.edgeBox(e), wr = e.w + 8; let near = false;
+        if (x > bb[0] - wr && x < bb[2] + wr && z > bb[1] - wr && z < bb[3] + wr) for (let k = 0; k < p.length / 2 - 1 && !near; k++) {
           const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
           const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-6; let t = ((x - ax) * dx + (z - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
           if ((x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 < (e.w + 8) ** 2) near = true;
         }
         if (near) {
-          const { L, Rr } = this.ribbon(e);
+          const { L, Rr } = this.ribbon(e), qb = this.ribbonBoxes(e);
           for (let j = 0; j < L.length - 1; j++) {
+            if (x < qb[4 * j] || x > qb[4 * j + 1] || z < qb[4 * j + 2] || z > qb[4 * j + 3]) continue;
             const a = L[j], b = Rr[j], c = L[j + 1], d = Rr[j + 1];
-            const mnx = Math.min(a[0], b[0], c[0], d[0]), mxx = Math.max(a[0], b[0], c[0], d[0]); if (x < mnx || x > mxx) continue;
-            const mnz = Math.min(a[2], b[2], c[2], d[2]), mxz = Math.max(a[2], b[2], c[2], d[2]); if (z < mnz || z > mxz) continue;
             let y = tri(a, b, c); if (y !== y) y = tri(c, b, d);
             if (y === y && y <= lim && y > best) best = y;
           }
@@ -508,13 +502,21 @@ export class Roads {
     if (e.code > 7 || (e.fl & 3)) { e._sk = null; return true; }
     const { L, Rr, D } = this.ribbon(e), T = this.T, W = 2.0, n = L.length;
     const st = e._skS || (e._skS = { j: 0, j2: 0, out: { Lo: [], Ro: [], needL: [], needR: [] } }), out = st.out;
+    // the other roads' pieces and junction discs that could lie under this road's banks, each as a line with the
+    // distance it reaches (its widest edge, or the disc, plus the test's margin): a bank point clear of all of them
+    // needs no road test at all, and the test gives the same answer (most bank points lie by no other road)
+    if (!st.near) {
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (const V of [L, Rr]) for (const v of V) { if (v[0] < x0) x0 = v[0]; if (v[0] > x1) x1 = v[0]; if (v[2] < z0) z0 = v[2]; if (v[2] > z1) z1 = v[2]; }
+      st.near = this.piecesNear(x0 - W - 1, z0 - W - 1, x1 + W + 1, z1 + W + 1, 0.32, (f) => f === e || f.code > 8); st.other = (f) => f !== e && f.code <= 8;
+    }
+    const nr = st.near, other = st.other, maybe = this.plainBanks ? () => true : (x, z) => this.nearPiece(nr, x, z);   // plainBanks: test every point (kept for the check)
     for (; st.j < n; st.j++) {
       if ((st.j & 7) === 7 && performance.now() > deadline) return false;
       const j = st.j, dx = D[j][1], dz = D[j][2];
       for (const side of [-1, 1]) {
         const V = side < 0 ? L[j] : Rr[j], ox = V[0] - dz * side * W, oz = V[2] + dx * side * W;
         // never over another road, a junction or a bridge
-        const free = !this.blocks(ox, oz, 0.3, (f) => f !== e && f.code <= 8);
+        const free = !maybe(ox, oz) || !this.blocks(ox, oz, 0.3, other);
         (side < 0 ? out.Lo : out.Ro).push(free ? [ox, T.H(ox, oz) - 0.03, oz] : null);
       }
     }
@@ -529,7 +531,7 @@ export class Roads {
         // and no part of the strip over another road (where roads meet, the bank of one could lie on the other)
         if (ok) for (const [t, f] of BANK_PTS) {
           const ix = V[j][0] + (V[j + 1][0] - V[j][0]) * t, iz = V[j][2] + (V[j + 1][2] - V[j][2]) * t, ox = O[j][0] + (O[j + 1][0] - O[j][0]) * t, oz = O[j][2] + (O[j + 1][2] - O[j][2]) * t;
-          if (this.blocks(ix + (ox - ix) * f, iz + (oz - iz) * f, 0.2, (g) => g !== e && g.code <= 8)) { ok = false; break; }
+          const px = ix + (ox - ix) * f, pz = iz + (oz - iz) * f; if (maybe(px, pz) && this.blocks(px, pz, 0.2, other)) { ok = false; break; }
         }
         (side < 0 ? out.needL : out.needR).push(ok);
       }
@@ -539,14 +541,28 @@ export class Roads {
     return true;
   }
   // the bank quads of one road as [inner0, inner1, outer0, outer1] corner lists (inner corners just under the edge)
+  // an edge's bounding box and its ribbon quads' boxes, worked out once (drawnY asks for them on every call: for each
+  // wheel and body corner on every physics step, and for every grass blade); kept per point list and per ribbon
+  edgeBox(e) {
+    if (e._bbOf !== e.pts) { const p = e.pts; let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (let k = 0; k < p.length; k += 2) { if (p[k] < a) a = p[k]; if (p[k] > c) c = p[k]; if (p[k + 1] < b) b = p[k + 1]; if (p[k + 1] > d) d = p[k + 1]; } e._bb = [a, b, c, d]; e._bbOf = e.pts; }
+    return e._bb;
+  }
+  ribbonBoxes(e) {
+    const rib = this.ribbon(e); if (e._rbOf === rib) return e._rb;
+    const { L, Rr } = rib, q = new Float64Array(4 * Math.max(0, L.length - 1));
+    for (let j = 0; j < L.length - 1; j++) { const a = L[j], b = Rr[j], c = L[j + 1], d = Rr[j + 1];
+      q[4 * j] = Math.min(a[0], b[0], c[0], d[0]); q[4 * j + 1] = Math.max(a[0], b[0], c[0], d[0]); q[4 * j + 2] = Math.min(a[2], b[2], c[2], d[2]); q[4 * j + 3] = Math.max(a[2], b[2], c[2], d[2]); }
+    e._rb = q; e._rbOf = rib; return q;
+  }
   skirtQuads(e) {
     const sk = this.skirt(e); if (!sk) return [];
-    const { L, Rr } = this.ribbon(e), q = [], dn = (v) => [v[0], v[1] - 0.02, v[2]];
+    const rib = this.ribbon(e); if (e._skqOf === sk && e._skqRib === rib) return e._skq;
+    const { L, Rr } = rib, q = [], dn = (v) => [v[0], v[1] - 0.02, v[2]];
     for (let j = 0; j < L.length - 1; j++) {
       if (sk.needL[j]) q.push([dn(L[j]), dn(L[j + 1]), sk.Lo[j], sk.Lo[j + 1]]);
       if (sk.needR[j]) q.push([dn(Rr[j]), dn(Rr[j + 1]), sk.Ro[j], sk.Ro[j + 1]]);
     }
-    return q;
+    e._skq = q; e._skqOf = sk; e._skqRib = rib; return q;
   }
   skirtGeometry(list) {
     const pos = [], idx = []; let base = 0;
