@@ -191,6 +191,7 @@ const st = await p.evaluate(() => { const r = window.__rr, w = r.world, R = w.R,
   const route = []; let n = R.nearest(-3000, -600, 3000, (e) => e.code >= 2 && e.code <= 4 && e.len > 300 && !(e.fl & 2));
   let x = n.px, z = n.pz, dx = n.dirx, dz = n.dirz;
   for (let k = 0; k < 4000 / 0.5; k++) { const m = R.nearest(x + dx * 0.5, z + dz * 0.5, 40, (e) => e.code <= 6 && !(e.fl & 2)); if (m) { const d = m.dirx * dx + m.dirz * dz >= 0 ? 1 : -1; dx = m.dirx * d; dz = m.dirz * d; x = m.px + dx * 0.5; z = m.pz + dz * 0.5; } else { x += dx * 0.5; z += dz * 0.5; } route.push(x, z); }
+  w.stats = {};   // only the drive's own steps (the start of a run builds the first blocks with a larger budget)
   const progs0 = r.renderer.info.programs.length, times = []; let frames = 0;
   for (let i = 0; i < route.length; i += 1) {   // 0.5 m a step = 60 frames a second at 30 m/s
     const t = performance.now(); w.update(route[2 * i] || x, route[2 * i + 1] || z, 3); times.push(performance.now() - t); frames++;
@@ -200,7 +201,7 @@ const st = await p.evaluate(() => { const r = window.__rr, w = r.world, R = w.R,
   let settle = 0; while (w.busy && settle < 4000) { w.update(x, z, 3); settle++; }
   times.sort((a, b) => a - b);
   return { frames, p99: +times[Math.floor(times.length * 0.99)].toFixed(1), max: +times[times.length - 1].toFixed(1), over50: times.filter((v) => v > 50).length, settle, busy: w.busy, newPrograms: r.renderer.info.programs.length - progs0, newNames: r.renderer.info.programs.slice(progs0).map((q) => q.name + ' ' + q.cacheKey.slice(-50).replace(/\s+/g, ' ')), stats: Object.fromEntries(Object.entries(w.stats || {}).map(([k, v]) => [k, +v[2].toFixed(0)])) }; });
-check(st.p99 < 12 && st.over50 <= 3 && !st.busy && st.newPrograms === 0, 'a long drive builds the map in small steps: no long stall, nothing left half built, no shader built mid-drive', `${st.frames} frames, 99% under ${st.p99} ms, longest ${st.max} ms, ${st.over50} over 50 ms (this machine draws in software and runs about 4 times slower than a laptop), ${st.newPrograms} shaders built mid-drive${st.newNames.length ? ' ' + JSON.stringify(st.newNames) : ''}; slowest steps ${JSON.stringify(st.stats)}`);
+check(st.p99 < 8 && st.over50 <= 1 && !st.busy && st.newPrograms === 0, 'a long drive builds the map in small steps: no long stall, nothing left half built, no shader built mid-drive', `${st.frames} frames, 99% under ${st.p99} ms, longest ${st.max} ms, ${st.over50} over 50 ms (this machine draws in software and runs about 4 times slower than a laptop), ${st.newPrograms} shaders built mid-drive${st.newNames.length ? ' ' + JSON.stringify(st.newNames) : ''}; slowest steps ${JSON.stringify(st.stats)}`);
 
 check(counts.hmin > 0 && counts.hmax < 260 && counts.hmax - counts.hmin > 40, 'lidar terrain decoded with real relief', `${counts.hmin.toFixed(1)}..${counts.hmax.toFixed(1)} m`);
 check(await p.isVisible('#menu'), 'main menu shows');

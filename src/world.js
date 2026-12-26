@@ -3,7 +3,7 @@ import { Terrain, groundMaterial } from './terrain.js';
 import { Roads, roadMaterial, junctionMaterial, patchRoadUv } from './roads.js';
 import { Buildings, buildingMaterial } from './buildings.js';
 import { Trees, waterMaterial, waterGeometry, WaterIndex } from './nature.js';
-import { TreeKit, buildTreeMeshes } from './trees.js';
+import { TreeKit, buildTreeMeshes, treeBuilder } from './trees.js';
 import { fitTerrainToRoads, seatRoads, coverReport } from './roadfit.js';
 import { roundRoads, roundPaths } from './bends.js';
 import { buildSkyMap } from './skylight.js';
@@ -117,7 +117,7 @@ export class World {
         const ts = performance.now(); const g = this.T.chunkGeometry(c.ci * CH, c.cj * CH, CH, j[3]); this.stat('lod' + j[3], performance.now() - ts);
         if (c.terrain) { this.trashGeo(c.terrain.geometry); c.terrain.geometry = g; } else { c.terrain = new THREE.Mesh(g, this.mats.ground); c.terrain.receiveShadow = true; this.terrainGroup.add(c.terrain); }
         c.lod = j[3]; done++;
-      } else if (j[1] === 'trees') { const ts = performance.now(); this.buildTrees(c, j[3]); this.stat('trees' + j[3], performance.now() - ts); done++; }
+      } else if (j[1] === 'trees') { const ts = performance.now(); this.buildTreesStep(c, j[3], t0 + budgetMs); this.stat('trees' + j[3], performance.now() - ts); done++; }
       else if (j[1] === 'trash') { while (this.trash.length && left()) { this.trash.pop().dispose(); done++; } }
       else {
         const key = j[1] === 'build' ? 'steps' : 'nearSteps';
@@ -137,6 +137,8 @@ export class World {
   buildSteps(c) {
     const S = [], g = new THREE.Group(), R = this.R;
     const L = (k, f) => { f.k = k; return f; };
+    // each road's ribbon (its shape and heights, worked out the first time it is needed) a few at a time, then the mesh
+    if (c.edges.length) { let k = 0; S.push(L('ribbons', (until) => { while (k < c.edges.length) { R.ribbon(R.edges[c.edges[k++]]); if (performance.now() > until) return false; } })); }
     S.push(L('roads', () => { c.group = g; this.scene.add(g); c.treeLod = -1; c.nearBuilt = false; c.trees = [];
       if (c.edges.length) { const m = new THREE.Mesh(R.buildGeometry(c.edges), this.mats.road); m.receiveShadow = true; g.add(m); }
       const br = c.edges.filter((ei) => R.edges[ei].fl & 2);
@@ -144,13 +146,16 @@ export class World {
     // banks by road edges: working out where they go is slow the first time (every spot is checked against nearby
     // roads), so it runs a few roads at a time until the frame's time is up, then the mesh is made in one go
     if (c.edges.length) { let k = 0; S.push(L('skirts', (until) => {
-      while (k < c.edges.length) { R.skirt(R.edges[c.edges[k++]]); if (performance.now() > until) return false; }
-      const sg = R.skirtGeometry(c.edges); if (sg) { const sk = new THREE.Mesh(sg, this.mats.ground); sk.receiveShadow = true; g.add(sk); } })); }
+      while (k < c.edges.length) { if (!R.skirtStep(R.edges[c.edges[k]], until)) return false; k++; if (performance.now() > until) return false; } }));   // a long road is split too
+      S.push(L('skirtmesh', () => { const sg = R.skirtGeometry(c.edges); if (sg) { const sk = new THREE.Mesh(sg, this.mats.ground); sk.receiveShadow = true; g.add(sk); } })); }
     if (c.nodes.length) S.push(L('junctions', () => { const j = new THREE.Mesh(R.junctionGeometry(c.nodes), this.mats.junction); j.receiveShadow = true; g.add(j); }));
     if (c.water.length) S.push(L('water', () => { g.add(new THREE.Mesh(waterGeometry(c.water.map((i) => this.D.water[i])), this.mats.water)); }));
     if (c.buildings.length) {
       const parts = [];
-      for (let k = 0; k < c.buildings.length; k += 30) { const ids = c.buildings.slice(k, k + 30); S.push(L('buildings', () => parts.push(this.B.buildGeometry(ids)))); }
+      // slices of about the same work: a big building with a long outline (a mall, a campus block) gets a slice to
+      // itself instead of riding along with nine others
+      { let ids = [], n = 0; const flush = () => { if (!ids.length) return; const mine = ids; S.push(L('buildings', () => parts.push(this.B.buildGeometry(mine)))); ids = []; n = 0; };
+        for (const bi of c.buildings) { const b = this.B.list[bi]; let v = 0; for (const r of b.rings) v += r.length; if (n && n + v > 240) flush(); ids.push(bi); n += v; if (ids.length >= 10) flush(); } flush(); }
       S.push(L('bmerge', () => { const geo = parts.length === 1 ? parts[0] : mergeGeometries(parts); if (parts.length > 1) for (const p of parts) p.dispose();
         const b = new THREE.Mesh(geo, this.mats.building); b.castShadow = true; b.receiveShadow = true; g.add(b); }));
     }
@@ -163,7 +168,7 @@ export class World {
     const S = [], g = c.group, meshes = c.nearMeshes = [], L = (k, f) => { f.k = k; return f; };
     if (c.sidewalks.length) {
       const parts = [];
-      for (let k = 0; k < c.sidewalks.length; k += 60) { const ids = c.sidewalks.slice(k, k + 60); S.push(L('sidewalks', () => parts.push(this.SW.buildGeometry(ids)))); }
+      for (let k = 0; k < c.sidewalks.length; k += 15) { const ids = c.sidewalks.slice(k, k + 15); S.push(L('sidewalks', () => parts.push(this.SW.buildGeometry(ids)))); }
       S.push(L('swmerge', () => { const geo = parts.length === 1 ? parts[0] : mergeGeometries(parts); if (parts.length > 1) for (const p of parts) p.dispose();
         const sw = new THREE.Mesh(geo, this.mats.sidewalk); sw.receiveShadow = true; g.add(sw); meshes.push(sw); }));
     }
@@ -176,18 +181,24 @@ export class World {
     if (c.propsIn) this.props.forget(c.props);
     c.nearMeshes = []; c.nearSteps = null; c.nearBuilt = false; c.propsIn = false;
   }
-  buildTrees(c, lod) {
-    for (const m of c.trees) { c.group.remove(m); this.trashGeo(m); }
-    c.trees = [];
+  buildTrees(c, lod) { this.buildTreesStep(c, lod, Infinity); }
+  // a chunk's trees at a new detail, built a slice at a time; the old ones stay until the new ones are complete
+  buildTreesStep(c, lod, deadline) {
+    if (c.treeJob && c.treeJob.lod !== lod) { for (const m of c.treeJob.meshes) this.trashGeo(m); c.treeJob = null; }
     if (lod < 3) {
-      if (!c.treeList) c.treeList = this.trees.chunkTrees(c.ci * CH, c.cj * CH, CH);
-      let list = c.treeList;
-      const keep = lod === 0 ? this.treeDensity : lod === 1 ? this.treeDensity * 0.85 : this.treeDensity * 0.7;
-      if (keep < 0.99) { list = []; for (let i = 0; i < c.treeList.length; i += 4) if (((i >> 2) * 0.618034) % 1 < keep) list.push(c.treeList[i], c.treeList[i + 1], c.treeList[i + 2], c.treeList[i + 3]); }
-      c.trees = buildTreeMeshes(list, this.kit, lod, this.T, hashInt);
-      for (const m of c.trees) c.group.add(m);
+      if (!c.treeList) { const st = c.treeGen || (c.treeGen = {}); if (!this.trees.chunkTreesStep(st, c.ci * CH, c.cj * CH, CH, deadline)) return false; c.treeList = st.out; c.treeGen = null; if (performance.now() > deadline) return false; }
+      if (!c.treeJob) {
+        let list = c.treeList;
+        const keep = lod === 0 ? this.treeDensity : lod === 1 ? this.treeDensity * 0.85 : this.treeDensity * 0.7;
+        if (keep < 0.99) { list = []; for (let i = 0; i < c.treeList.length; i += 4) if (((i >> 2) * 0.618034) % 1 < keep) list.push(c.treeList[i], c.treeList[i + 1], c.treeList[i + 2], c.treeList[i + 3]); }
+        c.treeJob = treeBuilder(list, this.kit, lod, this.T, hashInt);
+      }
+      if (!c.treeJob.step(deadline)) return false;
     }
-    c.treeLod = lod;
+    for (const m of c.trees) { c.group.remove(m); this.trashGeo(m); }
+    c.trees = lod < 3 ? c.treeJob.meshes : []; c.treeJob = null;
+    for (const m of c.trees) c.group.add(m);
+    c.treeLod = lod; return true;
   }
   restoreProps() { const cs = new Set(this.props.restore().map(([x, z]) => this.chunkOf(x, z))); for (const c of cs) if (c.built) this.unbuild(c); }
   unbuild(c) {
@@ -196,6 +207,7 @@ export class World {
     this.scene.remove(c.group);
     c.group.traverse((o) => { if (o.isInstancedMesh) this.trashGeo(o); else if (o.isMesh && o.geometry) this.trashGeo(o.geometry); });   // thrown away a few at a time
     if (c.propsIn) this.props.forget(c.props);
+    if (c.treeJob) { for (const m of c.treeJob.meshes) this.trashGeo(m); c.treeJob = null; }
     c.group = null; c.built = false; c.trees = []; c.treeLod = -1; c.nearBuilt = false; c.nearMeshes = []; c.propsIn = false;
   }
   // test hook: one tree of each species in a row (near models), for screenshots

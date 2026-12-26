@@ -78,7 +78,7 @@ export class Game {
     this.rng = mulberry(mode === 'daily' ? dseed : (Math.random() * 1e9) | 0);
     this.score = 0; this.cash = 0; this.time = mode === 'free' ? Infinity : 120; this.elapsed = 0;
     this.deliveries = 0; this.nightDeliveries = 0; this.mult = 1; this.chain = 0; this.chainT = 0; this.driftAcc = 0; this.driftT = 0; this.condition = 100;
-    this.order = null; this.phase = 'choose'; this.offers = []; this.route = null; this.routeT = 0; this.routeTarget = null; this._hintT = 0;
+    this.order = null; this.phase = 'choose'; this.offers = []; this.route = null; this._rq = null; this.routeT = 0; this.routeTarget = null; this._hintT = 0;
     if (this.world.restoreProps) this.world.restoreProps();   // smashed hydrants and signs stand again for the new run
     this.cups = []; this.cupT = 0; this.best = { air: 0, combo: 1, speed: 0 }; this.lastHood = null; this.hoodT = 0;
     this.runStats = { hydrants: 0, near: 0, smash: 0, crashes: 0, drift: 0, towed: 0 };
@@ -108,7 +108,7 @@ export class Game {
       this.offers.push(p); this.addBeacon(p, 'pick');
     }
     if (!this.offers.length) { const p = this.pickups[Math.floor(this.rng() * this.pickups.length)]; this.offers.push(p); this.addBeacon(p, 'pick'); }
-    this.routeTarget = null; this.route = null;
+    this.routeTarget = null; this.route = null; this._rq = null;
   }
   addBeacon(p, kind) {
     const y = this.world.T.H(p.x, p.z);
@@ -202,14 +202,18 @@ export class Game {
       this.routeTarget = p;
     }
     // route
+    // the route is searched again every 1.6 s, a millisecond or so a frame, while the last one stays on screen
     this.routeT -= dt;
-    if (this.routeTarget && this.routeT <= 0) {
-      this.routeT = 1.6;
-      const s = R.nearestNode(car.x, car.z, 120);
-      const r = R.route(s, this.routeTarget.node) || R.route(R.nearestNode(car.x, car.z, 120, R.anyRoad), this.routeTarget.node, R.anyRoad);
-      if (r) r.pts.push(this.routeTarget.x, this.routeTarget.z);
-      this.route = r;
-      this.buildRouteMesh();
+    if (this.routeTarget && this.routeT <= 0 && !this._rq) {
+      this.routeT = 1.6; this._rs = this._rs || R.newSearch();
+      this._rq = { target: this.routeTarget, any: false };
+      R.routeBegin(this._rs, R.nearestNode(car.x, car.z, 120), this.routeTarget.node);
+    }
+    if (this._rq) {
+      const q = this._rq, r = q.target !== this.routeTarget ? null : R.routeRun(this._rs, performance.now() + 1.2);
+      if (q.target !== this.routeTarget) { this._rq = null; this.routeT = 0; }
+      else if (r === null && !q.any) { q.any = true; R.routeBegin(this._rs, R.nearestNode(car.x, car.z, 120, R.anyRoad), q.target.node, R.anyRoad); }
+      else if (r !== undefined) { if (r) r.pts.push(q.target.x, q.target.z); this.route = r; this._rq = null; this.buildRouteMesh(); }
     } else if (this.route && (this._rt = (this._rt || 0) + dt) > 0.25) { this._rt = 0; this.buildRouteMesh(); }
     this.routeMat.uniforms.uT.value = this.elapsed;
     this.routeMat.uniforms.uCol.value.setHex(this.phase === 'deliver' ? 0x40ff90 : 0xffa040);

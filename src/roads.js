@@ -4,10 +4,14 @@ import { patch } from './shared.js';
 const CELL = 24;
 
 class Heap {
-  constructor() { this.a = []; }
-  push(k, v) { const a = this.a; a.push([k, v]); let i = a.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }
-  pop() { const a = this.a; const top = a[0]; const last = a.pop(); if (a.length) { a[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < a.length && a[l][0] < a[m][0]) m = l; if (r < a.length && a[r][0] < a[m][0]) m = r; if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } } return top; }
-  get size() { return this.a.length; }
+  // keys and values in two flat arrays (no small array per entry): a route search pushes tens of thousands
+  constructor() { this.k = []; this.v = []; }
+  clear() { this.k.length = 0; this.v.length = 0; }
+  push(key, val) { const K = this.k, V = this.v; let i = K.length; K.push(key); V.push(val); while (i > 0) { const p = (i - 1) >> 1; if (K[p] <= key) break; K[i] = K[p]; V[i] = V[p]; i = p; } K[i] = key; V[i] = val; }
+  pop() { const K = this.k, V = this.v, top = V[0], lk = K.pop(), lv = V.pop(), n = K.length;
+    if (n) { let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = -1, mk = lk; if (l < n && K[l] < mk) { m = l; mk = K[l]; } if (r < n && K[r] < mk) { m = r; mk = K[r]; } if (m < 0) break; K[i] = K[m]; V[i] = V[m]; i = m; } K[i] = lk; V[i] = lv; }
+    return top; }
+  get size() { return this.k.length; }
 }
 
 const BANK_PTS = []; for (const t of [0, 0.25, 0.5, 0.75, 1]) for (const f of [0.1, 0.35, 0.65, 1]) BANK_PTS.push([t, f]);   // points tested across each bank strip
@@ -315,37 +319,51 @@ export class Roads {
     return n.s < n.e.len / 2 ? n.e.a : n.e.b;
   }
   // A* over the road graph. Returns {pts:[x,z,...], len} from node s to node g.
+  // the quickest way from node s to node g (A*, by travel time). The search keeps its working state in flat arrays
+  // that are reused (stamped per search), so a long search costs no garbage; it can also run a few milliseconds at a
+  // time (routeBegin / routeRun), so the route shown on screen is refreshed without a stall
   route(s, g, filter = this.driveable, wrongWay = 0) {
-    if (s < 0 || g < 0) return null;
-    const N = this.nodes, gx = N[2 * g], gz = N[2 * g + 1];
-    const dist = new Map([[s, 0]]), prev = new Map(), heap = new Heap(); heap.push(0, s);
-    const closed = new Set(); let it = 0;
-    while (heap.size && it++ < 120000) {
-      const [, u] = heap.pop(); if (closed.has(u)) continue; closed.add(u);
-      if (u === g) break;
-      const du = dist.get(u);
+    const S = this._sync || (this._sync = this.newSearch());
+    this.routeBegin(S, s, g, filter, wrongWay); let r; while ((r = this.routeRun(S, Infinity)) === undefined); return r;
+  }
+  newSearch() { const n = this.nodes.length / 2; return { dist: new Float64Array(n), prev: new Int32Array(n), seen: new Uint32Array(n), done: new Uint32Array(n), gen: 0, heap: new Heap() }; }
+  routeBegin(S, s, g, filter = this.driveable, wrongWay = 0) {
+    S.s = s; S.g = g; S.filter = filter; S.wrongWay = wrongWay; S.it = 0; S.heap.clear(); S.found = false; S.fail = s < 0 || g < 0;
+    if (S.fail) return; if (++S.gen > 4e9) { S.gen = 1; S.seen.fill(0); S.done.fill(0); }
+    S.seen[s] = S.gen; S.dist[s] = 0; S.prev[s] = -1; S.heap.push(0, s);
+  }
+  // runs the search until the deadline (a performance.now() time); undefined while not finished, then the route or null
+  routeRun(S, deadline) {
+    if (S.fail) return null;
+    const N = this.nodes, g = S.g, s = S.s, gx = N[2 * g], gz = N[2 * g + 1], G = S.gen, dist = S.dist, prev = S.prev, seen = S.seen, done = S.done, heap = S.heap, filter = S.filter, wrongWay = S.wrongWay;
+    let n = 0;
+    while (heap.size && S.it < 120000) {
+      if ((++n & 255) === 0 && performance.now() > deadline) return undefined;
+      S.it++; const u = heap.pop(); if (done[u] === G) continue; done[u] = G;
+      if (u === g) { S.found = true; break; }
+      const du = dist[u];
       for (const ei of this.adj[u]) {
         const e = this.edges[ei]; if (!filter(e) && u !== s && (e.a !== g && e.b !== g)) continue;
-        const v = e.a === u ? e.b : e.a; if (closed.has(v)) continue;
+        const v = e.a === u ? e.b : e.a; if (done[v] === G) continue;
         const against = e.oneway && e.a !== u;
         if (against && !wrongWay) continue;                       // never route the player the wrong way down a one-way road
         const sp = Math.max(15, e.mph) + (e.code <= 2 ? 8 : 0);
         const nd = du + e.len / sp * (against ? 40 : 1);
-        if (nd < (dist.get(v) ?? Infinity)) {
-          dist.set(v, nd); prev.set(v, ei);
+        if (seen[v] !== G || nd < dist[v]) {
+          seen[v] = G; dist[v] = nd; prev[v] = ei;
           heap.push(nd + Math.hypot(N[2 * v] - gx, N[2 * v + 1] - gz) / 68, v);
         }
       }
     }
-    if (!prev.has(g) && s !== g) return wrongWay ? null : this.route(s, g, filter, 1);
+    if (!S.found && s !== g) { if (wrongWay) return null; this.routeBegin(S, s, g, filter, 1); return this.routeRun(S, deadline); }
     const chain = []; let v = g;
-    while (v !== s) { const ei = prev.get(v); chain.push([ei, v]); const e = this.edges[ei]; v = e.a === v ? e.b : e.a; }
+    while (v !== s) { const ei = prev[v]; chain.push([ei, v]); const e = this.edges[ei]; v = e.a === v ? e.b : e.a; }
     chain.reverse();
     const pts = [N[2 * s], N[2 * s + 1]]; let len = 0;
     for (const [ei, to] of chain) {
-      const e = this.edges[ei], p = e.pts, n = p.length / 2; len += e.len;
-      if (e.b === to) for (let k = 1; k < n; k++) pts.push(p[2 * k], p[2 * k + 1]);
-      else for (let k = n - 2; k >= 0; k--) pts.push(p[2 * k], p[2 * k + 1]);
+      const e = this.edges[ei], p = e.pts, n2 = p.length / 2; len += e.len;
+      if (e.b === to) for (let k = 1; k < n2; k++) pts.push(p[2 * k], p[2 * k + 1]);
+      else for (let k = n2 - 2; k >= 0; k--) pts.push(p[2 * k], p[2 * k + 1]);
     }
     return { pts, len, edges: chain.map((c) => c[0]), againstFlow: !!wrongWay };   // againstFlow: no legal way exists in the data
   }
@@ -399,12 +417,17 @@ export class Roads {
   // ground 2 m out, so the road never shows a step against the ground beside it. Drawn with the ground's own
   // material, and driven on like the ground. Only where the edge and the ground 2 m out differ by more than 12 cm.
   // Built on first use, after the ground has been fitted to the roads.
-  skirt(e) {
-    if (e._sk !== undefined) return e._sk;
-    if (e.code > 7 || (e.fl & 3)) return (e._sk = null);
-    const { L, Rr, D } = this.ribbon(e), T = this.T, W = 2.0, n = L.length, out = { Lo: [], Ro: [], needL: [], needR: [] };
-    for (let j = 0; j < n; j++) {
-      const dx = D[j][1], dz = D[j][2];
+  skirt(e) { while (!this.skirtStep(e, Infinity)); return e._sk; }
+  // the same work a slice at a time: true once the banks of e are worked out, false when the deadline (a
+  // performance.now() time) came first; the next call carries on where this one stopped, even inside one long road
+  skirtStep(e, deadline) {
+    if (e._sk !== undefined) return true;
+    if (e.code > 7 || (e.fl & 3)) { e._sk = null; return true; }
+    const { L, Rr, D } = this.ribbon(e), T = this.T, W = 2.0, n = L.length;
+    const st = e._skS || (e._skS = { j: 0, j2: 0, out: { Lo: [], Ro: [], needL: [], needR: [] } }), out = st.out;
+    for (; st.j < n; st.j++) {
+      if ((st.j & 7) === 7 && performance.now() > deadline) return false;
+      const j = st.j, dx = D[j][1], dz = D[j][2];
       for (const side of [-1, 1]) {
         const V = side < 0 ? L[j] : Rr[j], ox = V[0] - dz * side * W, oz = V[2] + dx * side * W;
         // never over another road, a junction or a bridge
@@ -412,20 +435,25 @@ export class Roads {
         (side < 0 ? out.Lo : out.Ro).push(free ? [ox, T.H(ox, oz) - 0.03, oz] : null);
       }
     }
-    for (let j = 0; j < n - 1; j++) for (const side of [-1, 1]) {
-      const V = side < 0 ? L : Rr, O = side < 0 ? out.Lo : out.Ro;
-      let ok = O[j] && O[j + 1] && Math.max(Math.abs(V[j][1] - O[j][1]), Math.abs(V[j + 1][1] - O[j + 1][1])) > 0.15;
-      // and none right at a junction, where the other roads and the disc take that ground
-      if (ok) for (const ni of [e.a, e.b]) { const r = this.junctionR(ni); if (r > 0 && Math.min(Math.hypot(V[j][0] - this.nodes[2 * ni], V[j][2] - this.nodes[2 * ni + 1]), Math.hypot(V[j + 1][0] - this.nodes[2 * ni], V[j + 1][2] - this.nodes[2 * ni + 1])) < r + 0.5) ok = false; }
-      // and no part of the strip over another road (where roads meet, the bank of one could lie on the other)
-      if (ok) for (const [t, f] of BANK_PTS) {
-        const ix = V[j][0] + (V[j + 1][0] - V[j][0]) * t, iz = V[j][2] + (V[j + 1][2] - V[j][2]) * t, ox = O[j][0] + (O[j + 1][0] - O[j][0]) * t, oz = O[j][2] + (O[j + 1][2] - O[j][2]) * t;
-        if (this.blocks(ix + (ox - ix) * f, iz + (oz - iz) * f, 0.2, (g) => g !== e && g.code <= 8)) { ok = false; break; }
+    for (; st.j2 < n - 1; st.j2++) {
+      if ((st.j2 & 3) === 3 && performance.now() > deadline) return false;
+      const j = st.j2;
+      for (const side of [-1, 1]) {
+        const V = side < 0 ? L : Rr, O = side < 0 ? out.Lo : out.Ro;
+        let ok = O[j] && O[j + 1] && Math.max(Math.abs(V[j][1] - O[j][1]), Math.abs(V[j + 1][1] - O[j + 1][1])) > 0.15;
+        // and none right at a junction, where the other roads and the disc take that ground
+        if (ok) for (const ni of [e.a, e.b]) { const r = this.junctionR(ni); if (r > 0 && Math.min(Math.hypot(V[j][0] - this.nodes[2 * ni], V[j][2] - this.nodes[2 * ni + 1]), Math.hypot(V[j + 1][0] - this.nodes[2 * ni], V[j + 1][2] - this.nodes[2 * ni + 1])) < r + 0.5) ok = false; }
+        // and no part of the strip over another road (where roads meet, the bank of one could lie on the other)
+        if (ok) for (const [t, f] of BANK_PTS) {
+          const ix = V[j][0] + (V[j + 1][0] - V[j][0]) * t, iz = V[j][2] + (V[j + 1][2] - V[j][2]) * t, ox = O[j][0] + (O[j + 1][0] - O[j][0]) * t, oz = O[j][2] + (O[j + 1][2] - O[j][2]) * t;
+          if (this.blocks(ix + (ox - ix) * f, iz + (oz - iz) * f, 0.2, (g) => g !== e && g.code <= 8)) { ok = false; break; }
+        }
+        (side < 0 ? out.needL : out.needR).push(ok);
       }
-      (side < 0 ? out.needL : out.needR).push(ok);
     }
-    if (!out.needL.some(Boolean) && !out.needR.some(Boolean)) return (e._sk = null);
-    return (e._sk = out);
+    delete e._skS;
+    e._sk = !out.needL.some(Boolean) && !out.needR.some(Boolean) ? null : out;
+    return true;
   }
   // the bank quads of one road as [inner0, inner1, outer0, outer1] corner lists (inner corners just under the edge)
   skirtQuads(e) {

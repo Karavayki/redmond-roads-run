@@ -316,29 +316,34 @@ export function pickSpecies(type, h) {
 }
 
 // instanced meshes for a chunk's trees. list = [x, z, type, scale, ...]; lod 0 near, 1 mid, 2 impostor
-export function buildTreeMeshes(list, kit, lod, terrain, hashInt) {
-  const n = SPECIES.length, groups = Array.from({ length: n }, () => []);
-  for (let k = 0; k < list.length; k += 4) groups[pickSpecies(list[k + 2], hashInt(Math.round(list[k] * 5), Math.round(list[k + 1] * 5)))].push(k);
-  const meshes = []; const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), e = new THREE.Euler();
+export function buildTreeMeshes(list, kit, lod, terrain, hashInt) { const b = treeBuilder(list, kit, lod, terrain, hashInt); b.step(Infinity); return b.meshes; }
+// the same, a slice at a time: step(deadline) fills trees until the deadline (a performance.now() time) and returns
+// true once every species' mesh is complete; a chunk keeps showing its old trees until then
+export function treeBuilder(list, kit, lod, terrain, hashInt) {
+  const n = SPECIES.length, meshes = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), e = new THREE.Euler();
   const far = lod === 2 && kit.far;
-  for (let sp = 0; sp < n; sp++) {
-    const g = groups[sp]; if (!g.length) continue;
-    const geo = far ? kit.far[sp] : lod === 0 ? kit.near[sp] : kit.mid[sp];
-    const im = new THREE.InstancedMesh(geo, far ? kit.farMat : kit.mat, g.length);
-    g.forEach((k, i) => {
-      const x = list[k], z = list[k + 1], sc = list[k + 3];
-      const h1 = hashInt(Math.round(x * 3), Math.round(z * 3)), h2 = hashInt(Math.round(z * 7), Math.round(x * 7)), h3 = hashInt(Math.round(x + z), 11);
-      // random turn, slight lean (not for impostors, which must stay upright), height and width per tree
-      e.set(far ? 0 : (h2 - 0.5) * 0.07, h1 * 6.283, far ? 0 : (h3 - 0.5) * 0.07); q.setFromEuler(e);
-      const wide = 0.85 + 0.3 * h3, tall = 0.9 + 0.25 * h2;
-      s.set(sc * wide, sc * tall, sc * wide);
-      p.set(x, terrain.H(x, z) - 0.2, z);
-      m4.compose(p, q, s); im.setMatrixAt(i, m4);
-      const v = 0.86 + 0.28 * h2; c.setRGB(v * (0.96 + 0.08 * h1), v, v * (0.94 + 0.1 * h3)); im.setColorAt(i, c);
-    });
-    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.castShadow = lod < 2; im.receiveShadow = false; im.computeBoundingSphere();
-    meshes.push(im);
-  }
-  return meshes;
+  let groups = null, sp = 0, i = 0, im = null;
+  return { meshes, lod, step(deadline) {
+    if (!groups) { groups = Array.from({ length: n }, () => []); for (let k = 0; k < list.length; k += 4) groups[pickSpecies(list[k + 2], hashInt(Math.round(list[k] * 5), Math.round(list[k + 1] * 5)))].push(k); }
+    for (; sp < n; sp++) {
+      const g = groups[sp]; if (!g.length) continue;
+      if (!im) { const geo = far ? kit.far[sp] : lod === 0 ? kit.near[sp] : kit.mid[sp]; im = new THREE.InstancedMesh(geo, far ? kit.farMat : kit.mat, g.length); i = 0; }
+      for (; i < g.length; i++) {
+        if ((i & 63) === 63 && performance.now() > deadline) return false;
+        const k = g[i], x = list[k], z = list[k + 1], sc = list[k + 3];
+        const h1 = hashInt(Math.round(x * 3), Math.round(z * 3)), h2 = hashInt(Math.round(z * 7), Math.round(x * 7)), h3 = hashInt(Math.round(x + z), 11);
+        // random turn, slight lean (not for impostors, which must stay upright), height and width per tree
+        e.set(far ? 0 : (h2 - 0.5) * 0.07, h1 * 6.283, far ? 0 : (h3 - 0.5) * 0.07); q.setFromEuler(e);
+        const wide = 0.85 + 0.3 * h3, tall = 0.9 + 0.25 * h2;
+        s.set(sc * wide, sc * tall, sc * wide);
+        p.set(x, terrain.H(x, z) - 0.2, z);
+        m4.compose(p, q, s); im.setMatrixAt(i, m4);
+        const v = 0.86 + 0.28 * h2; c.setRGB(v * (0.96 + 0.08 * h1), v, v * (0.94 + 0.1 * h3)); im.setColorAt(i, c);
+      }
+      im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.castShadow = lod < 2; im.receiveShadow = false; im.computeBoundingSphere();
+      meshes.push(im); im = null;
+    }
+    return true;
+  } };
 }

@@ -35,15 +35,19 @@ export class Trees {
       out.push(x, z, type, 0.75 + hashInt(j, i * 3) * 0.75);
     }
   }
-  chunkTrees(i0, j0, n) {
-    const out = [];
-    for (let i = i0; i < i0 + n; i++) for (let j = j0; j < j0 + n; j++) this.cellTrees(i, j, out);
+  chunkTrees(i0, j0, n) { const st = {}; this.chunkTreesStep(st, i0, j0, n, Infinity); return st.out; }
+  // the same a row of cells at a time: true once st.out holds the chunk's trees, false when the deadline (a
+  // performance.now() time) came first; the next call carries on from the next row
+  chunkTreesStep(st, i0, j0, n, deadline) {
+    if (!st.out) { st.out = []; st.i = i0; }
+    const out = st.out;
+    for (; st.i < i0 + n; st.i++) { if (st.i > i0 && performance.now() > deadline) return false; for (let j = j0; j < j0 + n; j++) this.cellTrees(st.i, j, out); }
     const t = this.t, xa = t.x0 + (j0 - 0.5) * t.cell, xb = xa + n * t.cell, za = t.z0 + (i0 - 0.5) * t.cell, zb = za + n * t.cell;
     for (let ci = Math.floor(xa / 32); ci <= Math.floor(xb / 32); ci++) for (let cj = Math.floor(za / 32); cj <= Math.floor(zb / 32); cj++) {
       const l = this.realGrid.get(ci * 100003 + cj); if (!l) continue;
       for (const k of l) { const x = this.real[4 * k], z = this.real[4 * k + 1]; if (x >= xa && x < xb && z >= za && z < zb) out.push(x, z, this.real[4 * k + 2], this.real[4 * k + 3]); }
     }
-    return out;
+    st.done = true; return true;
   }
   // trunks near (x, z) for collisions: [x, z, r]
   near(x, z, rad = 6) {
