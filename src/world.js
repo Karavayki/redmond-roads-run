@@ -5,6 +5,7 @@ import { Buildings, buildingMaterial } from './buildings.js';
 import { Trees, waterMaterial, waterGeometry, WaterIndex } from './nature.js';
 import { TreeKit, buildTreeMeshes } from './trees.js';
 import { fitTerrainToRoads, seatRoads, coverReport } from './roadfit.js';
+import { roundRoads, roundPaths } from './bends.js';
 import { Props } from './props.js';
 import { Sidewalks, sidewalkMaterial } from './sidewalks.js';
 import { U, hashInt } from './shared.js';
@@ -14,6 +15,8 @@ export const CH = 64;   // terrain cells per chunk (512 m)
 export class World {
   constructor(D, scene, landTex) {
     this.D = D; this.scene = scene;
+    // round the bends of every road and sidewalk line first, so everything below uses the same smooth lines
+    this.rounded = /[?&]noround/.test(location.search) ? 0 : roundRoads(D.roads.edges) + roundPaths(D.sidewalks || []);
     this.fitted = /[?&]nofit/.test(location.search) ? 0 : fitTerrainToRoads(D.heights, D.meta.terrain, D.roads.edges);   // before anything reads the ground (?nofit: raw lidar, for comparison)
     this.T = new Terrain(D); this.R = new Roads(D, this.T); const ts0 = performance.now(); this.seated = /[?&]nofit/.test(location.search) ? 0 : seatRoads(this.T, this.R, D.water || []); this.seatMs = Math.round(performance.now() - ts0); this.B = new Buildings(D, this.T);
     this.trees = new Trees(D, this.T); // no trunk on a road or inside a building

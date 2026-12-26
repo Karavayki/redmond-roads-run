@@ -166,7 +166,7 @@ export class Car {
     const s = Math.max(-1, Math.min(1, -Math.atan(kappa * 2.6) / ang));
     info.on = k;
     // a bend ahead taken too fast for the help to follow: lift off, then brake gently (never a hard stop)
-    const vb = this.W.R.bendSpeed(t.ei, t.s, t.sign, Math.min(140, 12 + vf * vf / 8), 8 + 3 * (1 - this.assist), 4, this.assistPrefer);
+    const vb = this.W.R.bendSpeed(t.ei, t.s, t.sign, Math.min(140, 12 + vf * vf / 8), 7 + 3 * (1 - this.assist), 4, this.assistPrefer);
     const over = vf - vb;
     info.slow = over > 0 ? Math.min(6, over * 1.5) * k : 0;
     return [steerIn * (1 - k) + s * k, over > -1 ? Math.max(0, -over) * k + (1 - k) : 1];
