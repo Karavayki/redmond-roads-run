@@ -389,8 +389,11 @@ async function boot() {
   function present(dt, inp) {
       car.pose(dt);
       carModel.position.set(car.x, car.y, car.z); carModel.rotation.set(car.pitch, car.yaw, car.roll, 'YXZ'); if (carModel.userData.body) { carModel.userData.body.rotation.set(car.bodyPitch, 0, car.bodyRoll); carModel.userData.body.position.y = car.heave; }
+      // a wheel rises over a bump only as far as the body leaves room above its tyre (less while its spring is squeezed),
+      // so a tyre never shows through the bonnet or the wings
+      const room = carModel.userData.room, wheelUp = (i) => room ? Math.max(0, room[i] - Math.max(0, car.comp[i])) : 0.25;
       car.wheelSpin += car.fwd * dt / carModel.userData.wr;
-      carModel.userData.wheels.forEach((w, i) => { w.spin.rotation.x = -car.wheelSpin; if (w.front) w.piv.rotation.y = car.steer * 0.45; w.piv.position.y = carModel.userData.wr + (car.grounded && car.whRes ? Math.max(-0.25, Math.min(0.25, car.whRes[i])) : 0); });
+      carModel.userData.wheels.forEach((w, i) => { w.spin.rotation.x = -car.wheelSpin; if (w.front) w.piv.rotation.y = car.steer * 0.45; w.piv.position.y = carModel.userData.wr + (car.grounded && car.whRes ? Math.max(-0.25, Math.min(wheelUp(i), car.whRes[i])) : 0); });
       carModel.userData.tailMat.emissiveIntensity = inp.brake > 0 ? 2.5 : 0.5 + U.uNight.value;
       carModel.userData.headMat.emissiveIntensity = 0.6 + U.uNight.value * 2;
       fx(dt);

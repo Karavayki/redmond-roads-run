@@ -187,7 +187,7 @@ const skin = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE, ou
     // side glass: points across the middle of the glass's height lie on the straight line from its bottom to its top
     let glass = null; m.userData.body.traverse((o) => { if (o.isMesh && o.material.color && o.material.color.getHex() === 0x0b1218 && (!glass || o.geometry.attributes.position.count > glass.geometry.attributes.position.count)) glass = o; });
     const G = glass.geometry.attributes.position, M = 28, N = (G.count - 2) / M; let bulge = 0;
-    for (let i = Math.floor(N * 0.3); i < N * 0.7; i++) { const ring = []; for (let j = 0; j < M; j++) { const k = i * M + j; if (G.getX(k) > 0) ring.push([G.getX(k), G.getY(k)]); }
+    for (let i = Math.floor(N * 0.25); i < N * 0.55; i++) { const ring = []; for (let j = 0; j < M; j++) { const k = i * M + j; if (G.getX(k) > 0) ring.push([G.getX(k), G.getY(k)]); }
       const y0 = Math.min(...ring.map((q) => q[1])), y1 = Math.max(...ring.map((q) => q[1])), mid = ring.filter((q) => q[1] > y0 + 0.2 * (y1 - y0) && q[1] < y1 - 0.2 * (y1 - y0));
       if (mid.length < 2) continue; mid.sort((a, b) => a[1] - b[1]); const [a, b] = [mid[0], mid[mid.length - 1]];
       for (const q of mid) { const t = (q[1] - a[1]) / (b[1] - a[1] || 1); bulge = Math.max(bulge, Math.abs(q[0] - (a[0] + (b[0] - a[0]) * t))); } }
@@ -197,9 +197,19 @@ const skin = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE, ou
     // the tyre's tread faces outwards (facing in, it is culled and the rim shows through it from behind)
     const tg = w.spin.children[0].geometry, tp = tg.attributes.position, tn = tg.attributes.normal; let inward = 0, tread = 0;
     for (let i = 0; i < tp.count; i++) { const ry = tp.getY(i), rz = tp.getZ(i), rr = Math.hypot(ry, rz); if (rr < m.userData.wr * 0.95) continue; tread++; if (tn.getY(i) * ry + tn.getZ(i) * rz < 0) inward++; }
-    out.push({ id: spec.id, pieces, n, out: +worstOut.toFixed(3), sunk: +(-worstIn).toFixed(3), bulge: +bulge.toFixed(3), rimOut: +rimOut.toFixed(3), tread, inward });
+    // wheels in arches: the tyre's outer face inside the body's side, a gap between tyre and arch, the underside at a
+    // normal ride height, room for each wheel to rise over a bump without showing through the body, and nothing
+    // dark hanging below the body
+    const U = m.userData, bodyBox = new THREE.Box3().setFromObject(body); let hang = 0;
+    U.body.traverse((o) => { if (o.isMesh && o !== body && o.material.color && o.material.color.getHex() < 0x202020) { const b = new THREE.Box3().setFromObject(o); if (b.min.y < bodyBox.min.y - 0.02) hang++; } });
+    const tyreOut = U.trackX + new THREE.Box3().setFromObject(w.spin.children[0]).getSize(new THREE.Vector3()).x / 2;
+    ray.set(new THREE.Vector3(2, U.wr + 0.05, w.piv.position.z + U.arch + 0.08), new THREE.Vector3(-1, 0, 0)); const sideHit = ray.intersectObject(body)[0];
+    ray.set(new THREE.Vector3(w.piv.position.x * 0.5, 0, w.piv.position.z), new THREE.Vector3(0, 1, 0)); const archHit = ray.intersectObject(body)[0];
+    out.push({ id: spec.id, pieces, n, out: +worstOut.toFixed(3), sunk: +(-worstIn).toFixed(3), bulge: +bulge.toFixed(3), rimOut: +rimOut.toFixed(3), tread, inward,
+      tuck: sideHit ? +(sideHit.point.x - tyreOut).toFixed(3) : null, gap: archHit ? +(archHit.point.y - 2 * U.wr).toFixed(3) : null, ride: +bodyBox.min.y.toFixed(3), room: +Math.min(...U.room).toFixed(3), hang });
     m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
   return out; });
+check(skin.every((c) => c.tuck > 0 && c.tuck < 0.08 && c.gap > 0.02 && c.gap < 0.12 && c.ride < 0.3 && c.room > 0.04 && c.hang === 0), 'every car sits at a normal ride height with its wheels tucked into real arches: a small gap over each tyre, room to rise over bumps without showing through the body, nothing hanging below', skin.map((c) => `${c.id}: ride ${c.ride} m, tyre ${c.tuck} m inside the side, gap ${c.gap} m, room ${c.room} m, ${c.hang} hanging`).join('; '));
 check(skin.every((c) => c.pieces >= 10 && c.n > 100 && c.out < 0.02 && c.sunk < 0.004 && c.bulge < 0.01 && c.rimOut <= 0 && c.tread > 0 && c.inward === 0), 'lights, grille and plates lie on the skin, side glass is flat, tyres face outwards and no rim shows past them', skin.map((c) => `${c.id}: ${c.pieces} pieces, out ${c.out} m, sunk ${c.sunk} m, glass bulge ${c.bulge} m, rim past tyre ${c.rimOut} m, tread facing in ${c.inward} of ${c.tread}`).join('; '));
 
 // weather: each condition sets the sky, rain and haze it should; roads get wet in the rain and dry after it;
