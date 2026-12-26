@@ -181,7 +181,7 @@ export class Car {
       let y = this.W.surfaceY(x, z, yHint, 0.5);
       // a road surface above the wheel that is not a bridge deck can never be driven under: the wheel goes up onto
       // it, however far below it has got (driving onto a raised road from the side, a landing, a push)
-      if (yHint !== Infinity) { const up = this.W.R.drawnY(x, z, yHint + 6, 0, true); if (up !== null && up > y) y = up; }
+      if (yHint !== Infinity) { const up = this.W.R.drawnY(x, z, yHint + 6, 0, true, true); if (up !== null && up > y) y = up; }
       h[k++] = y;
     }
     // tilt so the rotated wheels rise exactly by the height difference (asin, not atan: steep drives stay exact)

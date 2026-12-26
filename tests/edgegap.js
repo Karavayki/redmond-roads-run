@@ -16,7 +16,8 @@
           const ox = V[0] + rx * 0.6, oz = V[2] + rz * 0.6; if (R.blocks(ox, oz, 0) || (W.SW.near && W.SW.near(ox, oz, 0.1, true))) continue;
           if (!T.inside(ox, oz, 20)) continue;
           n++;
-          const g1 = V[1] - T.drawnH(ox, oz, lv), g3 = V[1] - T.drawnH(V[0] + rx * 3, V[2] + rz * 3, lv);
+          // the drawn surface just outside the edge: the ground, or a bank down or up to it where there is one
+          const bank = R.skirtQuads ? R.drawnY(ox, oz, V[1] + 0.5, 0) : null, g1 = V[1] - Math.max(T.drawnH(ox, oz, lv), bank === null ? -Infinity : bank);
           if (g1 > 0.35) above1++; if (g1 > 1.0) above2++; if (g1 < -0.3) below++;
           push(g1, V[0], V[2], e.name || '');
         }

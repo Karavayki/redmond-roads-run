@@ -93,6 +93,7 @@ export class World {
     const g = c.group = new THREE.Group();
     if (c.edges.length) {
       const m = new THREE.Mesh(this.R.buildGeometry(c.edges), this.mats.road); m.receiveShadow = true; g.add(m);
+      const sg = this.R.skirtGeometry(c.edges); if (sg) { const sk = new THREE.Mesh(sg, this.mats.ground); sk.receiveShadow = true; g.add(sk); }   // banks by road edges
       const br = c.edges.filter((ei) => this.R.edges[ei].fl & 2);
       if (br.length) { const b = new THREE.Mesh(this.R.bridgeGeometry(br), this.mats.bridge); b.castShadow = true; b.receiveShadow = true; g.add(b); }
     }

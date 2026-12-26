@@ -13,8 +13,8 @@
   // road: the blacktop only (ground: the drawn ground only, reported apart: a steep bank off the road is not a road)
   const road = (x, z, y) => {
     let s = -Infinity;
-    const a = R.drawnY(x, z, y + 3, 0, true); if (a !== null && a > s) s = a;
-    const b = R.drawnY(x, z, y + 0.6, 0, false); if (b !== null && b > s) s = b;
+    const a = R.drawnY(x, z, y + 3, 0, true, true); if (a !== null && a > s) s = a;
+    const b = R.drawnY(x, z, y + 0.6, 0, false, true); if (b !== null && b > s) s = b;
     return s;
   };
   const surf = road;

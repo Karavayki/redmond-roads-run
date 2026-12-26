@@ -196,8 +196,8 @@ check(s.broken === 1 && s.d >= 60 && s.gey >= 1, 'hitting a fire hydrant bursts 
 // road edges level with the ground beside them, at every detail level of the ground (map-wide)
 const EG = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'edgegap.js'), 'utf8');
 s = await p.evaluate(`(${EG})([1, 2])`);
-// (what is left is where two roads at different heights meet or run side by side closer than the 8 m ground grid)
-check(s[1].over35cm <= s[1].edges * 0.012 && s[1].over1m <= s[1].edges * 0.0006 && s[2].over1m <= s[2].edges * 0.005,
+// (banks carry each road edge down or up to the ground; what is left is where two roads at different heights meet)
+check(s[1].over35cm <= s[1].edges * 0.002 && s[1].over1m <= s[1].edges * 0.0001 && s[2].over1m <= s[2].edges * 0.002,
   'road edges sit level with the ground beside them (close up and at the next detail level)', `${s[1].over35cm} of ${s[1].edges} over 35 cm, ${s[1].over1m} over 1 m; far: ${s[2].over1m} over 1 m`);
 
 // long drives over every class of road at 25, 45 and 90 mph, onto roads from the side, landings and pushes:

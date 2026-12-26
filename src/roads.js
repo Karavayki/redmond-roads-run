@@ -124,7 +124,7 @@ export class Roads {
   // Height of the topmost road surface as it is drawn at (x, z): the ribbon triangles and junction discs, exactly
   // as the meshes are built. Surfaces more than `above` over yHint are ignored, so a car under a bridge stays
   // under it. Returns null where no road is drawn.
-  drawnY(x, z, yHint = Infinity, above = 1.6, noDecks = false) {   // noDecks: leave bridge decks out
+  drawnY(x, z, yHint = Infinity, above = 1.6, noDecks = false, noBanks = false) {   // noDecks: leave bridge decks out; noBanks: blacktop only
     const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL);
     let best = -Infinity; const seen = this._seen || (this._seen = new Set()); seen.clear();
     const T = this.T, lim = yHint + above;
@@ -155,6 +155,12 @@ export class Roads {
             let y = tri(a, b, c); if (y !== y) y = tri(c, b, d);
             if (y === y && y <= lim && y > best) best = y;
           }
+        }
+        if (near && !noBanks && e._sk !== null) for (const [a, b, c, d] of this.skirtQuads(e)) {   // banks, as drawn
+          const mnx = Math.min(a[0], b[0], c[0], d[0]), mxx = Math.max(a[0], b[0], c[0], d[0]); if (x < mnx || x > mxx) continue;
+          const mnz = Math.min(a[2], b[2], c[2], d[2]), mxz = Math.max(a[2], b[2], c[2], d[2]); if (z < mnz || z > mxz) continue;
+          let y = tri(a, c, b); if (y !== y) y = tri(b, c, d);
+          if (y === y && y <= lim && y > best) best = y;
         }
         for (const ni of [e.a, e.b]) {
           const r = this.junctionR(ni); if (r <= 0) continue;
@@ -385,6 +391,52 @@ export class Roads {
       D.push([s, dx, dz]); S.push(sd);
     }
     return (e._rib = { P, L, Rr, D, S, lift });
+  }
+  // Banks: where the 8 m ground grid can't meet a road edge exactly (two roads at different heights close together,
+  // a road on a fill or in a cut), a strip of ground runs from just under the road edge down or up to the drawn
+  // ground 2 m out, so the road never shows a step against the ground beside it. Drawn with the ground's own
+  // material, and driven on like the ground. Only where the edge and the ground 2 m out differ by more than 12 cm.
+  // Built on first use, after the ground has been fitted to the roads.
+  skirt(e) {
+    if (e._sk !== undefined) return e._sk;
+    if (e.code > 7 || (e.fl & 3)) return (e._sk = null);
+    const { L, Rr, D } = this.ribbon(e), T = this.T, W = 2.0, n = L.length, out = { Lo: [], Ro: [], needL: [], needR: [] };
+    for (let j = 0; j < n; j++) {
+      const dx = D[j][1], dz = D[j][2];
+      for (const side of [-1, 1]) {
+        const V = side < 0 ? L[j] : Rr[j], ox = V[0] - dz * side * W, oz = V[2] + dx * side * W;
+        // never over another road, a junction or a bridge
+        const free = !this.blocks(ox, oz, 0.3, (f) => f !== e && f.code <= 8);
+        (side < 0 ? out.Lo : out.Ro).push(free ? [ox, T.H(ox, oz) - 0.03, oz] : null);
+      }
+    }
+    for (let j = 0; j < n - 1; j++) for (const side of [-1, 1]) {
+      const V = side < 0 ? L : Rr, O = side < 0 ? out.Lo : out.Ro;
+      const ok = O[j] && O[j + 1] && Math.max(Math.abs(V[j][1] - O[j][1]), Math.abs(V[j + 1][1] - O[j + 1][1])) > 0.15;
+      (side < 0 ? out.needL : out.needR).push(ok);
+    }
+    if (!out.needL.some(Boolean) && !out.needR.some(Boolean)) return (e._sk = null);
+    return (e._sk = out);
+  }
+  // the bank quads of one road as [inner0, inner1, outer0, outer1] corner lists (inner corners just under the edge)
+  skirtQuads(e) {
+    const sk = this.skirt(e); if (!sk) return [];
+    const { L, Rr } = this.ribbon(e), q = [], dn = (v) => [v[0], v[1] - 0.02, v[2]];
+    for (let j = 0; j < L.length - 1; j++) {
+      if (sk.needL[j]) q.push([dn(L[j]), dn(L[j + 1]), sk.Lo[j], sk.Lo[j + 1]]);
+      if (sk.needR[j]) q.push([dn(Rr[j]), dn(Rr[j + 1]), sk.Ro[j], sk.Ro[j + 1]]);
+    }
+    return q;
+  }
+  skirtGeometry(list) {
+    const pos = [], idx = []; let base = 0;
+    for (const ei of list) for (const [a, b, c, d] of this.skirtQuads(this.edges[ei])) { pos.push(...a, ...b, ...c, ...d); idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3); base += 4; }
+    if (!base) return null;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+    g.computeVertexNormals();
+    // both windings face up: flip any normal that points down (the left and right banks wind opposite ways)
+    const nr = g.attributes.normal.array; for (let i = 0; i < nr.length; i += 3) if (nr[i + 1] < 0) { nr[i] = -nr[i]; nr[i + 1] = -nr[i + 1]; nr[i + 2] = -nr[i + 2]; }
+    g.computeBoundingSphere(); return g;
   }
   buildGeometry(list) {
     const pos = [], nor = [], uv = [], info = [], edge = [], idx = [];
