@@ -127,6 +127,11 @@ export class Car {
     // and the smoothed accelerations that move the weight around
     this.load = [0.25, 0.25, 0.25, 0.25]; this.comp = [0, 0, 0, 0]; this.compV = [0, 0, 0, 0]; this.use = [0, 0, 0, 0];
     this.ax = 0; this.ay = 0; this.heave = 0; this.hPrev = null; this.yPrev = 0; this.sliding = 0;
+    // driving aids (1 on, 0 off): anti-lock brakes, traction control, stability control and levelling in the air.
+    // abs/tc/esc say how hard each one is working this step, for the dashboard lights. A trail of recent safe spots on
+    // the road lets a car that is stuck (pinned against something, or in a spot it can't drive out of) go back.
+    this.aids = 1; this.abs = 0; this.tc = 0; this.esc = 0; this.spinR = 0;
+    this.safe = []; this.safeT = 0; this.stuckT = 0;
   }
   // Keys are only on or off, so steering builds up: a press from straight turns a little, holding or pressing
   // again adds more, and a press in the direction the car is already turning hard bites much sooner.
@@ -235,6 +240,14 @@ export class Car {
       // the tyres' grip: what decides how hard they can brake, drive and turn
       const mu = (off ? 0.62 : 1) * (g.water ? 0.4 : 1), aPeak = 2.6 * S.grip * mu;
       const lf = this.load[0] + this.load[1], lr = this.load[2] + this.load[3];
+      // anti-lock brakes: hard braking while steering would use up the front tyres and they would stop steering;
+      // the aid eases the brakes off just enough that they keep about two thirds of their sideways grip
+      this.abs = 0;
+      if (this.aids && a < 0 && vf > 3 && Math.abs(this.steer) > 0.08) { const lim = -0.72 * aPeak * 1.15; if (a < lim) { this.abs = Math.min(1, (lim - a) / 8); a = lim; } }
+      // the driven rear tyres spin when asked for more than they can push (loose ground, wet grass, nitro);
+      // traction control cuts the power back to the edge of grip, without it the tyres spin and drive less
+      const pushR = aPeak * 1.15 * Math.pow(2 * lr, 0.85); this.tc = 0; this.spinR = 0;
+      if (a > pushR && vf > -0.5) { if (this.aids) { this.tc = Math.min(1, (a - pushR) / 6); a = pushR; } else { this.spinR = Math.min(1, (a - pushR) / 6); a = pushR * 0.85; } }
       // gravity along the slope of the surface under the tyres
       const gs = 15;
       a -= Math.sin(this.pitchT) * gs;
@@ -260,8 +273,13 @@ export class Car {
       let grip = S.grip * mu * held(uR);
       if (inp.handbrake && Math.abs(vf) > 6) grip = 1.4;
       else if (this.drift > 0.2 && Math.abs(this.steer) > 0.2) grip *= 0.42;
-      if (uR > 1 && uR > uF && Math.abs(vf) > 8 && !inp.handbrake) { this.sliding = Math.min(1, this.sliding + dt * 2); wt *= 1 + 0.35 * Math.min(1, uR - 1); }   // tail steps out
-      else this.sliding = Math.max(0, this.sliding - dt * 3);
+      this.esc = 0;
+      if (uR > 1 && uR > uF && Math.abs(vf) > 8 && !inp.handbrake) {
+        // the tail steps out; stability control brakes it back into line (the car turns no more than the front
+        // tyres hold, and the slide dies away faster), so a slide only grows when the aids are off
+        if (this.aids) { this.esc = Math.min(1, uR - 1); grip *= 1 + 0.6 * this.esc; this.sliding = Math.max(0, this.sliding - dt * 3); }
+        else { this.sliding = Math.min(1, this.sliding + dt * 2); wt *= 1 + 0.35 * Math.min(1, uR - 1); }
+      } else this.sliding = Math.max(0, this.sliding - dt * 3);
       const k = Math.exp(-grip * dt);
       const lost = vl * (1 - k); vl *= k;
       vf += Math.abs(lost) * 0.22 * Math.sign(vf);   // drifting keeps some momentum
@@ -310,6 +328,24 @@ export class Car {
       }
     }
     if (ng.water && this.y < ng.waterLevel + 0.4) this.inWater += dt; else this.inWater = 0;
+    this.watchStuck(dt, inp, g.onRoad && !g.water);
+  }
+  // Every half second on the road and moving, remember the spot. Pinned (pressing to go but not moving), tipped far
+  // over, or caught off the ground for a long time: after a few seconds go back to a spot from a few seconds ago,
+  // facing the way the car was going then.
+  watchStuck(dt, inp, onRoad) {
+    this.safeT += dt;
+    if (this.safeT > 0.5 && this.grounded && onRoad && this.speed > 4 && this.inWater === 0 && Math.abs(this.pitchT) < 0.3 && Math.abs(this.rollT) < 0.3) {
+      this.safeT = 0; this.safe.push([this.x, this.z, this.yaw]); if (this.safe.length > 12) this.safe.shift();
+    }
+    const pressing = (inp.throttle > 0.3 || inp.brake > 0.3) && this.speed < 1;
+    const tipped = Math.abs(this.pitchT) > 0.75 || Math.abs(this.rollT) > 0.75, hung = !this.grounded && this.air > 6;
+    this.stuckT = pressing || tipped || hung ? this.stuckT + dt : 0;
+    if (this.aids && this.stuckT > (pressing ? 4 : 2) && this.safe.length) {
+      const back = this.safe[Math.max(0, this.safe.length - 5)];
+      this.place(back[0], back[1], back[2]); this.safe.length = 0; this.stuckT = 0;
+      this.events.push({ type: 'unstuck' });
+    }
   }
   // Weight transfer and springs. Braking moves weight to the front tyres and accelerating to the rear, cornering to
   // the outside ones (centre of mass 0.55 m up). Each corner's spring follows its share of the weight, and a bump or
@@ -342,8 +378,10 @@ export class Car {
   pose(dt) {
     const tp = this.pitchT, tr = this.rollT;
     const k = Math.min(1, dt * 30);
+    // in the air the nose drops; with the aids on the car levels itself so it lands flat on all four
     if (this.grounded) { this.pitch += (tp - this.pitch) * k; this.roll += (tr - this.roll) * k; }
-    else this.pitch = Math.max(-0.6, this.pitch - 0.25 * dt);   // in the air the nose drops
+    else if (this.aids) { const e = Math.exp(-dt * 2.5); this.pitch *= e; this.roll *= e; }
+    else this.pitch = Math.max(-0.6, this.pitch - 0.25 * dt);
     // the body on its springs: nose down when the front springs are squeezed, leaning onto the outside ones
     const c = this.comp, cf = (c[0] + c[1]) / 2, cr = (c[2] + c[3]) / 2, cl = (c[0] + c[2]) / 2, crt = (c[1] + c[3]) / 2;
     this.bodyPitch = -Math.atan((cf - cr) / (2 * this.wz)); this.bodyRoll = -Math.atan((crt - cl) / (2 * this.tw));

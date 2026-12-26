@@ -127,6 +127,15 @@ check(su.gentle.outside > 0.6 && su.gentle.roll < -0.02 && su.gentle.use < 1 && 
 check(su.hard.use > 1 && su.hard.end < su.hard.peak && su.hard.peak <= su.hard.lim, 'full lock at 70 mph is past the grip: the tyres slide, and the car turns less, never more', `peak ${su.hard.peak.toFixed(1)}, then ${su.hard.end.toFixed(1)} m/s2`);
 check(su.sink < 0.05, 'through all of that the tyres never sink into the road', `${su.sink.toFixed(3)} m at worst`);
 
+// driving aids, each against the same drive with the aids off
+const AIDS = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'aidschecks.js'), 'utf8');
+const ai = await p.evaluate(`(${AIDS.slice(AIDS.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(ai.abs1.abs > 0 && ai.abs1.turned > ai.abs0.turned * 1.1, 'anti-lock brakes: braking hard while steering, the car still turns', `turned ${ai.abs1.turned} rad with, ${ai.abs0.turned} without`);
+check(ai.esc1.esc > 0 && ai.esc1.slip < ai.esc0.slip * 0.5, 'stability control: at full lock the tail does not swing out', `slide ${ai.esc1.slip} m/s with, ${ai.esc0.slip} without`);
+check(ai.tc1 && ai.tc1.tc > 0 && ai.tc1.spin === 0 && ai.tc0.spin > 0, 'traction control: a nitro launch on grass does not spin the tyres', ai.tc1 ? `spin ${ai.tc1.spin} with, ${ai.tc0.spin} without` : 'no grass found');
+check(Math.abs(ai.air1.pitch) < 0.05 && Math.abs(ai.air1.roll) < 0.05 && ai.air0.pitch < 0.1, 'in the air the aids level the car; without them the nose drops', JSON.stringify([ai.air1, ai.air0]));
+check(ai.stuck1.back && ai.stuck1.onRoad && ai.stuck1.moved > 5 && !ai.stuck0.back, 'a car pinned with the throttle down goes back to a recent spot on the road', JSON.stringify([ai.stuck1, ai.stuck0]));
+
 check(counts.hmin > 0 && counts.hmax < 260 && counts.hmax - counts.hmin > 40, 'lidar terrain decoded with real relief', `${counts.hmin.toFixed(1)}..${counts.hmax.toFixed(1)} m`);
 check(await p.isVisible('#menu'), 'main menu shows');
 await shot('01-menu');

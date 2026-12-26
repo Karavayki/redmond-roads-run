@@ -82,12 +82,13 @@ async function boot() {
   let spec = CARS.find((c) => c.id === save.car && c.unlock <= save.cash) || CARS[0];
   // steering help: Full keeps the car in its lane, Light helps half as much, Off leaves the steering to the player
   const ASSIST = { full: 1, light: 0.5, off: 0 }, ASSIST_LABEL = { full: 'Full', light: 'Light', off: 'Off' };
+  let aidsOn = store.get('rrr.aids', 'on') !== 'off';
   let assistName = store.get('rrr.assist', 'full'); if (!(assistName in ASSIST)) assistName = 'full';
   let carModel = null, car = null;
   const makeCar = () => {
     if (carModel) { scene.remove(carModel); carModel.remove(headlight); carModel.remove(headlight.target); carModel.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (!m.userData || !m.userData.shared) m.dispose(); }); }); }
     carModel = buildCarModel(spec, save.paint ?? spec.color); scene.add(carModel);
-    const old = car; car = new Car(spec, world); car.assist = ASSIST[assistName]; if (old) { car.place(old.x, old.z, old.yaw); }
+    const old = car; car = new Car(spec, world); car.assist = ASSIST[assistName]; car.aids = aidsOn ? 1 : 0; if (old) { car.place(old.x, old.z, old.yaw); }
     car.world = world; world.collide = collide;
     headlight.position.set(0, 0.8, -spec.len / 2); carModel.add(headlight); carModel.add(headlight.target);
   };
@@ -169,7 +170,7 @@ async function boot() {
       rec.x = car.x + fx_ * off + rx * side * S.wid * 0.42; rec.z = car.z + fz * off + rz * side * S.wid * 0.42;
       const g = world.ground(rec.x, rec.z, car.y); rec.y = g.y;
       rec.surf = g.water ? 'water' : g.onRoad ? 'road' : grass.grassAt(rec.x, rec.z) >= 0 ? 'grass' : 'dirt';
-      const lat = Math.abs(vl + car.w * off), lock = !front && input.state.handbrake ? Math.abs(vf) * 0.5 : 0, spin = !front && burn ? 8 : 0;
+      const lat = Math.abs(vl + car.w * off), lock = !front && input.state.handbrake ? Math.abs(vf) * 0.5 : 0, spin = !front ? Math.max(burn ? 8 : 0, car.spinR * 10) : 0;
       rec.slip = car.grounded ? Math.max(lat, lock, spin, Math.min(12, (car.use[w] - 0.95) * 14)) : 0;   // a tyre past its grip squeals and marks
       rec.load = car.load[w];
     }
@@ -279,6 +280,10 @@ async function boot() {
   const showAssist = () => { for (const id of ['#abtn', '#pabtn']) $(id).textContent = `Steering help: ${ASSIST_LABEL[assistName]}`; };
   const cycleAssist = () => { const order = ['full', 'light', 'off']; assistName = order[(order.indexOf(assistName) + 1) % 3]; car.assist = ASSIST[assistName]; store.set('rrr.assist', assistName); showAssist(); };
   $('#abtn').onclick = cycleAssist; $('#pabtn').onclick = cycleAssist; showAssist();
+  // driving aids: anti-lock brakes, traction and stability control, levelling in the air and the stuck reset
+  const showAids = () => { for (const id of ['#aidbtn', '#paidbtn']) $(id).textContent = `Driving aids: ${aidsOn ? 'On' : 'Off'}`; };
+  const toggleAids = () => { aidsOn = !aidsOn; car.aids = aidsOn ? 1 : 0; store.set('rrr.aids', aidsOn ? 'on' : 'off'); showAids(); };
+  $('#aidbtn').onclick = toggleAids; $('#paidbtn').onclick = toggleAids; showAids();
   $('#achbtn').onclick = () => $('#achs').classList.toggle('show');
   const placeShowcase = () => { if (state !== 'menu') return; const n = world.R.nearest(-2600, 380, 300, (e) => e.code >= 2 && e.code <= 4); if (n) car.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); };
   let starting = false;

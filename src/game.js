@@ -154,6 +154,7 @@ export class Game {
     for (const ev of list) {
       if (ev.type === 'near') { this.audio.play('near'); this.runStats.near++; this.save.stats.near = (this.save.stats.near || 0) + 1; if (this.save.stats.near >= 50) this.achieve('near50'); this.style('NEAR MISS', 60 + Math.round(ev.speed * 2)); }
       else if (ev.type === 'hitcar') this.onCrash(ev.speed, 'car');
+      else if (ev.type === 'unstuck') { this.hud.toast('Stuck, so back on the road', 'warn'); }
       else if (ev.type === 'land') {
         this.audio.play('land', ev.impact / 4);
         if (ev.air > 0.55) { this.style(ev.air > 1.5 ? 'BIG AIR' : 'AIR', Math.round(ev.air * 140)); this.best.air = Math.max(this.best.air, ev.air); if (ev.air >= 2) this.achieve('air2'); if (this.order) this.condition = Math.max(0, this.condition - ev.air * 4); }
