@@ -80,10 +80,10 @@ async function boot() {
   // re-made when the hour or the cloud cover has moved on; never during a lightning flash, which would stay baked in
   let envCloud = -1;
   function refreshEnv() { if (Math.abs(sky.hour - envHour) < 0.25 && Math.abs(U.uCloud.value - envCloud) < 0.1) return; if (U.uFlash.value > 0.01) return; envHour = sky.hour; envCloud = U.uCloud.value; envGround.material.color.copy(sky.hemi.groundColor).multiplyScalar(0.8); const rt = pmrem.fromScene(envScene, 0.02); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture; }
-  const hud = new Hud(); hud.prerenderMap(world);
+  const hud = new Hud(); hud.prerenderMap(world, landTex.image);
   const audio = new Audio(); const input = new Input(); input.bindTouch(document);
   const traffic = new Traffic(scene, world.R, world.T, q.traffic); traffic.B = world.B;
-  const game = new Game({ world, scene, audio, hud, save, sky });
+  const game = new Game({ world, scene, audio, hud, save, sky }); hud.mapLabels(game.hoods);
 
   // ---------------- player car
   let spec = CARS.find((c) => c.id === save.car && c.unlock <= save.cash) || CARS[0];
@@ -379,7 +379,7 @@ async function boot() {
       carModel.userData.headMat.emissiveIntensity = 0.6 + U.uNight.value * 2;
       fx(dt);
       audio.drive(car, car.spec, inp, state === 'play');
-      if (state === 'play') { hud.frame(game, car, roadName(), camYaw, game.routeTarget); hud.drawMap(car, camYaw, game); }
+      if (state === 'play') { hud.frame(game, car, roadName(), camYaw, game.routeTarget); hud.drawMap(car, camYaw, game, sky.night || 0); }
   }
   function env() {
     const e = sky.update(new THREE.Vector3(car.x, car.y, car.z), q.fog * weather.cur.fog); refreshEnv();
@@ -398,6 +398,7 @@ async function boot() {
       if (state === 'play') {
         if (input.was('Escape') || input.was('KeyP')) togglePause();
         if (input.was('KeyC')) camMode = (camMode + 1) % 3;
+        if (input.was('KeyZ')) hud.toggleMapZoom();
         if (input.was('KeyR')) game.respawn();
         if (input.was('KeyH')) audio.play('horn');
         if (input.was('KeyM')) { audio.setMuted(!audio.muted); $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on'; }

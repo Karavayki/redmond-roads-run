@@ -72,7 +72,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
 #compass { position: absolute; left: 50%; top: 116px; transform: translateX(-50%); text-align: center; }
 #arrow { width: 0; height: 0; margin: 0 auto; border-left: 14px solid transparent; border-right: 14px solid transparent; border-bottom: 30px solid var(--green); filter: drop-shadow(0 2px 6px #000a); transform-origin: 50% 60%; }
 #dist { font-size: 13px; font-weight: 700; text-shadow: 0 1px 4px #000; margin-top: 2px; }
-#minimap { position: absolute; left: 16px; bottom: 16px; width: 190px; height: 190px; border-radius: 50%; }
+#minimap { position: absolute; left: 16px; bottom: 16px; width: max(220px, 20vw); height: max(140px, 20vh); max-width: 20vw; max-height: 20vh; min-width: 200px; min-height: 130px; border-radius: 12px; pointer-events: auto; cursor: pointer; }
 #br { position: absolute; right: 22px; bottom: 18px; text-align: right; }
 #speed { font-size: 56px; font-weight: 900; font-style: italic; line-height: .9; font-variant-numeric: tabular-nums; text-shadow: 0 3px 12px #000a; }
 #unit { font-size: 14px; opacity: .8; margin-left: 4px; }
@@ -107,7 +107,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
 .card .big { text-align: center; }
 /* touch */
 #touch { display: none; position: fixed; inset: 0; z-index: 11; pointer-events: none; }
-@media (pointer: coarse) { #touch.on { display: block; } #minimap { width: 130px; height: 130px; bottom: auto; top: 120px; left: 10px; } #br { bottom: 150px; } }
+@media (pointer: coarse) { #touch.on { display: block; } #minimap { width: 20vw; height: 20vh; min-width: 150px; min-height: 100px; max-width: none; max-height: none; bottom: auto; top: 120px; left: 10px; } #br { bottom: 150px; } }
 #touch > div { position: absolute; pointer-events: auto; border-radius: 16px; background: #ffffff18; border: 1px solid #ffffff33; display: grid; place-items: center; font-weight: 800; font-size: 13px; touch-action: none; }
 #touch > div.on { background: #ffffff40; }
 .t-steer { left: 14px; bottom: 14px; width: 42vw; height: 110px; } .t-gas { right: 14px; bottom: 14px; width: 90px; height: 110px; } .t-brake { right: 112px; bottom: 14px; width: 70px; height: 70px; }
@@ -131,7 +131,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
   <div class="small"><button id="qbtn"></button><button id="sbtn"></button><button id="ubtn"></button><button id="abtn"></button><button id="aidbtn"></button><button id="wbtn"></button><button id="achbtn">Achievements</button></div>
   <div id="achs"></div>
   <div id="career"></div>
-  <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive · <kbd>Space</kbd> drift · <kbd>Shift</kbd> nitro · <kbd>C</kbd> camera · <kbd>R</kbd> back to road · <kbd>H</kbd> horn · <kbd>Esc</kbd> pause · gamepad works too</div>
+  <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive · <kbd>Space</kbd> drift · <kbd>Shift</kbd> nitro · <kbd>C</kbd> camera · <kbd>Z</kbd> map zoom · <kbd>R</kbd> back to road · <kbd>H</kbd> horn · <kbd>Esc</kbd> pause · gamepad works too</div>
   <a class="star" href="https://github.com/Karavayki/redmond-roads-run" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>Enjoying it? Star Redmond Roads Run on GitHub</a>
   <div class="credits">Map data: Overture Maps Foundation (release 2026-12-16), including © OpenStreetMap contributors (ODbL), Esri Community Maps, Microsoft ML Buildings, ESA WorldCover (CC BY 4.0), Meta, Microsoft, Foursquare and other places sources (CDLA Permissive 2.0). Terrain: USGS 3D Elevation Program lidar (public domain). <a href="https://github.com/Karavayki/redmond-roads-run#data-and-credits" target="_blank" rel="noopener">Full credits</a></div>
 </div></div>

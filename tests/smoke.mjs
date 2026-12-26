@@ -137,6 +137,7 @@ check(ai.esc1.esc > 0 && ai.esc1.slip < ai.esc0.slip * 0.5, 'stability control: 
 check(ai.tc1 && ai.tc1.tc > 0 && ai.tc1.spin === 0 && ai.tc0.spin > 0, 'traction control: a nitro launch on grass does not spin the tyres', ai.tc1 ? `spin ${ai.tc1.spin} with, ${ai.tc0.spin} without` : 'no grass found');
 check(Math.abs(ai.air1.pitch) < 0.05 && Math.abs(ai.air1.roll) < 0.05 && ai.air0.pitch < 0.1, 'in the air the aids level the car; without them the nose drops', JSON.stringify([ai.air1, ai.air0]));
 check(ai.stuck1.back && ai.stuck1.onRoad && ai.stuck1.moved > 5 && !ai.stuck0.back, 'a car pinned with the throttle down goes back to a recent spot on the road', JSON.stringify([ai.stuck1, ai.stuck0]));
+
 // car-to-car contacts: oriented boxes pushed fully apart on every physics step
 const COL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'collisionchecks.js'), 'utf8');
 const co = await p.evaluate(`(${COL.slice(COL.indexOf('(async')).trim().replace(/;$/, '')})()`);
@@ -144,6 +145,7 @@ check(co.worst <= 0.05 && co.cases.every((x) => x.hit > 0 || x.mph <= 10), 'head
 check(co.launch.length === 0, 'no hit launches either car', JSON.stringify(co.launch.slice(0, 3)));
 check(co.spin.player > 0.1 && co.spin.other > 0.3, 'an off-centre side hit spins both cars', JSON.stringify(co.spin));
 check(co.push.depth <= 0.05 && co.push.shoved > 3 && co.push.ours < co.push.alone * 0.9, 'full throttle against a car for 5 s shoves it along, slows ours, and never drives through it', JSON.stringify(co.push));
+
 // top speed: 75 mph for every car, reached slowly; nitro only gets there sooner
 const SPD = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'speedchecks.js'), 'utf8');
 const sp75 = await p.evaluate(`(${SPD.slice(SPD.indexOf('(async')).trim().replace(/;$/, '')})()`);
@@ -151,6 +153,15 @@ check(sp75.cars.every((x) => x.top <= 75.01 && x.ntop <= 75.01) && sp75.over.len
 check(sp75.cars.every((x) => x.t !== null && x.t > 15 && x.t < 23 && x.nt !== null && x.nt > 8 && x.nt < x.t * 0.8), 'the speedometer takes about 19 s from 65 to 75 mph with the throttle held, and less with nitro', sp75.cars.map((x) => `${x.id} ${x.t === null ? 'never' : x.t.toFixed(1)} s, nitro ${x.nt === null ? 'never' : x.nt.toFixed(1)} s`).join('; '));
 check(sp75.cars.every((x) => x.jump < 0.6), 'the pull fades smoothly through 55 mph, with no jolt', sp75.cars.map((x) => `${x.id} ${x.jump}`).join(', '));
 
+// the map: up to a fifth of the screen each way, tilted, turning with the car, sharp close up, quick to draw
+const MAPC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'mapchecks.js'), 'utf8');
+const mode0 = await ev(async () => { const r = window.__rr, m = r.game.mode; await r.startRun('rush'); return m; });
+const mp = await p.evaluate(`(${MAPC.slice(MAPC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+await ev(async (m) => { await window.__rr.startRun(m || 'free'); }, mode0);
+check(mp.size[0] <= Math.max(200, mp.size[2] * 0.2) + 1 && mp.size[1] <= Math.max(130, mp.size[3] * 0.2) + 1 && mp.size[0] >= 200, 'the map is larger, and no more than a fifth of the screen each way', `${mp.size[0]} x ${mp.size[1]} px on ${mp.size[2]} x ${mp.size[3]}`);
+check(mp.tiles >= 4 && mp.stepMax < 10, 'the close view gets sharp tiles, each built in short steps', `${mp.tiles} tiles, longest step ${mp.stepMax} ms (this machine runs about 4 times slower than a laptop)`);
+check(Math.max(...mp.ms) < 2.5, 'drawing the map takes little time, at both zooms, day and night', `${mp.ms.join(', ')} ms (close by day, close by night, wide by day, wide by night)`);
+check(mp.marks === mp.want && mp.want > 0 && mp.badPin === 0 && mp.zoomed, 'every place to go has a beacon on the map or pinned to its frame, and the zoom switches', JSON.stringify(mp));
 
 // the detailed car: every body style builds with glass, a roof, four wheels touching the ground, stays within its
 // size, and is light enough to draw (pieces and triangles)
