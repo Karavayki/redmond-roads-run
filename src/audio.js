@@ -51,7 +51,7 @@ export class Audio {
   // continuous sounds, every frame
   drive(car, spec, inp, playing) {
     if (!this.ctx) return; const t = this.ctx.currentTime;
-    const sp = Math.abs(car.fwd), top = spec.top; this._sp = playing && car.grounded ? sp : 0;
+    const sp = Math.abs(car.fwd), top = Math.min(spec.top, 75 * 0.44704) / 0.95;   // 75 mph, every car's top speed, sits in the top gear this._sp = playing && car.grounded ? sp : 0;
     const gears = [0, 0.16, 0.32, 0.5, 0.7, 0.9, 1.3]; let g = 1; while (g < gears.length - 1 && sp / top > gears[g]) g++;
     const lo = gears[g - 1], hi = gears[g]; let r = (sp / top - lo) / (hi - lo); r = Math.max(0, Math.min(1, r));
     const rpm = car.grounded ? 0.25 + 0.75 * r : Math.min(1, (this._rpm || 0.5) + 0.02);

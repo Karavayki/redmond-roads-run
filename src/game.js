@@ -15,7 +15,7 @@ export const ACHIEVEMENTS = [
   ['hydrant25', 'Water feature', 'Burst 25 fire hydrants (all runs)'],
   ['near50', 'Close shave', '50 near misses (all runs)'],
   ['lake', 'Wrong turn', 'Drive into Lake Sammamish'],
-  ['ton', 'Ton up', 'Hit 100 mph'],
+  ['ton', 'Ton up', 'Hit the 75 mph top speed'],
   ['score10k', 'Big tipper', 'Score 10,000 in one run'],
   ['hoods', 'Local knowledge', 'Visit 8 Redmond neighborhoods'],
   ['perfect', 'Not a drop spilled', 'Deliver an order at 100% condition, on time'],
@@ -173,7 +173,7 @@ export class Game {
       if (this.time <= 0) { this.time = 0; this.end(); return; }
     }
     if (this.chainT > 0) { this.chainT -= dt; if (this.chainT <= 0) { this.chain = 0; this.mult = 1; } }
-    const mph = car.speed * 2.237; this.best.speed = Math.max(this.best.speed, mph); if (mph >= 100) this.achieve('ton');
+    const mph = car.speed * 2.237; this.best.speed = Math.max(this.best.speed, mph); if (mph >= 74.5) this.achieve('ton');
     // drift scoring and nitro refill
     if (car.drift > 0.5 && car.speed > 10) { this.driftAcc += car.slip * car.speed * dt * 0.22; this.driftT += dt; car.nitro = Math.min(100, car.nitro + dt * 9 * (car.spec.nitroRate || 1)); }
     else if (this.driftT > 0) { if (this.driftT > 0.8) { this.style('DRIFT', Math.round(this.driftAcc)); this.runStats.drift += this.driftT; } this.driftT = 0; this.driftAcc = 0; }
@@ -252,7 +252,7 @@ export class Game {
     const R = this.world.R; let dest = null, r = null;
     for (let k = 0; k < 8 && !r; k++) { dest = cands.length ? cands[Math.floor(this.rng() * cands.length)] : this.dests[Math.floor(this.rng() * this.dests.length)]; r = R.route(p.node, dest.node) || R.route(p.node, dest.node, R.anyRoad); }
     const len = r ? r.len : Math.hypot(dest.x - p.x, dest.z - p.z) * 1.4;
-    const promise = (len / 17.5 + 14) * (1 + (car.spec.timeBonus || 0)) * Math.max(0.72, 1 - this.deliveries * 0.025);
+    const promise = (len / 17.5 + 14) * (1 + (car.spec.timeBonus || 0)) * Math.max(0.82, 1 - this.deliveries * 0.025);
     this.order = { from: p, dest, len, promise, left: promise };
     this.condition = 100; this.phase = 'deliver';
     this.clearBeacons(); this.addBeacon(dest, 'drop'); this.routeT = 0; this.routeTarget = dest;

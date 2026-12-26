@@ -23,7 +23,7 @@ function carGeo() {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
 }
-const TL = 2.25, TW = 0.92;   // a traffic car's half length and half width, from its drawn body
+const TL = 2.25, TW = 0.92, V75 = 75 * 0.44704;   // a traffic car's half length and half width, from its drawn body
 const COLS = [0xd8d8d8, 0x1c1c20, 0x8a9098, 0x6a1a1a, 0x1e3a6a, 0xf0f0f0, 0x405040, 0xb0a080, 0x2a2a2a, 0xc0c4c8];
 
 export class Traffic {
@@ -146,6 +146,7 @@ export class Traffic {
       vl -= Math.sign(vl) * Math.min(Math.abs(vl), 8 * dt);      // tyres sliding sideways
       c.kvx = fx * vf + fz * vl; c.kvz = fz * vf - fx * vl;
       c.kw -= Math.sign(c.kw) * Math.min(Math.abs(c.kw), 3 * dt); c.kw *= Math.exp(-dt * 1.5);
+      { const sp = Math.hypot(c.kvx, c.kvz); if (sp > V75) { c.kvx *= V75 / sp; c.kvz *= V75 / sp; } }   // no car goes past 75 mph, even knocked
       c.x += c.kvx * dt; c.z += c.kvz * dt; c.yaw += c.kw * dt;
       // knocked cars bounce off buildings and never end up inside one
       if (this.B && (c.kvx || c.kvz)) for (const off of [1.35, -1.35]) {

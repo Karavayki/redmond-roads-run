@@ -144,6 +144,12 @@ check(co.worst <= 0.05 && co.cases.every((x) => x.hit > 0 || x.mph <= 10), 'head
 check(co.launch.length === 0, 'no hit launches either car', JSON.stringify(co.launch.slice(0, 3)));
 check(co.spin.player > 0.1 && co.spin.other > 0.3, 'an off-centre side hit spins both cars', JSON.stringify(co.spin));
 check(co.push.depth <= 0.05 && co.push.shoved > 3 && co.push.ours < co.push.alone * 0.9, 'full throttle against a car for 5 s shoves it along, slows ours, and never drives through it', JSON.stringify(co.push));
+// top speed: 75 mph for every car, reached slowly; nitro only gets there sooner
+const SPD = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'speedchecks.js'), 'utf8');
+const sp75 = await p.evaluate(`(${SPD.slice(SPD.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(sp75.cars.every((x) => x.top <= 75.01 && x.ntop <= 75.01) && sp75.over.length === 0, 'no car goes past 75 mph: not at full throttle, with nitro, thrown, in the air or rear-ended', `${sp75.cars.map((x) => x.id + ' ' + x.top.toFixed(1) + '/' + x.ntop.toFixed(1)).join(', ')}${sp75.over.length ? '; over: ' + sp75.over.join(', ') : ''}`);
+check(sp75.cars.every((x) => x.t !== null && x.t > 15 && x.t < 23 && x.nt !== null && x.nt > 8 && x.nt < x.t * 0.8), 'the speedometer takes about 19 s from 65 to 75 mph with the throttle held, and less with nitro', sp75.cars.map((x) => `${x.id} ${x.t === null ? 'never' : x.t.toFixed(1)} s, nitro ${x.nt === null ? 'never' : x.nt.toFixed(1)} s`).join('; '));
+check(sp75.cars.every((x) => x.jump < 0.6), 'the pull fades smoothly through 55 mph, with no jolt', sp75.cars.map((x) => `${x.id} ${x.jump}`).join(', '));
 
 
 // the detailed car: every body style builds with glass, a roof, four wheels touching the ground, stays within its

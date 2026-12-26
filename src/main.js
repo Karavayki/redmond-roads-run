@@ -225,7 +225,7 @@ async function boot() {
       camera.position.set(car.x + fx_ * 0.3, car.y + car.spec.hgt + 0.15, car.z + fz * 0.3);
       camera.lookAt(car.x + fx_ * 30, car.y + car.spec.hgt - 0.6 + Math.sin(car.pitch) * 30, car.z + fz * 30);
     } else {
-      const dist = (camMode === 1 ? 11 : 7.2) + Math.min(3, sp * 0.05), h = (camMode === 1 ? 4.2 : 2.7) + car.spec.hgt * 0.3;
+      const dist = (camMode === 1 ? 11 : 7.2) + Math.min(3, sp * 0.09), h = (camMode === 1 ? 4.2 : 2.7) + car.spec.hgt * 0.3;
       const want = new THREE.Vector3(car.x - cfx * dist, car.y + h, car.z - cfz * dist);
       camPos.lerp(want, Math.min(1, dt * 10)); camPos.x = want.x + (camPos.x - want.x) * 0.5; camPos.z = want.z + (camPos.z - want.z) * 0.5;
       const gy = world.T.H(camPos.x, camPos.z) + 1.2; if (camPos.y < gy) camPos.y = gy;
@@ -235,7 +235,7 @@ async function boot() {
       camLook.set(car.x + cfx * 4, car.y + 1.3, car.z + cfz * 4); camera.lookAt(camLook);
     }
     fovKick += ((car.boosting ? 9 : 0) - fovKick) * Math.min(1, dt * 3);
-    camera.fov = 62 + Math.min(16, sp * 0.28) + fovKick; camera.updateProjectionMatrix();
+    camera.fov = 62 + Math.min(16, sp * 0.45) + fovKick;   // the full widening by 75 mph, the top speed camera.updateProjectionMatrix();
   }
 
   // ---------------- quality

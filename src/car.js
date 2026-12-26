@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 
+const V45 = 45 * 0.44704, V55 = 55 * 0.44704, V65 = 65 * 0.44704, V75 = 75 * 0.44704;   // m/s
+// on level ground the speedometer goes from 65 to 75 (which it shows from 74.5) in about 19 s
+const C75 = 2 * (Math.sqrt(V75 - V65) - Math.sqrt(V75 - 74.5 * 0.44704)) / 19, A65 = C75 * Math.sqrt(V75 - V65);
 export const CARS = [
   { id: 'hatch', name: 'Courier Hatch', blurb: 'Nimble and forgiving. Fits down every alley.', unlock: 0, top: 46, accel: 13, grip: 9.5, mass: 1.0, color: 0xe8552c, len: 3.9, wid: 1.8, hgt: 1.45, shape: 'hatch', timeBonus: 0 },
   { id: 'van', name: 'Cascade Van', blurb: 'Slow, steady, and customers give it 20% more time.', unlock: 12000, top: 40, accel: 10.5, grip: 8.0, mass: 1.5, color: 0xf2f0ea, len: 4.9, wid: 2.0, hgt: 2.1, shape: 'van', timeBonus: 0.2 },
   { id: 'pickup', name: 'Moss Pickup', blurb: 'Heavy. Shrugs off lamp posts and smashes for more points.', unlock: 25000, top: 44, accel: 12, grip: 8.6, mass: 1.8, color: 0x3c6e47, len: 5.2, wid: 2.0, hgt: 1.75, shape: 'pickup', timeBonus: 0, smashBonus: 1.5 },
-  { id: 'gt', name: 'Rainier GT', blurb: 'Very fast, very twitchy. For the 520 at full throttle.', unlock: 45000, top: 58, accel: 16.5, grip: 10.5, mass: 1.1, color: 0x2a5bd7, len: 4.5, wid: 1.9, hgt: 1.2, shape: 'gt', timeBonus: 0 },
+  { id: 'gt', name: 'Rainier GT', blurb: 'Quickest to 75, very twitchy. For the 520 at full throttle.', unlock: 45000, top: 58, accel: 16.5, grip: 10.5, mass: 1.1, color: 0x2a5bd7, len: 4.5, wid: 1.9, hgt: 1.2, shape: 'gt', timeBonus: 0 },
   { id: 'volt', name: 'Volt Coupe', blurb: 'Instant torque. Nitro refills twice as fast.', unlock: 80000, top: 54, accel: 19, grip: 10, mass: 1.2, color: 0x18c8b0, len: 4.4, wid: 1.9, hgt: 1.3, shape: 'gt', timeBonus: 0, nitroRate: 2 },
 ];
 export const PAINTS = [0xe8552c, 0x2a5bd7, 0xf2c230, 0x3c6e47, 0xf2f0ea, 0x1c1c22, 0xc8203c, 0x18c8b0, 0x9a5cd0];
@@ -141,7 +144,31 @@ export class Car {
     this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.y = this.wheels(hint); this.hPrev = null; this.yPrev = this.y; this.comp.fill(0); this.compV.fill(0); this.ax = this.ay = 0; this.pitch = this.pitchT; this.roll = this.rollT; this.grounded = true; this.air = 0; this.inWater = 0; }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwd() { return -(this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw)); }
+  // forward push from the engine at speed v (m/s). Up to 55 mph each car pulls as its own curve gives; from 55 mph
+  // the pull fades away, smoothly and more and more, to nothing at 75 mph, the top speed of every car: the speedometer
+  // takes about 19 s from 65 to 75 with the throttle held, and nitro gets there sooner (about 12 s) but no faster
+  drive(v, off, water, boost) {
+    const S = this.spec, top = S.top * (off ? 0.72 : 1) * (water ? 0.35 : 1), drag = (u) => 0.0009 * u * u + 0.35;
+    if (top > V75 && v > V55) {
+      if (v >= V75) return drag(v);                                // holds 75, never more
+      const a55 = Math.max(A65, S.accel * (1 - (V55 / top) ** 2) - drag(V55));
+      // 55 to 65 mph: the car's own pull fades smoothly down to a gentle one; 65 to 75: that pull shrinks with the
+      // square root of the speed still to gain, so the speedometer reaches 75 in about 19 s and the car arrives there
+      // without a jolt
+      const t = (v - V55) / (V65 - V55), a = v < V65 ? A65 + (a55 - A65) * (1 - t * t * (3 - 2 * t)) : C75 * Math.sqrt(V75 - v);
+      return drag(v) + a * (boost ? 1.55 : 1);
+    }
+    let a = S.accel * Math.max(0, 1 - (v / top) ** 2);
+    if (boost) {                                                   // nitro's kick fades from 45 mph into the 55 mph curve
+      const a55 = Math.max(0.5, S.accel * (1 - (V55 / Math.max(top, V55 + 1)) ** 2) - drag(V55)), t = Math.max(0, Math.min(1, (v - V45) / (V55 - V45)));
+      a += 11 + (0.55 * a55 - 11) * t;
+    }
+    return a * Math.max(0, Math.min(1, (V75 - v) / 1.5));          // and off the road nothing pushes past 75 either
+  }
+  // no car ever goes faster than 75 mph: downhill, in the air or knocked by a hit, the speed is held at 75
+  capSpeed() { const sp = Math.hypot(this.vx, this.vz); if (sp > V75) { const k = V75 / sp; this.vx *= k; this.vz *= k; } }
   step(dt, inp) {
+    this.capSpeed();
     const S = this.spec; const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     const fx = -sy, fz = -cy, rx = cy, rz = -sy;
     let vf = this.vx * fx + this.vz * fz, vl = this.vx * rx + this.vz * rz;
@@ -154,11 +181,10 @@ export class Car {
     const boost = inp.boost && this.nitro > 0.5 && inp.throttle > 0.1;
     this.boosting = boost;
     if (this.grounded) {
-      let top = S.top * (boost ? 1.28 : 1) * (off ? 0.72 : 1) * (g.water ? 0.35 : 1);
       let a = 0;
       if (inp.throttle > 0) {
         if (vf < -0.5) a += 22 * inp.throttle;
-        else a += S.accel * inp.throttle * thrScale * Math.max(0, 1 - (vf / top) ** 2) + (boost ? 11 : 0);
+        else a += this.drive(vf, off, g.water, boost) * inp.throttle * thrScale;
       }
       if (inp.brake > 0) {
         if (vf > 0.8) a -= 26 * inp.brake;
@@ -233,6 +259,7 @@ export class Car {
     this.drift = this.grounded && Math.abs(vf) > 9 && this.slip > 3.2 ? Math.min(1, this.drift + dt * 3) : Math.max(0, this.drift - dt * 4);
     // integrate + collide
     const ox = this.x, oz = this.z;
+    this.capSpeed();
     this.x += this.vx * dt; this.z += this.vz * dt;
     this.W.collide(this, ox, oz);
     // vertical
