@@ -42,6 +42,11 @@ export class Buildings {
       const b = this.list[bi]; const r = b.rings[0]; let cx = 0, cz = 0; const n = r.length / 2;
       for (let k = 0; k < n; k++) { cx += r[2 * k]; cz += r[2 * k + 1]; }
       b.cx = cx / n; b.cz = cz / n; b.area = Math.abs(ringArea(r));
+      // heights the map gives that no such building has (a 40 m "house" on a 60 m² footprint is almost always a
+      // tree or a mast caught in the height survey): a house over 12 m on a footprint under 300 m² takes an ordinary
+      // two-storey height and a pitched roof, a bigger one is drawn as flats; sheds and carports stay low
+      if (b.kind === 0 && b.h > 12 && b.mh < 0.5) { if (b.area < 300) { b.h = 7.0; if (b.roof === 0) b.roof = 3; b.hFixed = 1; } else b.kind = 1; }   // (a big tall one: flats)
+      else if (b.kind === 5 && b.h > 8) { b.h = 4.5; b.hFixed = 1; } else if (b.kind === 6 && b.h > 10 && b.mh < 0.5) { b.h = 6; b.hFixed = 1; }
       if (!(b.kind === 6 && b.mh < 8)) b.mh = 0;     // parts with a raised base start on the ground (no floating slabs)
       if (b.kind === 6 && b.mh > 2.2) continue;     // canopies you can drive under
       if (b.h < 1.8) continue;
