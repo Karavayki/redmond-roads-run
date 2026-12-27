@@ -115,9 +115,15 @@ const sp = await ev(() => { const r = window.__rr, T = r.THREE, out = {}, rc = n
     m.userData.body.traverse((o) => { if (o.isMesh && o.material === m.userData.bodyMat && !o.userData.sidePart && o.geometry.attributes.position.count > 400) skin.push(o); });
     m.traverse((o) => { if (!o.isMesh || !o.userData.sidePart) return; n++; const bb = new T.Box3().setFromObject(o), c = bb.getCenter(new T.Vector3()), sg = Math.sign(c.x), inner = sg > 0 ? bb.min.x : bb.max.x;
       rc.set(new T.Vector3(c.x + sg * 0.3, c.y, c.z), new T.Vector3(-sg, 0, 0)); const h = rc.intersectObjects(skin, false)[0]; worst = Math.max(worst, h ? Math.abs(inner) - Math.abs(h.point.x) : 9); });
-    out[spec.id] = { n, worstCm: +(worst * 100).toFixed(1) }; m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+    // no seam piece over a wheel arch's opening (black marks at the arch's edge), and the dark wheelhouse liner
+    // inside the skin all round the arch (it stood out where the side narrows towards the ends)
+    const AR = m.userData.arch, wr = m.userData.wr, wz = m.userData.wheels.map((w) => w.piv.position.z), v = new T.Vector3(); let overArch = 0, linerOut = 0;
+    m.traverse((o) => { if (!o.isMesh || !o.userData.sidePart) return; const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); if (wz.some((z) => Math.hypot(v.z - z, v.y - wr) < AR + 0.01)) { overArch++; break; } } });
+    m.traverse((o) => { if (!o.isMesh || !o.material || o.material.color === undefined || o.material.color.getHex() !== 0x0d0e10 || !o.geometry.attributes.position) return; const P = o.geometry.attributes.position;
+      for (let i = 0; i < P.count; i += 3) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); if (v.y < wr + 0.05) continue; const sg = Math.sign(v.x); rc.set(new T.Vector3(sg * 3, v.y, v.z), new T.Vector3(-sg, 0, 0)); const h = rc.intersectObjects(skin, false)[0]; if (h && Math.abs(v.x) > Math.abs(h.point.x) + 0.005) linerOut++; } });
+    out[spec.id] = { n, worstCm: +(worst * 100).toFixed(1), overArch, linerOut }; m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
   return out; });
-check(Object.values(sp).every((c) => c.n >= 20 && c.worstCm < 3.5), 'door seams and handles lie on the body, none standing off it', JSON.stringify(sp));
+check(Object.values(sp).every((c) => c.n >= 6 && c.worstCm < 3.5 && c.overArch === 0 && c.linerOut === 0), 'door seams and handles lie on the body, none standing off it or over a wheel arch; the wheelhouse liner inside the body', JSON.stringify(sp));
 // with no shadows drawn (Low) a soft dark patch under the player's car keeps it on the ground; with shadows it is off
 const gpatch = await ev(() => { const r = window.__rr, was = r.qName || null; let cm = null; r.scene.traverse((o) => { if (o.userData && o.userData.wheels && o.userData.groundPatch && o.parent === r.scene) cm = o; }); if (!cm) return { found: false };
   r.applyQuality('low'); const low = cm.userData.groundPatch.visible; r.applyQuality('high'); const high = cm.userData.groundPatch.visible; r.applyQuality(was || 'auto'); return { found: true, low, high }; });

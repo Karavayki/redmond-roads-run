@@ -84,7 +84,7 @@ export function buildCarModel(spec, paint, P, opts = {}) {
   const dark = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.75, metalness: 0.1 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.45, metalness: 0.35 });
   const chrome = new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.12, metalness: 1.0 });
-  const seam = new THREE.MeshBasicMaterial({ color: 0x0a0a0c });
+  const seamS = new THREE.MeshBasicMaterial({ color: 0x0a0a0c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4d8, emissiveIntensity: 0.6, roughness: 0.15 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x500000, emissive: 0xff1a10, emissiveIntensity: 1.1, roughness: 0.3 });
   const lens = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, metalness: 0, transmission: 0, transparent: true, opacity: 0.35, clearcoat: 1 });
@@ -212,7 +212,8 @@ export function buildCarModel(spec, paint, P, opts = {}) {
     const cal = new THREE.Mesh(caliperGeo, caliperMat); cal.position.set(x * 0.02, wr * 0.28, front ? wr * 0.25 : -wr * 0.25); piv.add(cal);   // the caliper turns with the steering, not with the wheel
     root.add(piv); wheels.push({ piv, spin, front });
     // the wheelhouse: a dark liner just inside the arch, seen only through the gap over the tyre
-    const sx0 = sideAt(z), lw = sx0 - 0.03 - (trackX - ww / 2 - 0.08);
+    let sx0 = sideAt(z); for (let t = -1; t <= 1; t += 0.25) sx0 = Math.min(sx0, sideAt(z + t * AR));   // inside the skin all along the arch (it narrows towards the ends)
+    const lw = sx0 - 0.03 - (trackX - ww / 2 - 0.08);
     const liner = add(new THREE.CylinderGeometry(AR - 0.008, AR - 0.008, lw, 20, 1, true, 0, Math.PI).rotateZ(Math.PI / 2), dark, x * (sx0 - 0.03 - lw / 2), wr, z);
     liner.material = linerMat;
   }
@@ -237,10 +238,13 @@ export function buildCarModel(spec, paint, P, opts = {}) {
     add(new THREE.BoxGeometry(0.004, 0.08, 0.13), glass, sx * (cabHW(mz) + 0.16), my + 0.03, mz + 0.06);
     // door seams and handles on the sides
     const doorZ = spec.shape === 'van' ? [cz0 + 0.05, (cz0 + cz1) / 2 + 0.3] : [cz0 + 0.05, cz0 + (cz1 - cz0) * 0.52, Math.min(cz1 - 0.05, L - 0.9)];
-    // each seam is a column of short pieces that follow the skin as the side curves in towards the windows (one straight
-    // bar at the widest point stood off the body where it narrows), and each handle sits on the skin at its own height
-    for (const dz of doorZ) { const y0 = base + 0.09, y1 = lineAt(top, dz) - 0.12, m = Math.max(1, Math.round((y1 - y0) / 0.05)), h = (y1 - y0) / m;
-      for (let q = 0; q < m; q++) { const y = y0 + (q + 0.5) * h, hx = half(dz, y); if (!(hx > 0)) continue; add(new THREE.BoxGeometry(0.006, h + 0.002, 0.012), seam, sx * (hx + 0.002), y, dz).userData.sidePart = 1; } }
+    // each seam follows the skin as the side curves in towards the windows, and each handle sits on the skin at its own height
+    // (one smooth strip on the skin, from just above the wheel arch where the seam meets it, never over the arch's opening)
+    for (const dz of doorZ) { const y0 = Math.max(base + 0.09, archY(dz) + 0.04, archY(dz - 0.006) + 0.04, archY(dz + 0.006) + 0.04), y1 = lineAt(top, dz) - 0.12; if (!(y1 > y0 + 0.1)) continue;
+      const m = Math.max(2, Math.round((y1 - y0) / 0.025)), P = [], I = [];
+      for (let q = 0; q <= m; q++) { const y = y0 + (y1 - y0) * q / m; for (const e of [-0.006, 0.006]) { const hx = half(dz + e, y); P.push(sx * ((hx > 0 ? hx : 0) + 0.0025), y, dz + e); } if (q) { const a = 2 * q - 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
+      add(g, seamS, 0, 0, 0).userData.sidePart = 1; }
     for (let k = 0; k < doorZ.length - 1; k++) { const hz = doorZ[k + 1] - 0.22, hy = lineAt(top, hz) - 0.12; add(new THREE.BoxGeometry(0.02, 0.025, 0.12), chrome, sx * (half(hz, hy) + 0.008), hy, hz).userData.sidePart = 1; }
     // side sill in dark trim, its outer face just proud of the skin at that height
     { const sy = base + 0.07, sxw = half(0, sy); add(new THREE.BoxGeometry(0.03, 0.1, 2 * wz - 2 * AR - 0.08), trim, sx * (sxw - 0.012), sy, 0); }
