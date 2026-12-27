@@ -126,6 +126,15 @@ const mapLay = await ev(() => { const r = window.__rr, h = r.hud, x = -3282, z =
   return { sets, same: sets.slice(1).filter((q, i) => q === sets[i]).length, shown: sets.filter((q) => q).length, avgMs: +(t.reduce((a, b) => a + b, 0) / t.length).toFixed(2) }; });
 check(mapLay.shown >= 10 && mapLay.same >= 8, 'the corner map keeps its names steady between the drawings that place them', JSON.stringify({ same: mapLay.same, shown: mapLay.shown, avgMs: mapLay.avgMs, first: mapLay.sets[0] }));
 
+// map pieces that never move keep the placement they were built with, so the renderer does not work it out again each
+// frame; every one sits where its own position says
+const stat = await ev(() => { const r = window.__rr, w = r.world, T = r.THREE, m = new T.Matrix4(); let pieces = 0, moving = 0, off = 0; r.scene.updateMatrixWorld();
+  const groups = [w.terrainGroup, ...w.chunks.filter((c) => c.group).map((c) => c.group)];
+  for (const g of groups) { if (g.matrixAutoUpdate) moving++; for (const o of g.children) { pieces++; if (o.matrixAutoUpdate) moving++; m.compose(o.position, o.quaternion, o.scale); const a = m.elements, b = o.matrixWorld.elements; for (let i = 0; i < 16; i++) if (Math.abs(a[i] - b[i]) > 1e-6) { off++; break; } } }
+  return { groups: groups.length, pieces, moving, off }; });
+check(stat.pieces > 300 && stat.moving === 0 && stat.off === 0, 'still map pieces keep their placement and are not worked out again each frame', JSON.stringify(stat));
+
+
 const inB = await ev(() => { const W = window.__rr.world, B = W.B, tl = W.trees, t = tl.t, tmp = []; let trees = 0, n = 0;
   for (let i = 0; i < t.nz; i += 3) for (let j = 0; j < t.nx; j += 3) { if (!tl.mask[i * t.nx + j]) continue; tmp.length = 0; tl.cellTrees(i, j, tmp); for (let q = 0; q < tmp.length; q += 4) { n++; if (B.insideAny(tmp[q], tmp[q + 1], null)) trees++; } }
   for (let q = 0; q < tl.real.length; q += 4) { n++; if (B.insideAny(tl.real[q], tl.real[q + 1], null)) trees++; }
