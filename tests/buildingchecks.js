@@ -14,6 +14,7 @@
     // the wall's floor level and top, and the roof's covered area, from the drawn shape
     let wallH = 0, shop = false, roofA = 0, roofLo = 1e9, roofDown = 0, soffit = 0;
     for (let t = 0; t < I.length; t += 3) { const a = I[t], c = I[t + 1], d = I[t + 2]; if (A[4 * a + 2] > 1.5) { const ux = P[3 * c] - P[3 * a], uz = P[3 * c + 2] - P[3 * a + 2], vx = P[3 * d] - P[3 * a], vz = P[3 * d + 2] - P[3 * a + 2]; soffit += Math.abs(ux * vz - uz * vx) / 2; } else if (A[4 * a + 2] > 0.5) { const ux = P[3 * c] - P[3 * a], uz = P[3 * c + 2] - P[3 * a + 2], vx = P[3 * d] - P[3 * a], vz = P[3 * d + 2] - P[3 * a + 2]; const cr = (ux * vz - uz * vx) / 2; roofA += Math.abs(cr); if (cr > 0) roofDown += cr; roofLo = Math.min(roofLo, P[3 * a + 1], P[3 * c + 1], P[3 * d + 1]); } else { wallH = A[4 * a + 3]; if (A[4 * a + 2] < -0.5) shop = true; } }
+    if (b.kind === 0) { const C = g.attributes.color.array; for (let t = 0; t < I.length; t += 3) { const a = I[t]; if (A[4 * a + 2] !== 0 && A[4 * a + 2] !== -1) continue; const rr = C[3 * a], gg = C[3 * a + 1], bb2 = C[3 * a + 2], mx = Math.max(rr, gg, bb2), mn = Math.min(rr, gg, bb2), l = (mx + mn) / 2, sat = mx === mn ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1)); out.maxSat = Math.max(out.maxSat || 0, sat); break; } }
     g.dispose();
     const under = gmax - b.base; out.worstUnder = Math.max(out.worstUnder, under);
     if (under > 0.1) { out.floorUnder++; if (out.ex.floor.length < 6) out.ex.floor.push([bi, Math.round(b.cx), Math.round(b.cz), +under.toFixed(2)]); }
