@@ -246,6 +246,8 @@ const BLD = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).path
 const bl = await p.evaluate(`(${BLD.slice(BLD.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(bl.n > 40000 && bl.floorUnder === 0 && bl.windowsUnder === 0 && bl.roofUnder === 0, 'no building has the ground as drawn above its floor, over a window row or over its roof', JSON.stringify({ n: bl.n, f: bl.floorUnder, w: bl.windowsUnder, r: bl.roofUnder, worst: bl.worstUnder, ex: bl.ex.floor }));
 check(bl.flat > 3000 && !bl.flatOver && !bl.tooTall, 'foundations are only as tall as the lot needs (a flat lot shows at most half a metre)', JSON.stringify({ flat: bl.flat, over: bl.flatOver || 0, tall: bl.tooTall || 0, bins: bl.fndBins, ex: bl.ex.tall }));
+const wallProps = await ev(() => { const w = window.__rr.world, P = w.props; let n = 0; for (let i = 0; i < P.n; i++) if (w.B.collide(P.p[3 * i], P.p[3 * i + 1], 0.35 + 0.25, null)) n++; return { against: n, moved: P.offWalls || 0 }; });
+check(wallProps.against === 0, 'no street lamp, sign or hydrant stands against a wall', JSON.stringify(wallProps));
 check(bl.noRoof === 0 && !bl.roofFacesDown, 'every building has a roof, and every roof face faces up', JSON.stringify({ none: bl.noRoof, down: bl.roofFacesDown || 0, ex: bl.ex.roof }));
 check(!bl.roofGap && !bl.openEaves, 'every roof sits on its walls: no gap under it, and pitched roofs closed under the eaves', JSON.stringify({ gap: bl.roofGap || 0, open: bl.openEaves || 0, ex: [bl.ex.gap, bl.ex.eaves] }));
 check(bl.windowed > 30000 && bl.cutRow === 0, 'walls end on whole storeys: no window row cut short at the top', JSON.stringify({ windowed: bl.windowed, cut: bl.cutRow, ex: bl.ex.cut }));

@@ -96,6 +96,11 @@ export class Props {
         if (ok) moved++; else removed++;
       } else if (crowded(x, z)) { ok = false; }
       if (ok && this.B && this.B.insideAny(x, z, null)) { ok = false; removed++; }   // never inside a building
+      if (ok && this.B) {      // nor standing against a wall: stepped out from it, or left out if that lands on a road
+        let w = this.B.collide(x, z, PROP_INFO[t].r + 0.3, null);
+        if (w) { for (let it = 0; it < 3 && w; it++) { x += w.nx * (w.depth + 0.05); z += w.nz * (w.depth + 0.05); w = this.B.collide(x, z, PROP_INFO[t].r + 0.3, null); }
+          if (w || roads.blocks(x, z, m) || this.B.insideAny(x, z, null) || crowded(x, z)) { ok = false; removed++; } else { moved++; this.offWalls = (this.offWalls || 0) + 1; } }
+      }
       if (!ok) continue;
       out.push(x, z, t); const k = key(x, z); let l = placed.get(k); if (!l) placed.set(k, l = []); l.push([x, z]);
     }
