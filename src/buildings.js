@@ -121,14 +121,16 @@ export class Buildings {
   insetRing(R, d) {
     const m = R.length / 2, sg = ringArea(R) > 0 ? 1 : -1, out = new Array(R.length);
     for (let k = 0; k < m; k++) {
-      const p = (k + m - 1) % m, q = (k + 1) % m;
+      // neighbours that are not the same point (rings can repeat a corner)
+      let p = (k + m - 1) % m, q = (k + 1) % m; const far = (i) => Math.abs(R[2 * i] - R[2 * k]) + Math.abs(R[2 * i + 1] - R[2 * k + 1]) > 0.05;
+      for (let t = 0; t < m && !far(p); t++) p = (p + m - 1) % m; for (let t = 0; t < m && !far(q); t++) q = (q + 1) % m;
       let e1x = R[2 * k] - R[2 * p], e1z = R[2 * k + 1] - R[2 * p + 1], e2x = R[2 * q] - R[2 * k], e2z = R[2 * q + 1] - R[2 * k + 1];
       const l1 = Math.hypot(e1x, e1z) || 1, l2 = Math.hypot(e2x, e2z) || 1; e1x /= l1; e1z /= l1; e2x /= l2; e2z /= l2;
       const n1x = -e1z * sg, n1z = e1x * sg, n2x = -e2z * sg, n2z = e2x * sg, dot = n1x * n2x + n1z * n2z;
-      if (dot < -0.2) return null;                       // a spike: no clean rim
+      if (dot < -0.7) return null;                       // a spike: no clean rim
       const f = d / (1 + dot); out[2 * k] = R[2 * k] + (n1x + n2x) * f; out[2 * k + 1] = R[2 * k + 1] + (n1z + n2z) * f;
     }
-    for (let k = 0; k < m; k++) { const q = (k + 1) % m; const ox = R[2 * q] - R[2 * k], oz = R[2 * q + 1] - R[2 * k + 1], ix = out[2 * q] - out[2 * k], iz = out[2 * q + 1] - out[2 * k + 1]; if (ox * ix + oz * iz <= 0.05 * (ox * ox + oz * oz)) return null; }
+    for (let k = 0; k < m; k++) { const q = (k + 1) % m; const ox = R[2 * q] - R[2 * k], oz = R[2 * q + 1] - R[2 * k + 1], ix = out[2 * q] - out[2 * k], iz = out[2 * q + 1] - out[2 * k + 1]; if (ox * ox + oz * oz > 0.0025 && (ox * ix + oz * iz <= 0.05 * (ox * ox + oz * oz))) return null; }
     const a = ringArea(out); if (Math.sign(a) !== sg || Math.abs(a) < 0.25 * Math.abs(ringArea(R))) return null;
     return out;
   }
@@ -220,12 +222,80 @@ export class Buildings {
     for (const R of b.rings) { const m = R.length / 2; for (let k = 0, j = m - 1; k < m; j = k++) { const xi = R[2 * k], zi = R[2 * k + 1], xj = R[2 * j], zj = R[2 * j + 1]; if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) c = !c; } }
     return c;
   }
+  // The front door: on the wall that faces the nearest street (or a parking lot's aisle), long enough to hold it
+  // clear of the corners. A house door stands between two window columns at floor level, or at a lower floor's
+  // level where the ground in front is a storey down; flats, offices, civic buildings and shops get a wider glass
+  // entrance in place of one ground-floor window. Worked out once per building, when it is first built.
+  doorFor(b) {
+    if (b.door !== undefined) return b.door;
+    b.door = null; const kind = b.kind;
+    if (!this.R || kind === 3 || kind === 5 || kind === 6 || b.mh > 0.5 || !b.rings.length || b.h < 2.6) return null;
+    const R0 = b.rings[0], m = R0.length / 2; let cx = 0, cz = 0; for (let k = 0; k < m; k++) { cx += R0[2 * k]; cz += R0[2 * k + 1]; } cx /= m; cz /= m;
+    const nr = this.R.nearest(cx, cz, 90, (e) => e.code <= 8); if (!nr) return null;
+    const house = kind === 0, w = house ? 1.0 : kind === 1 ? 1.9 : 2.2, ws = house ? 3.4 : kind === 1 ? 3.1 : 2.4;
+    let best = null, per = 0;
+    for (let k = 0; k < m; k++) {
+      const ax = R0[2 * k], az = R0[2 * k + 1], bx = R0[(2 * k + 2) % (2 * m)], bz = R0[(2 * k + 3) % (2 * m)], L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+      let nx = (bz - az) / L, nz = -(bx - ax) / L; const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      if (this.pointIn(b, mx + nx * 0.4, mz + nz * 0.4)) { nx = -nx; nz = -nz; }   // outward
+      const dx = nr.px - mx, dz = nr.pz - mz, d = Math.hypot(dx, dz) || 1, face = (dx * nx + dz * nz) / d;
+      if (L >= w + 2.4 && face > 0.3) { const sc = face * Math.min(1, L / 8) - d / 400; if (!best || sc > best.sc) best = { sc, k, per, L, ax, az, bx, bz }; }
+      per += L;
+    }
+    if (!best) return null;
+    // where along the wall: in the middle of a window column (that column's ground-floor window is left out, so the door
+    // has a clear stretch of wall each side); the one nearest the wall's middle that stays 1.2 m clear of both corners
+    const mid = best.per + best.L / 2, off = 0.5; let u = (Math.round(mid / ws - off) + off) * ws;
+    for (let t = 0; t < 4 && (u - w / 2 < best.per + 1.2 || u + w / 2 > best.per + best.L - 1.2); t++) u += (u < mid ? 1 : -1) * ws;
+    if (u - w / 2 < best.per + 1.2 || u + w / 2 > best.per + best.L - 1.2) return null;
+    const t = (u - best.per) / best.L, gx = best.ax + (best.bx - best.ax) * t, gz = best.az + (best.bz - best.az) * t;
+    const gnd = Math.max(this.T.H(gx, gz), this.T.H(gx - (best.bx - best.ax) / best.L * w / 2, gz - (best.bz - best.az) / best.L * w / 2), this.T.H(gx + (best.bx - best.ax) / best.L * w / 2, gz + (best.bz - best.az) / best.L * w / 2)) - b.base;
+    const fh = house ? 2.9 : kind === 1 ? 3.0 : 3.8;
+    // a door at a lower floor's level when the ground in front is about a storey or more below the main floor
+    let v = 0; if (house && gnd < -fh + 0.6) v = Math.ceil((gnd + 0.15) / fh) * fh;
+    if (v - gnd > 2.6) return null;   // more than about nine steps up: no front door on this side
+    const style = Math.floor(hashInt(b.id !== undefined ? b.id : Math.round(cx * 7 + cz * 13), 41) * 3), col = Math.floor(hashInt(Math.round(cx * 3), Math.round(cz * 3)) * 8);
+    b.door = { k: best.k, u, v, w, style: house ? style + col * 4 : kind === 1 ? 32 : b.shop ? 33 : 34, rise: Math.max(0, v - gnd), gnd };
+    return b.door;
+  }
+  // concrete steps up to a door above the ground: one 18 cm riser and 28 cm tread each, as wide as the door and a
+  // little more, down from the sill to the ground in front (a small landing at the top)
+  steps(tri0, b, dr, ax, az, bx, bz, L, per, n, kind, hsh) {
+    const Z6 = [0, 0, 0, 0, 0, 0], T = this.T;
+    // every face wound so it faces its own normal (seen from outside), whatever order its corners come in
+    const tri = (p, q, r, nn, col) => { const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2];
+      const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx; if (cx * nn[0] + cy * nn[1] + cz * nn[2] < 0) tri0(p, r, q, nn, col, Z6, kind, hsh, 3); else tri0(p, q, r, nn, col, Z6, kind, hsh, 3); };   // (flag 3: fittings, drawn plain like a roof but neither roof nor wall)
+    const quad = (p, q, r, s4, nn, col) => { tri(p, q, r, nn, col); tri(p, r, s4, nn, col); };
+    const dx = (bx - ax) / L, dz = (bz - az) / L; let nx = n[0], nz = n[2]; if (this.pointIn(b, (ax + bx) / 2 + nx * 0.4, (az + bz) / 2 + nz * 0.4)) { nx = -nx; nz = -nz; }
+    const t = (dr.u - per) / L, cx = ax + dx * L * t, cz = az + dz * L * t, y0 = b.base + dr.v, house = kind === 0;
+    const P = (sd, hw, d, y) => [cx + dx * sd * hw + nx * d, y, cz + dz * sd * hw + nz * d];
+    const G = (sd, hw, d) => { const p = P(sd, hw, d, 0); return Math.min(T.H(p[0], p[2]), b.base + dr.gnd) - 0.35; };   // a little below the ground there
+    // a block from d0 to d1 out from the wall, w wide, from its top down into the ground: top, front and both sides
+    const block = (hw, d0, d1, yTop, col) => {
+      quad(P(-1, hw, d0, yTop), P(1, hw, d0, yTop), P(1, hw, d1, yTop), P(-1, hw, d1, yTop), [0, 1, 0], col);
+      quad(P(-1, hw, d1, yTop), P(1, hw, d1, yTop), P(1, hw, d1, G(1, hw, d1)), P(-1, hw, d1, G(-1, hw, d1)), [nx, 0, nz], col);
+      for (const sd of [-1, 1]) quad(P(sd, hw, d0, yTop), P(sd, hw, d1, yTop), P(sd, hw, d1, G(sd, hw, d1)), P(sd, hw, d0, G(sd, hw, d0)), [dx * sd, 0, dz * sd], col);
+    };
+    if (house) {   // a small hood over the door: a slab on two brackets' worth of depth, roof-dark
+      const hc = new THREE.Color(0x46484b), hw = dr.w / 2 + 0.35, yh = y0 + 2.1 + 0.09 + 0.2, d1 = 0.75, th = 0.12;
+      quad(P(-1, hw, 0, yh), P(1, hw, 0, yh), P(1, hw, d1, yh - 0.1), P(-1, hw, d1, yh - 0.1), [nx * 0.13, 0.99, nz * 0.13], hc);
+      quad(P(-1, hw, d1, yh - 0.1), P(1, hw, d1, yh - 0.1), P(1, hw, d1, yh - 0.1 - th), P(-1, hw, d1, yh - 0.1 - th), [nx, 0, nz], hc);
+      quad(P(-1, hw, 0, yh - th), P(-1, hw, d1, yh - 0.1 - th), P(1, hw, d1, yh - 0.1 - th), P(1, hw, 0, yh - th), [0, -1, 0], hc);
+      for (const sd of [-1, 1]) quad(P(sd, hw, 0, yh), P(sd, hw, d1, yh - 0.1), P(sd, hw, d1, yh - 0.1 - th), P(sd, hw, 0, yh - th), [dx * sd, 0, dz * sd], hc);
+    }
+    const rise = dr.rise; if (rise < 0.12) return;
+    // concrete steps: a landing, then one solid block per step (18 cm risers, 28 cm treads), closed at the front and both sides
+    const N = rise < 0.3 ? 1 : Math.max(2, Math.round(rise / 0.18)), h = rise / N, hw = dr.w / 2 + 0.25, col = new THREE.Color(0x8e8c86);
+    block(hw, 0, 1.0, y0, col);
+    for (let i = 1; i < N; i++) block(hw, 1.0 + (i - 1) * 0.28, 1.0 + i * 0.28, y0 - i * h, col);
+  }
   buildGeometry(ids) {
     const pos = [], nor = [], col = [], uv = [], inf = [], idx = [];
     let base = 0, wallH = 0; const c = new THREE.Color(), rc = new THREE.Color(), boxC = new THREE.Color(0x9a9c9e), hsl = { h: 0, s: 0, l: 0 };
+    let edgeD = NO_DOOR; const drs = [];   // edgeD: the door on the wall being drawn (u of its middle, its sill height, style, width), or none
     let edgeG = [0, 0, 0]; const gnd = [];   // edgeG: the ground along the wall being drawn, from the floor, as (at u = 0, rise per metre, highest bump above that line): lower floors' windows stay clear of it
     const tri = (a, b, cc, n, color, u, kind, hsh, roof) => {
-      pos.push(...a, ...b, ...cc); for (let i = 0; i < 3; i++) { nor.push(...n); col.push(color.r, color.g, color.b); inf.push(kind, hsh, roof, wallH); gnd.push(...(roof > 0.5 ? [0, 0, 0] : edgeG)); }
+      pos.push(...a, ...b, ...cc); for (let i = 0; i < 3; i++) { nor.push(...n); col.push(color.r, color.g, color.b); inf.push(kind, hsh, roof, wallH); gnd.push(...(roof > 0.5 ? [0, 0, 0] : edgeG)); drs.push(...(roof > 0.5 ? NO_DOOR : edgeD)); }
       uv.push(...u); idx.push(base, base + 1, base + 2); base += 3;
     };
     const Z0 = [0, 0, 0, 0, 0, 0];
@@ -251,6 +321,7 @@ export class Buildings {
       const rim = roofType === 4 ? this.insetRing(b.rings[0], rs.inset) : null;
       const parapet = b.par !== undefined ? b.par : roofType === 0 && kind >= 1 && kind <= 4 && b.h > 4.5 ? 0.8 : 0;
       wallH = wallTop + parapet - b.base;
+      const door = this.doorFor(b);
       // walls
       for (const R of b.rings) {
         const m = R.length / 2; let per = 0;
@@ -261,6 +332,9 @@ export class Buildings {
             for (let j = 1; j < ns; j++) bump = Math.max(bump, this.T.H(ax + (bx - ax) * j / ns, az + (bz - az) * j / ns) - (hA + (hB - hA) * j / ns));
             edgeG = [hA - b.base - k * per, k, bump]; }
           const n = [(bz - az) / L, 0, -(bx - ax) / L];
+          const dr = R === b.rings[0] && door && door.k === k ? door : null;
+          edgeD = dr ? [dr.u, dr.v, dr.style, dr.w] : NO_DOOR;
+          if (dr) this.steps(tri, b, dr, ax, az, bx, bz, L, per, n, kind, hsh);
           const wt = wallTop + parapet;
           const A = [ax, y0, az], B = [bx, y0, bz], C = [bx, wt, bz], Dd = [ax, wt, az];
           const v0 = y0 - b.base, v1 = wt - b.base;
@@ -359,6 +433,7 @@ export class Buildings {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setAttribute('aB', new THREE.Float32BufferAttribute(inf, 4));
     g.setAttribute('aG', new THREE.Float32BufferAttribute(gnd, 3));
+    g.setAttribute('aD', new THREE.Float32BufferAttribute(drs, 4));
     g.setIndex(idx); g.computeBoundingSphere();
     return g;
   }
@@ -367,8 +442,8 @@ export class Buildings {
 export function buildingMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   const mat = patch(m, {
-    vert: 'attribute vec4 aB; attribute vec3 aG; varying vec4 vB; varying vec2 vBUv; varying vec3 vG;',
-    frag: /* glsl */`varying vec4 vB; varying vec2 vBUv; varying vec3 vG; float gWin; float gLit; float gShop;
+    vert: 'attribute vec4 aB; attribute vec3 aG; attribute vec4 aD; varying vec4 vB; varying vec2 vBUv; varying vec3 vG; varying vec4 vD;',
+    frag: /* glsl */`varying vec4 vB; varying vec2 vBUv; varying vec3 vG; varying vec4 vD; float gWin; float gLit; float gShop;
       // anti-aliased box pulse on a repeating coordinate (x in cells, edges a..b inside the cell)
       float apulse(float x, float a, float b, float w) { float f = fract(x); return clamp(smoothstep(a - w, a + w, f) - smoothstep(b - w, b + w, f), 0.0, 1.0); }
       float aband(float x, float a, float b, float w) { return clamp(smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x), 0.0, 1.0); }
@@ -423,7 +498,8 @@ export function buildingMaterial() {
         float gCell = max(vG.x + vG.y * cu0, vG.x + vG.y * (cu0 + wsL)) + vG.z;   // the highest ground under this window's width
         float lowRow = floor(v / fh); bool lower = v < 0.0 && lowRow * fh + 0.3 * fh >= gCell + 0.4;
         bool upper = v > g0 + 0.2 && v < top && v < g0 + rowsN * fh;
-        if (kind < 4.5 && kind != 3.0 && (upper || lower)) {
+        bool inDoor = vD.x > -1e3 && abs(u - vD.x) < (vD.z < 31.5 ? 1.1 : vD.w * 0.5 + 0.45) && v > vD.y - 0.3 && v < vD.y + 2.75;   // no window where the door is (on a house: that window and its trim, whole)
+        if (kind < 4.5 && kind != 3.0 && (upper || lower) && !inDoor) {
           float ws = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4;
           float curtain = (kind > 1.5 && kind < 2.5 && mat < 0.55) ? 1.0 : 0.0;
           float ribbon = (kind > 1.5 && kind < 2.5 && mat >= 0.55 && mat < 0.8) ? 1.0 : 0.0;
@@ -475,6 +551,35 @@ export function buildingMaterial() {
           col = mix(col, base, far * 0.5);
           gShop = glass; gWin = glass * 0.6;
         }
+        if (vD.x > -1e3) {                                            // the front door
+          float du = u - vD.x, dv = v - vD.y, hw = vD.w * 0.5, st = floor(vD.z + 0.5),   /* (rounded: the style comes in as an interpolated float, and 23.9999 picked another door every few pixels) */ isH = step(st, 31.5), H = mix(2.5, 2.1, isH), fr = mix(0.07, 0.09, isH);
+          // (aband, not apulse: apulse repeats every metre, which cut the door in two) only right at the door (a wide filter would smear it along the whole wall seen at a slant), fading out with distance
+          float outer = step(abs(du), hw + fr + 2.0 * fu) * aband(du, -hw - fr, hw + fr, fu) * aband(dv, 0.0, H + fr, fv) * (1.0 - smoothstep(0.04, 0.2, max(fu, fv)));
+          if (outer > 0.0) {
+            float inner = aband(du, -hw, hw, fu) * aband(dv, 0.0, H, fv);
+            vec3 trimD = isH > 0.5 ? vec3(0.9, 0.89, 0.85) : vec3(0.17, 0.18, 0.19), dc; float glassD = 0.0;
+            if (isH > 0.5) {
+              const vec3 DOORS[8] = vec3[8](vec3(0.2, 0.3, 0.24), vec3(0.16, 0.2, 0.3), vec3(0.38, 0.15, 0.13), vec3(0.18, 0.18, 0.19), vec3(0.42, 0.3, 0.2), vec3(0.36, 0.42, 0.46), vec3(0.8, 0.78, 0.72), vec3(0.46, 0.41, 0.31));
+              float sv = mod(st, 4.0); dc = DOORS[int(floor(st / 4.0))];
+              float pan = 0.0;
+              if (sv < 0.5) pan = max(aband(du, -hw + 0.13, hw - 0.13, fu) * aband(dv, 0.25, 0.95, fv), aband(du, -hw + 0.13, hw - 0.13, fu) * aband(dv, 1.15, 1.9, fv)) - aband(du, -hw + 0.17, hw - 0.17, fu) * (aband(dv, 0.29, 0.91, fv) + aband(dv, 1.19, 1.86, fv));
+              else if (sv < 1.5) glassD = aband(du, -hw + 0.15, hw - 0.15, fu) * aband(dv, 1.2, 1.9, fv);
+              else glassD = apulse(fract((du + hw) / (vD.w / 3.0)), 0.18, 0.82, fu / (vD.w / 3.0)) * aband(du, -hw + 0.05, hw - 0.05, fu) * aband(dv, 1.58, 1.82, fv);
+              dc *= 1.0 - 0.25 * clamp(pan, 0.0, 1.0);
+              dc = mix(dc, glassCol(0.6) * 0.8, glassD);
+              float knob = 1.0 - smoothstep(0.03, 0.05, length(vec2(du - (hw - 0.12), dv - 1.0)));
+              dc = mix(dc, vec3(0.78, 0.68, 0.42), knob);
+            } else {                                                   // glass entrance doors: a dark frame, a bar down the middle
+              dc = glassCol(0.35) * 0.9 + vec3(0.02);
+              float bar = aband(du, -0.04, 0.04, fu) + aband(dv, 0.95, 1.05, fv) * 0.6;
+              dc = mix(dc, trimD, clamp(bar, 0.0, 1.0)); glassD = 1.0 - clamp(bar, 0.0, 1.0);
+              float canopy = aband(du, -hw - 0.5, hw + 0.5, fu) * aband(dv, H + fr, H + fr + 0.28, fv) * step(32.5, st);
+              col = mix(col, vec3(0.3, 0.31, 0.33), canopy);
+            }
+            col = mix(col, trimD, outer); col = mix(col, dc, inner);
+            gWin = max(gWin * (1.0 - inner), glassD * inner * 0.7); gLit = mix(gLit, glassD * mix(0.35, 0.8, 1.0 - isH), inner);
+          }
+        }
         if (flatTop > 0.5) {                                          // cornice / parapet cap
           float cap = aband(v, wallH - 0.45, wallH + 1.0, fv);
           float shadowLine = aband(v, wallH - 0.62, wallH - 0.45, fv);
@@ -489,7 +594,7 @@ export function buildingMaterial() {
       totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 1.2 * (1.0 - step(0.5, vB.z)) * smoothstep(8.0, 0.0, vBUv.y);`,
   });
   const old = mat.onBeforeCompile;
-  mat.onBeforeCompile = (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vB = aB; vBUv = uv; vG = aG;');
+  mat.onBeforeCompile = (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vB = aB; vBUv = uv; vG = aG; vD = aD;');
     // walls see less sky near the ground (the street and its neighbours block it), and sit in a soft contact
     // shadow where they meet the ground; roofs are open to the sky
     sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>

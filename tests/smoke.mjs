@@ -443,6 +443,11 @@ check(rsh.slush, 'slush on the road is broken and uneven, never a clean painted-
 const RFC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'roofchecks.js'), 'utf8');
 const rfc = await p.evaluate(`(${RFC.slice(RFC.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(rfc.houses > 30000 && rfc.flat < rfc.houses * 0.005 && rfc.flatNoEdge === 0, 'every house has a roof: pitched or hipped, or a low edge round a flat top', JSON.stringify(rfc));
+// doors on the street-facing wall of houses, flats, shops, offices and civic buildings: clear of corners and windows,
+// at a floor's level, steps where the floor stands above the ground
+const DRC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'doorchecks.js'), 'utf8');
+const dc = await p.evaluate(`(${DRC.slice(DRC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(dc.houses > 30000 && (dc.byKind[1] || 0) > 500 && (dc.byKind[2] || 0) > 1000 && dc.cornerClash === 0 && dc.windowClash === 0 && dc.tooHigh === 0 && dc.steps > 20000 && dc.lower > 300 && dc.faceAway < dc.houses * 0.01 && rsh.door, 'front doors on the street side of houses, flats, shops and offices, clear of corners and windows, with steps up to raised floors', JSON.stringify(dc));
 // rain and wet snow: much less grip, longer stops, spin-outs from hard braking (ours and traffic), and no stuck cars
 const WETC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'wetgrip.js'), 'utf8');
 const wg = await p.evaluate(`(${WETC.slice(WETC.indexOf('(async')).trim().replace(/;$/, '')})()`);

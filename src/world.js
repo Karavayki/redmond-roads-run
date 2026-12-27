@@ -38,6 +38,7 @@ export class World {
     { const P = this.props.p, xs = []; for (let i = 0; i < P.length / 3; i++) if (P[3 * i + 2] === 2) xs.push(P[3 * i], P[3 * i + 1]); this.R.setSignals(xs); }   // traffic signals mark junctions for crossings
     this.SW = new Sidewalks(D, this.T, this.R, this.B); this.swSeated = /[?&]nofit/.test(location.search) ? 0 : this.SW.seat();
     this.bSeated = this.B.seat();   // buildings clear of the ground as drawn, on whole storeys (after the ground is final)
+    this.B.R = this.R;               // the streets, so each building's door faces one
     // open sky and tree crowns over every spot, for the sky light of the ground, roads and sidewalks
     { const t0 = performance.now(); const sk = buildSkyMap(this.T, this.B, this.trees); U.uSkyMap.value = sk.tex; U.uSkyExt.value.copy(sk.ext); this.sky = sk; this.skyMs = Math.round(performance.now() - t0); }
     const [x0, z0, x1, z1] = D.meta.extent; this.ext = D.meta.extent;
