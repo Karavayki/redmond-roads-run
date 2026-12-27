@@ -443,9 +443,9 @@ check(mp.names[0] + mp.names[1] > 0 && mp.names[2] >= 2 && mp.zooms.join() === '
 
 // the 3D picture at no more than 1080p (stretched to a larger window), and the graphics chip on the pause screen
 await p.setViewportSize({ width: 2560, height: 1440 }); await p.waitForTimeout(300);
-const rs = await ev(() => { const r = window.__rr, c = r.renderer.domElement; r.applyQuality('high'); return { px: c.width * c.height, css: [innerWidth, innerHeight], res: r.resName }; });
+const rs = await ev(() => { const r = window.__rr, c = r.renderer.domElement; r.applyQuality('high'); return { px: c.width * c.height, css: [innerWidth, innerHeight], res: r.resName, soft: r.probe.soft }; });
 await p.setViewportSize({ width: 960, height: 540 }); await p.waitForTimeout(300);
-check(rs.res === 'auto' && rs.px <= 1920 * 1080 * 1.01 && rs.px > 1920 * 1080 * 0.9, 'in a 1440p window the 3D picture is drawn at 1080p', `${rs.px} pixels in a ${rs.css.join(' x ')} window`);
+{ const cap = rs.soft ? 640 * 360 : 1920 * 1080; check(rs.res === 'auto' && rs.px <= cap * 1.01 && rs.px > cap * 0.9, 'in a 1440p window the 3D picture is drawn at 1080p (640 by 360 when drawing in software)', `${rs.px} pixels in a ${rs.css.join(' x ')} window${rs.soft ? ', software drawing' : ''}`); }
 const gp = await ev(() => { const r = window.__rr; r.applyQuality('auto'); document.querySelector('#gpu').textContent = ''; r.showGpu(); return { t: document.querySelector('#gpu').textContent, soft: r.softGL, name: r.glName }; });   // what the pause screen shows
 check(gp.t.includes('Drawing with:') && gp.t.includes(gp.name) && (!gp.soft || gp.t.includes('graphics acceleration')), 'the pause screen names the graphics chip, with a hint when the browser draws without one', gp.t.slice(0, 160));
 let s = await ev(() => { const g = window.__rr.game; return { st: window.__rr.state, t: g.time, offers: g.offers.length, onRoad: window.__rr.world.ground(window.__rr.car.x, window.__rr.car.z, window.__rr.car.y).onRoad }; });
