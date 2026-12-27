@@ -31,6 +31,8 @@ function obb(ring) {
 }
 function ringArea(r) { let s = 0; const n = r.length / 2; for (let k = 0; k < n; k++) { const j = (k + 1) % n; s += r[2 * k] * r[2 * j + 1] - r[2 * j] * r[2 * k + 1]; } return s / 2; }
 
+// no door on this wall
+const NO_DOOR = [-1e4, 0, 0, 0];
 export class Buildings {
   constructor(D, terrain) {
     this.list = D.buildings; this.T = terrain;
@@ -76,7 +78,7 @@ export class Buildings {
       // roof shape, parapet, shopfront, then the wall cut to whole storeys
       const rs = this.roofShape(b, bi), kind = b.kind === 7 ? 2 : b.kind, hsh = hashInt(bi, 7), mat = (hsh * 17.13) % 1;   // 'other' is drawn as commercial
       b.shop = kind === 2 || (kind === 1 && mat > 0.62) || (kind === 4 && mat > 0.5);
-      b.par = rs.type === 0 && kind >= 1 && kind <= 4 && b.h > 4.5 ? 0.8 : 0;
+      b.par = rs.type === 0 && kind >= 1 && kind <= 4 && b.h > 4.5 ? 0.8 : rs.type === 0 && kind === 0 ? 0.5 : 0;   // (a house left flat-topped still shows a roof edge)
       if (kind <= 4 && kind !== 3) {
         const fh = kind === 0 ? 2.9 : kind === 1 ? 3.0 : 3.8, g0 = b.shop ? 4.3 : 0, cut = kind >= 1 ? 1.0 : 0.2;
         const topS = b.h - rs.roofH + b.par - cut, rows = (topS - g0) / fh;
@@ -106,8 +108,12 @@ export class Buildings {
       if (ob && b.area / ob.area > 0.95) { const sh = ob.b1 - ob.b0, lo = ob.a1 - ob.a0; roofH = Math.min(3.2, 0.42 * Math.min(sh, lo), b.h - 2.2); if (type === 3) type = hsh < 0.55 ? 1 : 2; if (roofH < 0.6) { type = 0; roofH = 0; } }
       else type = 0;
     } else type = 0;
-    if (type === 0 && b.kind === 0 && b.rings.length === 1 && b.h > 3) {
-      const o = ob || obb(b.rings[0]); if (o) { inset = Math.min(1.6, 0.18 * Math.min(o.b1 - o.b0, o.a1 - o.a0)); if (inset > 0.5 && b.h - inset * 0.75 >= 2.2 && this.insetRing(b.rings[0], inset)) { type = 4; roofH = inset * 0.75; } }   // only where the rim folds cleanly
+    if (type === 0 && b.kind === 0 && b.rings.length === 1) {
+      // a house is never left with a flat top: a low hipped rim, from the widest inset that leaves a clean ring down to
+      // 0.45 m; where the walls would come out under 2.2 m the roof sits on top of them instead
+      const o = ob || obb(b.rings[0]); if (o) { const full = Math.min(1.6, 0.18 * Math.min(o.b1 - o.b0, o.a1 - o.a0));
+        for (const d of [full, 1.2, 0.9, 0.65, 0.45]) { if (d > full + 1e-6 && d !== 0.45) continue; if (d < 0.45 || !this.insetRing(b.rings[0], d)) continue;
+          inset = d; type = 4; roofH = d * 0.75; if (b.h - roofH < 2.2) b.h = 2.2 + roofH; break; } }
     }
     return (b._rs = { type, ob, roofH, inset });
   }

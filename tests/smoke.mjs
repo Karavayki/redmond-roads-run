@@ -439,6 +439,10 @@ check(tf.fill && tf.fill.fir >= 0.78 && tf.fill.cedar >= 0.72 && tf.fill.hemlock
 // slush on the road is broken up (no painted-looking lines) and the door is drawn only right at the door
 const rsh = await ev(() => { const r = window.__rr, gl = r.renderer.getContext(); let slush = false, door = false; for (const pr of r.renderer.info.programs || []) for (const x of gl.getAttachedShaders(pr.program) || []) { const t = gl.getShaderSource(x) || ''; if (/clump/.test(t) && /uSlushR/.test(t)) slush = true; if (/step\(abs\(du\), hw \+ fr/.test(t)) door = true; } return { slush, door }; });
 check(rsh.slush, 'slush on the road is broken and uneven, never a clean painted-looking line', JSON.stringify(rsh));
+// every house has a roof (pitched, hipped, or a low edge round a flat top where the footprint allows no clean rim)
+const RFC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'roofchecks.js'), 'utf8');
+const rfc = await p.evaluate(`(${RFC.slice(RFC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(rfc.houses > 30000 && rfc.flat < rfc.houses * 0.005 && rfc.flatNoEdge === 0, 'every house has a roof: pitched or hipped, or a low edge round a flat top', JSON.stringify(rfc));
 // rain and wet snow: much less grip, longer stops, spin-outs from hard braking (ours and traffic), and no stuck cars
 const WETC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'wetgrip.js'), 'utf8');
 const wg = await p.evaluate(`(${WETC.slice(WETC.indexOf('(async')).trim().replace(/;$/, '')})()`);
