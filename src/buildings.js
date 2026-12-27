@@ -361,7 +361,8 @@ export function buildingMaterial() {
         return mix(deep, refl, 0.55 * (1.0 - uNight * 0.85));
       }`,
     colorFrag: /* glsl */`
-      float kind = vB.x > 6.5 ? 2.0 : vB.x; float hs = vB.y; float isRoof = vB.z, wallH = vB.w; // isRoof = vB.z, wallH = vB.w;
+      // hs: one exact number per building (as passed on, it wavers in the last bits across a window, which speckled some)
+      float kind = vB.x > 6.5 ? 2.0 : vB.x; float hs = floor(vB.y * 65536.0 + 0.5) / 65536.0; float isRoof = vB.z, wallH = vB.w; // isRoof = vB.z, wallH = vB.w;
       float mat = fract(hs * 17.13);
       gWin = 0.0; gLit = 0.0; gShop = 0.0;
       if (isRoof > 0.5) {
@@ -406,9 +407,10 @@ export function buildingMaterial() {
           float wx0 = curtain > 0.5 ? 0.03 : ribbon > 0.5 ? 0.0 : kind < 0.5 ? 0.27 : 0.22;
           float wy0 = curtain > 0.5 ? 0.26 : kind < 0.5 ? 0.3 : 0.3, wy1 = curtain > 0.5 ? 0.98 : 0.82;
           float win = (ribbon > 0.5 ? 1.0 : apulse(xx, wx0, 1.0 - wx0, wx)) * apulse(yy, wy0, wy1, wy);
-          if (kind < 0.5) win *= step(0.32, hash12(cellId + hs * 91.0));
+          float shut = kind < 0.5 ? win * (1.0 - step(0.32, hash12(cellId + hs * 91.0))) : 0.0;   // some house windows have their blinds down
+          win -= shut;
           float trimW = kind < 0.5 ? 0.06 : 0.035;                  // window frame / trim
-          float frame = (ribbon > 0.5 ? 1.0 : apulse(xx, wx0 - trimW, 1.0 - wx0 + trimW, wx)) * apulse(yy, wy0 - trimW * 1.4, wy1 + trimW, wy) - win;
+          float frame = (ribbon > 0.5 ? 1.0 : apulse(xx, wx0 - trimW, 1.0 - wx0 + trimW, wx)) * apulse(yy, wy0 - trimW * 1.4, wy1 + trimW, wy) - win - shut;
           float sill = (ribbon > 0.5 ? 0.0 : 1.0) * apulse(xx, wx0 - 0.04, 1.0 - wx0 + 0.04, wx) * apulse(yy, wy0 - 0.07, wy0 - 0.02, wy);
           float avg = curtain > 0.5 ? 0.7 : ribbon > 0.5 ? 0.45 : kind < 0.5 ? 0.2 : 0.28;
           win = mix(win, avg, far); frame = mix(clamp(frame, 0.0, 1.0), 0.0, far);
@@ -416,10 +418,12 @@ export function buildingMaterial() {
           col = mix(col, trimCol, max(frame, sill) * 0.9);
           float tint = hash12(cellId * 0.37 + hs);
           col = mix(col, glassCol(tint) * (0.85 + 0.3 * tint), win);
+          float slat = 1.0 - 0.1 * apulse(yy * fh / 0.07, 0.0, 0.25, fv / 0.07) * (1.0 - far);           // closed blinds: pale slats behind the glass
+          col = mix(col, mix(vec3(0.78, 0.75, 0.68), vec3(0.62, 0.6, 0.56), tint) * slat, shut * (1.0 - far * 0.5));
           if (curtain > 0.5) col = mix(col, base * 0.55 + vec3(0.03, 0.04, 0.05), (1.0 - win) * 0.6);
           gWin = win;
           float r = hash12(cellId * 1.7 + hs * 133.0);
-          gLit = win * mix(step(0.38, r) * (0.6 + 0.6 * hash12(cellId + 3.1)), 0.45, far);
+          gLit = win * mix(step(0.38, r) * (0.6 + 0.6 * hash12(cellId + 3.1)), 0.45, far) + shut * step(0.6, r) * 0.25;   // a lamp behind some blinds
         }
         if (kind > 2.5 && kind < 3.5 && wallH > 4.0) {          // warehouse: high strip windows and roll-up doors
           float strip = aband(v, wallH - 2.2, wallH - 1.3, fv) * apulse(u / 6.0, 0.1, 0.9, fu / 6.0);
