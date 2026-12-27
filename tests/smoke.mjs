@@ -482,7 +482,7 @@ check(dc.houses > 30000 && (dc.byKind[1] || 0) > 500 && (dc.byKind[2] || 0) > 10
 // shops on a slope: the shopfront down at the ground bay by bay, the window rows above level along the whole wall
 const SRC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'shoprows.js'), 'utf8');
 const src = await p.evaluate(`(${SRC.slice(SRC.indexOf('(async')).trim().replace(/;$/, '')})()`);
-check(src.slopeWalls > 1000 && src.mismatch <= src.slopeWalls * 0.001 && src.rowsAbove > src.slopeWalls * 0.5, 'shops on a slope: shopfront at the ground, window rows above level along the whole wall', JSON.stringify(src));
+check(src.slopeWalls > 1000 && src.mismatch <= src.slopeWalls * 0.001 && src.rowsAbove > src.slopeWalls * 0.5 && src.stretchMin >= 0.75 && src.stretchMax <= 1.6, 'shops on a slope: shopfront at the ground, window rows above level along the whole wall and filling it to the roof', JSON.stringify(src));
 // rain and wet snow: much less grip, longer stops, spin-outs from hard braking (ours and traffic), and no stuck cars
 const WETC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'wetgrip.js'), 'utf8');
 const wg = await p.evaluate(`(${WETC.slice(WETC.indexOf('(async')).trim().replace(/;$/, '')})()`);

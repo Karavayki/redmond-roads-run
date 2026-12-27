@@ -504,20 +504,23 @@ export function buildingMaterial() {
         float top = wallH - (flatTop > 0.5 ? 1.0 : 0.2);
         vec3 col = base;
         float vU = v + vG.w;                                         // up from the floor that meets the street (a shop over lower ground)
-        float rowsN = floor((top + vG.w - g0) / fh + 0.08);         // whole window rows only: none cut short under the roof
+        float availU = top + vG.w - g0, rowsN = floor(availU / fh + 0.08);   // whole window rows only: none cut short under the roof
+        // a shop over lower ground: its rows share out the whole height above the shopfront (a little shorter or taller
+        // storeys), so no blank storey is left under the roof
+        float fhU = fh; if (vG.w > 0.0) { float n2 = floor(availU / fh + 0.45); if (n2 > rowsN && availU >= n2 * fh * 0.75) rowsN = n2; if (rowsN >= 1.0) fhU = availU / rowsN; }
         // lower floors below the main floor where the ground falls away (a daylight basement): whole rows only, each
         // window at least 40 cm clear of the highest ground along that wall
         float wsL = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4, cu0 = floor(u / wsL) * wsL;
         float gCell = max(vG.x + vG.y * cu0, vG.x + vG.y * (cu0 + wsL)) + vG.z;   // the highest ground under this window's width
         float lowRow = floor(v / fh); bool lower = v < 0.0 && vS < 0.01 && lowRow * fh + 0.3 * fh >= gCell + 0.4;
-        bool upper = vU > g0 + 0.2 && v < top && vU < g0 + rowsN * fh;
+        bool upper = vU > g0 + 0.2 && v < top && vU < g0 + rowsN * fhU;
         bool inDoor = vD.x > -1e3 && abs(u - vD.x) < (vD.z < 31.5 ? 1.1 : vD.w * 0.5 + 0.45) && v > dY - 0.3 && v < dY + 2.75;   // no window where the door is (on a house: that window and its trim, whole)
         if (kind < 4.5 && kind != 3.0 && (upper || lower) && !inDoor) {
           float ws = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4;
           float curtain = (kind > 1.5 && kind < 2.5 && mat < 0.55) ? 1.0 : 0.0;
           float ribbon = (kind > 1.5 && kind < 2.5 && mat >= 0.55 && mat < 0.8) ? 1.0 : 0.0;
-          float yy = lower ? v / fh : (vU - g0) / fh, xx = u / ws;
-          float wx = fu / ws * 0.9, wy = fv / fh * 0.9;
+          float yy = lower ? v / fh : (vU - g0) / fhU, xx = u / ws;
+          float wx = fu / ws * 0.9, wy = fv / (lower ? fh : fhU) * 0.9;
           vec2 cellId = vec2(floor(xx), floor(yy));
           float wx0 = curtain > 0.5 ? 0.03 : ribbon > 0.5 ? 0.0 : kind < 0.5 ? 0.27 : 0.22;
           float wy0 = curtain > 0.5 ? 0.26 : kind < 0.5 ? 0.3 : 0.3, wy1 = curtain > 0.5 ? 0.98 : 0.82;
