@@ -57,15 +57,27 @@ start in the afternoon and you finish under street lamps with lit office windows
 
 ### Controls
 
+Every key except the arrows is shown at the edges of the screen while you drive, with the setting it is on now.
+
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
 | Drive / brake and reverse | W S or arrow keys | right / left trigger |
 | Steer | A D or arrow keys | left stick |
 | Handbrake drift | Space | X or right bumper |
 | Nitro | Shift | B or left bumper |
-| Camera (chase, far, bonnet) | C | Back |
-| Back onto the road | R | Y |
 | Horn | H | |
+| Back onto the road | R | Y |
+| Camera (chase, far, bonnet) | C | Back |
+| Map (close, wide, whole city) | Z, or click the map | |
+| Time of day (1.5 hours on) | T | |
+| Weather (changing, clear, cloudy, drizzle, rain, storm, fog) | E | |
+| Headlights (auto, off, low beam, high beam) | L | |
+| Sound on / off | M | |
+| Graphics (auto, high, medium, low) | G | |
+| Resolution (auto, 720p, 1080p, 1440p, full) | V | |
+| Units (mph, km/h) | U | |
+| Steering help (full, light, off) | X | |
+| Driving aids (on, off) | I | |
 | Pause | Esc or P | Start |
 
 **Steering help** (main menu and pause menu) has Full, Light and Off, and remembers your choice. On

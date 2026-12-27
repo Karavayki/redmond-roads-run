@@ -75,6 +75,28 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
 #gpu { font-size: 12px; opacity: .75; margin-top: 12px; max-width: 340px; line-height: 1.35; } #gpu .hint { margin-top: 4px; color: #ffd27a; opacity: 1; }
 #minimap { position: absolute; left: 16px; bottom: 16px; width: max(220px, 20vw); height: max(140px, 20vh); max-width: 20vw; max-height: 20vh; min-width: 200px; min-height: 130px; border-radius: 12px; pointer-events: auto; cursor: pointer; }
 #br { position: absolute; right: 22px; bottom: 18px; text-align: right; }
+/* every key but the arrows, always on screen with what it does and its state now: driving and view on the left above
+   the map, world and settings on the right above the speed */
+.keys-hud { position: absolute; display: flex; flex-direction: column; gap: 7px; font-size: 12px; line-height: 1; color: #eef3f8; text-shadow: 0 1px 3px #000c; }
+#keysl { left: 16px; bottom: calc(max(130px, min(20vh, max(140px, 20vh))) + 30px); }
+#keysr { right: 16px; bottom: 112px; align-items: flex-end; }
+.kg { background: #0b1118a8; backdrop-filter: blur(3px); border: 1px solid #ffffff14; border-radius: 9px; padding: 6px 8px 5px; display: flex; flex-direction: column; gap: 4px; min-width: 150px; }
+.kg h6 { margin: 0 0 1px; font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; opacity: .5; }
+.kg.quiet { opacity: .78; }
+.kr { display: flex; align-items: center; gap: 7px; white-space: nowrap; transition: background .25s; border-radius: 5px; padding: 1px 2px; }
+.kr.hit { background: #7cd8ff38; }
+.kr.dim { opacity: .4; }
+.kr .k { display: inline-flex; min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box; align-items: center; justify-content: center; border-radius: 4px; background: #ffffff22; border: 1px solid #ffffff38; border-bottom-width: 2px; font-size: 10.5px; font-weight: 800; }
+.kr .l { opacity: .85; }
+.kr .v { margin-left: auto; padding-left: 8px; font-weight: 800; color: #9fe0ff; font-variant-numeric: tabular-nums; }
+.wasd { display: grid; grid-template-columns: repeat(3, 19px); grid-template-rows: 19px 19px; gap: 2px; margin-right: 4px; }
+.wasd .k { min-width: 19px; height: 19px; } .wasd .k:nth-child(1) { grid-area: 1 / 2; } .wasd .k:nth-child(2) { grid-area: 2 / 1; } .wasd .k:nth-child(3) { grid-area: 2 / 2; } .wasd .k:nth-child(4) { grid-area: 2 / 3; }
+.kr.drive { align-items: center; } .kr.drive .l { line-height: 1.3; font-size: 11px; }
+.kr .short { display: none; }
+@media (max-width: 1000px) { .kr .long { display: none; } .kr .short { display: inline; } .kg { min-width: 0; } .kr .v { padding-left: 6px; } }
+@media (max-height: 640px), (max-width: 900px) { .keys-hud { font-size: 10.5px; gap: 4px; } .kg { padding: 4px 6px; gap: 2px; } .kr .k { height: 15px; min-width: 15px; font-size: 9.5px; } .wasd { grid-template-columns: repeat(3, 16px); grid-template-rows: 16px 16px; } .wasd .k { min-width: 16px; height: 16px; } }
+@media (max-height: 520px) { .kg h6 { display: none; } .kr { padding: 0 2px; } }
+@media (pointer: coarse) { .keys-hud { display: none; } }
 #speed { font-size: 56px; font-weight: 900; font-style: italic; line-height: .9; font-variant-numeric: tabular-nums; text-shadow: 0 3px 12px #000a; }
 #unit { font-size: 14px; opacity: .8; margin-left: 4px; }
 #nitrow { width: 170px; height: 10px; border-radius: 6px; background: #0007; margin-top: 8px; margin-left: auto; overflow: hidden; border: 1px solid #ffffff2a; }
@@ -124,7 +146,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
   <p class="sub">Grab takeout from real Redmond restaurants and race it across town before the clock runs out. Drift, jump and near-miss for combo points.</p>
   <button id="play" class="big primary">Rush hour<small>Beat the clock. Every delivery buys more time.</small></button>
   <button id="daily" class="big">Daily route</button>
-  <button id="free" class="big">Free roam<small>No timer. Explore Redmond. Press T to change the time of day.</small></button>
+  <button id="free" class="big">Free roam<small>No timer. Explore Redmond at any time of day and in any weather.</small></button>
   <div class="carsel">
     <div class="row"><button class="arrowb" id="prev" aria-label="previous car">‹</button><b id="carname"></b><button class="arrowb" id="next" aria-label="next car">›</button></div>
     <div id="carblurb"></div><div id="carstats"></div><div id="paints"></div>
@@ -132,7 +154,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
   <div class="small"><button id="qbtn"></button><button id="resbtn"></button><button id="sbtn"></button><button id="ubtn"></button><button id="abtn"></button><button id="aidbtn"></button><button id="wbtn"></button><button id="achbtn">Achievements</button></div>
   <div id="achs"></div>
   <div id="career"></div>
-  <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive · <kbd>Space</kbd> drift · <kbd>Shift</kbd> nitro · <kbd>C</kbd> camera · <kbd>Z</kbd> map zoom · <kbd>R</kbd> back to road · <kbd>H</kbd> horn · <kbd>Esc</kbd> pause · gamepad works too</div>
+  <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive · <kbd>Space</kbd> drift · <kbd>Shift</kbd> nitro · <kbd>C</kbd> camera · <kbd>Z</kbd> map · <kbd>R</kbd> back to road · <kbd>H</kbd> horn · <kbd>T</kbd> time · <kbd>E</kbd> weather · <kbd>L</kbd> lights · <kbd>M</kbd> sound · <kbd>Esc</kbd> pause · every key is shown on screen while you drive · gamepad works too</div>
   <a class="star" href="https://github.com/Karavayki/redmond-roads-run" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>Enjoying it? Star Redmond Roads Run on GitHub</a>
   <div class="credits">Map data: Overture Maps Foundation (release 2026-12-16), including © OpenStreetMap contributors (ODbL), Esri Community Maps, Microsoft ML Buildings, ESA WorldCover (CC BY 4.0), Meta, Microsoft, Foursquare and other places sources (CDLA Permissive 2.0). Terrain: USGS 3D Elevation Program lidar (public domain). <a href="https://github.com/Karavayki/redmond-roads-run#data-and-credits" target="_blank" rel="noopener">Full credits</a></div>
 </div></div>
@@ -145,6 +167,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
   <canvas id="minimap" width="380" height="380"></canvas>
   <div id="bc"><div id="street"></div><div id="hood"></div></div>
   <div id="br"><div><span id="speed">0</span><span id="unit">mph</span></div><div id="nitrow"><i></i></div></div>
+  <div id="keysl" class="keys-hud"></div><div id="keysr" class="keys-hud"></div>
 </div>
 <div id="touch" class="on"><div class="t-steer">◀ steer ▶</div><div class="t-gas">GAS</div><div class="t-brake">BRAKE</div><div class="t-drift">DRIFT</div><div class="t-boost">NITRO</div><div class="t-pause" aria-label="pause">II</div><div class="t-road">ROAD</div></div>
 

@@ -100,6 +100,15 @@ async function boot() {
     headlight.position.set(0, 0.8, -spec.len / 2); carModel.add(headlight); carModel.add(headlight.target);
   };
   const headlight = new THREE.SpotLight(0xfff2d8, 0, 90, 0.62, 0.55, 1.2); headlight.target.position.set(0, -2.5, -30);
+  // headlights: Auto (on as it gets dark), Off, Low or High beam (High reaches about two and a half times as far)
+  const LIGHTS = ['auto', 'off', 'low', 'high'], LIGHTS_LABEL = { auto: 'Auto', off: 'Off', low: 'Low beam', high: 'High beam' };
+  let lightsName = LIGHTS.includes(store.get('rrr.lights', 'auto')) ? store.get('rrr.lights', 'auto') : 'auto';
+  const cycleLights = () => { lightsName = LIGHTS[(LIGHTS.indexOf(lightsName) + 1) % LIGHTS.length]; store.set('rrr.lights', lightsName); };
+  const setBeams = (night) => {
+    const on = lightsName === 'off' ? 0 : lightsName === 'auto' ? night : Math.max(0.35, night), high = lightsName === 'high';
+    headlight.intensity = on * (high ? 190 : 60); headlight.distance = high ? 240 : 90; headlight.decay = high ? 0.85 : 1.2; headlight.angle = high ? 0.46 : 0.62; headlight.target.position.set(0, high ? -1.0 : -2.5, high ? -80 : -30);
+    return on;
+  };
 
   // ---------------- collisions (buildings, trees, street furniture, map edge)
   const events = [];
@@ -291,11 +300,15 @@ async function boot() {
   $('#next').onclick = () => { spec = CARS[(carIdx() + 1) % CARS.length]; save.paint = null; makeCar(); placeShowcase(); refreshMenu(); };
   $('#paints').onclick = (e) => { const p = e.target.dataset.p; if (!p) return; save.paint = +p; makeCar(); placeShowcase(); refreshMenu(); game.persist(); };
   const showRes = () => { $('#resbtn').textContent = `Resolution: ${RES[resName][1]}`; };
-  $('#resbtn').onclick = () => { const order = ['auto', '720', '1080', '1440', 'full']; resName = order[(order.indexOf(resName) + 1) % order.length]; store.set('rrr.res', resName); fitRes(); showRes(); }; showRes();
-  $('#qbtn').onclick = () => { const order = ['auto', 'high', 'med', 'low']; applyQuality(order[(order.indexOf(qName) + 1) % 4]); };
-  $('#sbtn').onclick = () => { audio.setMuted(!audio.muted); $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on'; };
+  const cycleRes = () => { const order = ['auto', '720', '1080', '1440', 'full']; resName = order[(order.indexOf(resName) + 1) % order.length]; store.set('rrr.res', resName); fitRes(); showRes(); };
+  $('#resbtn').onclick = cycleRes;
+  const cycleQuality = () => { const order = ['auto', 'high', 'med', 'low']; applyQuality(order[(order.indexOf(qName) + 1) % 4]); };
+  const toggleSound = () => { audio.setMuted(!audio.muted); $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on'; };
+  $('#qbtn').onclick = cycleQuality;
+  $('#sbtn').onclick = toggleSound;
   $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on';
-  $('#ubtn').onclick = () => { hud.units = hud.units === 'mph' ? 'km/h' : 'mph'; store.set('rrr.units', hud.units); $('#ubtn').textContent = `Units: ${hud.units}`; };
+  const toggleUnits = () => { hud.units = hud.units === 'mph' ? 'km/h' : 'mph'; store.set('rrr.units', hud.units); $('#ubtn').textContent = `Units: ${hud.units}`; };
+  $('#ubtn').onclick = toggleUnits;
   $('#ubtn').textContent = `Units: ${hud.units}`;
   const showAssist = () => { for (const id of ['#abtn', '#pabtn']) $(id).textContent = `Steering help: ${ASSIST_LABEL[assistName]}`; };
   const cycleAssist = () => { const order = ['full', 'light', 'off']; assistName = order[(order.indexOf(assistName) + 1) % 3]; car.assist = ASSIST[assistName]; store.set('rrr.assist', assistName); showAssist(); };
@@ -373,6 +386,30 @@ async function boot() {
     const hint = softGL ? 'The browser is drawing without your graphics chip, which is much slower. In Chrome, turn on Settings, System, Use graphics acceleration when available, then restart Chrome.'
       : builtInGL ? 'This is a built-in graphics chip. If the computer also has an NVIDIA or AMD card, running Chrome on that card is much faster.' : '';
     if (hint) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = hint; el.appendChild(h); } };
+  // ---------------- every key but the arrows on screen, with what it does and its state now (written only when it changes)
+  const clock = (h) => { h = ((h % 24) + 24) % 24; const hh = Math.floor(h), mm = Math.floor((h - hh) * 60 / 10) * 10; return `${(hh + 11) % 12 + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`; };
+  const CAM_LABEL = ['Chase', 'Far', 'Bonnet'], MAP_LABEL = ['Close', 'Wide', 'City'];
+  const keysHud = (() => {
+    const L = $('#keysl'), R = $('#keysr'), rows = new Map();
+    const group = (el, title, quiet) => { const g = document.createElement('div'); g.className = 'kg' + (quiet ? ' quiet' : ''); g.innerHTML = `<h6>${title}</h6>`; el.appendChild(g); return g; };
+    const row = (g, code, key, label, value) => { const r = document.createElement('div'); r.className = 'kr'; r.innerHTML = `<span class="k">${key}</span><span class="l">${label}</span>` + (value ? '<span class="v"></span>' : ''); g.appendChild(r); rows.set(code, { r, v: r.querySelector('.v'), value, last: null }); };
+    const d = group(L, 'Drive');
+    { const r = document.createElement('div'); r.className = 'kr drive'; r.innerHTML = '<span class="wasd"><span class="k">W</span><span class="k">A</span><span class="k">S</span><span class="k">D</span></span><span class="l long">W forward · S brake, reverse<br>A D steer · or the arrow keys</span><span class="l short">Drive<br>or arrows</span>'; d.appendChild(r); }
+    row(d, 'Space', 'Space', 'Drift'); row(d, 'ShiftLeft', 'Shift', 'Nitro'); row(d, 'KeyH', 'H', 'Horn'); row(d, 'KeyR', 'R', 'Back to road');
+    const vw = group(L, 'View');
+    row(vw, 'KeyC', 'C', 'Camera', () => CAM_LABEL[camMode]); row(vw, 'KeyZ', 'Z', 'Map (or click it)', () => MAP_LABEL[hud.mapZoom | 0]);
+    const wd = group(R, 'World');
+    row(wd, 'KeyT', 'T', 'Time of day', () => clock(sky.hour)); row(wd, 'KeyE', 'E', 'Weather', () => (weatherName === 'changing' ? 'Changing' : WEATHER[weatherName].name)); row(wd, 'KeyL', 'L', 'Headlights', () => LIGHTS_LABEL[lightsName]);
+    const st = group(R, 'Settings', true);
+    row(st, 'KeyM', 'M', 'Sound', () => (audio.muted ? 'Off' : 'On')); row(st, 'KeyG', 'G', 'Graphics', () => (qName === 'auto' ? 'Auto' : qName[0].toUpperCase() + qName.slice(1)));
+    row(st, 'KeyV', 'V', 'Resolution', () => RES[resName][1].replace(' (up to 1080p)', '')); row(st, 'KeyU', 'U', 'Units', () => hud.units);
+    row(st, 'KeyX', 'X', 'Steering help', () => ASSIST_LABEL[assistName]); row(st, 'KeyI', 'I', 'Driving aids', () => (aidsOn ? 'On' : 'Off')); row(st, 'KeyP', 'Esc', 'Pause');
+    return {
+      update() { for (const o of rows.values()) if (o.value) { const t = o.value(); if (t !== o.last) { o.v.textContent = t; o.last = t; } } },
+      hit(code) { const o = rows.get(code === 'ShiftRight' ? 'ShiftLeft' : code); if (!o) return; o.r.classList.remove('hit'); void o.r.offsetWidth; o.r.classList.add('hit'); clearTimeout(o.t); o.t = setTimeout(() => o.r.classList.remove('hit'), 650); },
+      rows,
+    };
+  })();
   function togglePause() { if (state === 'play') { state = 'pause'; showGpu(); pause.classList.add('show'); } else if (state === 'pause') { state = 'play'; pause.classList.remove('show'); } }
   refreshMenu(); sky.hour = 18.4; placeShowcase();
   for (let i = 0; i < 6; i++) world.update(car.x, car.z, 60);
@@ -401,15 +438,14 @@ async function boot() {
       car.wheelSpin += car.fwd * dt / carModel.userData.wr;
       carModel.userData.wheels.forEach((w, i) => { w.spin.rotation.x = -car.wheelSpin; if (w.front) w.piv.rotation.y = car.steer * 0.45; w.piv.position.y = carModel.userData.wr + (car.grounded && car.whRes ? Math.max(-0.25, Math.min(wheelUp(i), car.whRes[i])) : 0); });
       carModel.userData.tailMat.emissiveIntensity = inp.brake > 0 ? 2.5 : 0.5 + U.uNight.value;
-      carModel.userData.headMat.emissiveIntensity = 0.6 + U.uNight.value * 2;
       fx(dt);
       audio.drive(car, car.spec, inp, state === 'play');
-      if (state === 'play') { hud.frame(game, car, roadName(), camYaw, game.routeTarget); hud.drawMap(car, camYaw, game, sky.night || 0); }
+      if (state === 'play') { hud.frame(game, car, roadName(), camYaw, game.routeTarget); hud.drawMap(car, camYaw, game, sky.night || 0); keysHud.update(); }
   }
   function env() {
     const e = sky.update(new THREE.Vector3(car.x, car.y, car.z), q.fog * weather.cur.fog); refreshEnv(); world.treeShadows.update(world.chunks, sky.sun, world.treeVer);
     game.sky = sky; sky.night = e.night;
-    headlight.intensity = e.night * 60;
+    const beams = setBeams(e.night); if (carModel && carModel.userData.headMat) carModel.userData.headMat.emissiveIntensity = 0.6 + beams * 2 * (lightsName === 'high' ? 1.4 : 1);
     world.lampGlow.material.opacity = e.night; world.lampGlow.visible = e.night > 0.02;
     traffic.lights.visible = e.night > 0.15;
     const wm = world.mats.water.uniforms; wm.uTime.value = U.uTime.value; wm.uNight.value = U.uNight.value; wm.uSunDir.value.copy(U.uSunDir.value); wm.uSkyCol.value.copy(U.uSkyCol.value); wm.uLampMap.value = U.uLampMap.value; wm.uExtent.value.copy(U.uExtent.value);
@@ -426,8 +462,16 @@ async function boot() {
         if (input.was('KeyZ')) hud.toggleMapZoom();
         if (input.was('KeyR')) game.respawn();
         if (input.was('KeyH')) audio.play('horn');
-        if (input.was('KeyM')) { audio.setMuted(!audio.muted); $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on'; }
-        if (input.was('KeyT') && game.mode === 'free') game.startHour += 1.5;
+        if (input.was('KeyM')) toggleSound();
+        if (input.was('KeyT')) game.startHour += 1.5;   // the time of day moves on 1.5 hours (it only changes the light)
+        if (input.was('KeyE')) cycleWeather();
+        if (input.was('KeyL')) cycleLights();
+        if (input.was('KeyG')) cycleQuality();
+        if (input.was('KeyV')) cycleRes();
+        if (input.was('KeyU')) toggleUnits();
+        if (input.was('KeyX')) cycleAssist();
+        if (input.was('KeyI')) toggleAids();
+        for (const k of ['KeyC', 'KeyZ', 'KeyR', 'KeyH', 'KeyM', 'KeyT', 'KeyE', 'KeyL', 'KeyG', 'KeyV', 'KeyU', 'KeyX', 'KeyI', 'Space', 'ShiftLeft', 'ShiftRight']) if (input.was(k)) keysHud.hit(k);
       } else if (state === 'over' && (input.was('Enter') || input.was('KeyR'))) startRun(game.mode);
       const inp = simulate(state === 'pause' ? 0 : dt);
       present(dt, inp);
@@ -452,7 +496,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { car.step(STEP, I); traffic.step(STEP, car); } const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };
