@@ -144,11 +144,11 @@ function card(G, spine, side, w, tile, crownC, color, flipU = false) {
 // ---------------------------------------------------------------- conifers
 const CONIFER = {
   //        height, crown start (fraction), max radius, profile exponent, whorl spacing, branches per whorl, pitch at trunk, pitch at tip, tile, foliage rgb, bark tile, trunk radius
-  fir:     { H: 25, base: 0.28, R: 6.2, ex: 0.9, sp: 0.8, per: 6.5, p0: -0.3, p1: 0.5, tile: T.spray, rgb: [0.74, 0.94, 0.66], bark: T.barkRed, tr: 0.42, gap: 0.3, droop: 0.0 },
+  fir:     { H: 25, base: 0.28, R: 6.2, ex: 0.9, sp: 0.8, per: 6.5, p0: -0.3, p1: 0.5, tile: T.spray, rgb: [0.74, 0.94, 0.66], bark: T.barkRed, tr: 0.42, gap: 0.16, droop: 0.0 },
   cedar:   { H: 21, base: 0.05, R: 6.4, ex: 0.8, sp: 0.75, per: 6.5, p0: -0.75, p1: 0.45, tile: T.lace, rgb: [0.8, 0.92, 0.58], bark: T.barkRed, tr: 0.5, gap: 0.08, droop: 1.0, flare: 0.7 },
-  hemlock: { H: 23, base: 0.1, R: 5.4, ex: 0.75, sp: 0.75, per: 6.5, p0: -0.25, p1: -0.55, tile: T.lace, rgb: [0.66, 0.84, 0.6], bark: T.barkRed, tr: 0.38, gap: 0.12, droop: 0.5, nod: 1 },
-  spruce:  { H: 21, base: 0.04, R: 4.8, ex: 1.0, sp: 0.6, per: 7, p0: -0.45, p1: 0.4, tile: T.spray, rgb: [0.62, 0.86, 0.8], bark: T.barkGrey, tr: 0.36, gap: 0.16, droop: 0.2 },
-  pine:    { H: 17, base: 0.5, R: 5.2, ex: -1, sp: 0.55, per: 8, p0: 0.32, p1: 0.15, tile: T.tuft, rgb: [0.72, 0.9, 0.6], bark: T.barkRed, tr: 0.34, gap: 0.3, droop: 0.0, bend: 1 },
+  hemlock: { H: 23, base: 0.1, R: 5.4, ex: 0.75, sp: 0.75, per: 6.5, p0: -0.25, p1: -0.55, tile: T.lace, rgb: [0.66, 0.84, 0.6], bark: T.barkRed, tr: 0.38, gap: 0.08, droop: 0.5, nod: 1 },
+  spruce:  { H: 21, base: 0.04, R: 4.8, ex: 1.0, sp: 0.6, per: 7, p0: -0.45, p1: 0.4, tile: T.spray, rgb: [0.62, 0.86, 0.8], bark: T.barkGrey, tr: 0.36, gap: 0.1, droop: 0.2 },
+  pine:    { H: 17, base: 0.4, R: 5.2, ex: -1, sp: 0.55, per: 8, p0: 0.32, p1: 0.15, tile: T.tuft, rgb: [0.72, 0.9, 0.6], bark: T.barkRed, tr: 0.34, gap: 0.15, droop: 0.0, bend: 1 },
 };
 function conifer(name, detail) {
   const S = CONIFER[name], G = new Geo(), R = mulberry(name.length * 977 + detail * 13);
@@ -158,7 +158,7 @@ function conifer(name, detail) {
   const prof = (t) => S.ex < 0 ? Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.95 + 0.05)), 0.6) * (1 - 0.25 * t) : Math.pow(1 - t, S.ex);
   const cC = [0, (yb + top) / 2, 0];
   const color = (q) => { const t = (q[1] - yb) / (top - yb), rr = Math.hypot(q[0], q[2]) / S.R; const k = (0.5 + 0.32 * Math.min(1, Math.max(0, t)) + 0.32 * Math.min(1, rr)) * (0.9 + 0.2 * R()); return [S.rgb[0] * k, S.rgb[1] * k, S.rgb[2] * k]; };
-  const sp = S.sp * (detail ? 1.5 : 1), per = S.per * (detail ? 0.8 : 1), wMul = detail ? 1.45 : 1;
+  const sp = S.sp * (detail ? 1.32 : 1), per = S.per * (detail ? 0.9 : 1), wMul = detail ? 1.5 : 1;
   let az = R() * 6.28;
   for (let y = yb; y < top - 0.6; y += sp * (0.85 + R() * 0.3)) {
     const t = (y - yb) / (top - yb); const rad = S.R * prof(t) * (0.9 + 0.2 * R());
@@ -171,7 +171,7 @@ function conifer(name, detail) {
       const dx = Math.cos(az), dz = Math.sin(az); const segs = detail ? 2 : 3;
       const pitch0 = S.p0 + (R() - 0.5) * 0.15, pitch1 = S.p1 + (R() - 0.5) * 0.2;
       const spine = [];
-      const startS = name === 'pine' ? 0.35 : 0.08;
+      const startS = name === 'pine' ? 0.25 : 0.08;
       for (let i = 0; i <= segs; i++) {
         const s = startS + (1 - startS) * i / segs, h = L * s;
         const yy = yj + L * (pitch0 * s + (pitch1 - pitch0) * s * s * 0.5);
@@ -186,6 +186,14 @@ function conifer(name, detail) {
         for (let k = 1; k < spine.length - 1; k += 1) { const p = spine[k]; card(G, [p, [p[0] + dx * 0.1, p[1] - 0.5, p[2] + dz * 0.1], [p[0] + dx * 0.18, p[1] - 0.95, p[2] + dz * 0.18]], sideFlat, w * 0.6, T.lace, cC, color); }
       }
     }
+  }
+  // a dark inner fill: crossed cards of shaded foliage round the trunk, three tiers up the crown, so the gaps between
+  // branches show deep green, not sky (a dozen triangles a tree)
+  const dark = (q) => color(q).map((v) => v * 0.5);
+  for (let k = 0; k < 3; k++) {
+    const t0 = 0.06 + k * 0.28, t1 = t0 + 0.34, y0 = yb + (top - yb) * t0, y1 = yb + (top - yb) * Math.min(0.92, t1);
+    const w = 0.5 * S.R * prof((t0 + t1) / 2), a0 = R() * 3.14;
+    for (const da of [0, 1.5708]) { const a = a0 + da; card(G, [[0, y0, 0], [0, y1, 0]], [Math.cos(a), 0, Math.sin(a)], w, S.tile, cC, dark); }
   }
   // leader: a slim spire (hemlock's nods over)
   const lean = S.nod ? 0.9 : 0.06;
@@ -301,7 +309,7 @@ export class TreeKit {
     rt.viewport.set(0, 0, W * n, Hh); rt.scissor.set(0, 0, W * n, Hh); rt.scissorTest = false;
     renderer.setRenderTarget(prevTarget); renderer.setClearColor(prevClear, prevAlpha);
     mat.dispose();
-    this.farTex = rt.texture;
+    this.farTex = rt.texture; this.farRT = rt;   // kept so a check can read how full each tree's picture is
     this.far = SPECIES.map((s, i) => impostorGeo(this.dims[i].h, this.dims[i].r, i));
     const fm = new THREE.MeshLambertMaterial({ map: rt.texture, color: 0xb0b8a2, alphaTest: 0.42, side: THREE.DoubleSide });   // darker: the picture is unlit, the card's normal points up into the sun
     this.farMat = patch(fm, { emissive: 'totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 1.0;' });

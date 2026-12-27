@@ -426,6 +426,10 @@ const LOWC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pat
 const lf = await p.evaluate(`(${LOWC.slice(LOWC.indexOf('(async')).trim().replace(/;$/, '')})()`);
 const lfSh = await p.evaluate(() => { const r = window.__rr, gl = r.renderer.getContext(), progs = r.renderer.info.programs || []; return progs.some((pr) => { const sh = gl.getAttachedShaders(pr.program) || []; return sh.some((x) => /gCell/.test(gl.getShaderSource(x) || '')); }); });
 check(lf.housesWithLowerFloors > 2000 && lf.belowWallOrGroundOverSill === 0 && lfSh, 'houses on steep ground have lower floors on the downhill side, every window 40 cm clear of the ground along its width', JSON.stringify({ ...lf, shader: lfSh }));
+// needle trees full enough: the share of each conifer's crown outline that is foliage, and a small triangle cost
+const TFC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'treefill.js'), 'utf8');
+const tf = await p.evaluate(`(${TFC.slice(TFC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(tf.fill && tf.fill.fir >= 0.78 && tf.fill.cedar >= 0.72 && tf.fill.hemlock >= 0.69 && tf.fill.spruce >= 0.87 && tf.fill.pine >= 0.9 && Object.values(tf.tris).every(([a, b]) => a <= 3400 && b <= 700), 'needle trees are full, not thin or burned-looking, for few triangles', JSON.stringify(tf));
 // rain and wet snow: much less grip, longer stops, spin-outs from hard braking (ours and traffic), and no stuck cars
 const WETC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'wetgrip.js'), 'utf8');
 const wg = await p.evaluate(`(${WETC.slice(WETC.indexOf('(async')).trim().replace(/;$/, '')})()`);
