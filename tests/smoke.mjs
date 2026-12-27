@@ -112,6 +112,35 @@ const lt = await ev(() => { const r = window.__rr, T = r.THREE, a = new T.Mesh(n
   r.lite.apply(r.scene, true); const plain = a.material.type; a.visible = false; b.visible = true;
   r.lite.apply(r.scene, false); const out = { plain, back: a.material.type, a: a.visible, b: b.visible }; r.scene.remove(a, b); return out; });
 check(lt.plain !== 'MeshStandardMaterial' && lt.back === 'MeshStandardMaterial' && !lt.a && lt.b, 'leaving Lite restores each surface and keeps the game\'s own hiding and showing', JSON.stringify(lt));
+// door seams and handles lie on the body's skin where it curves in towards the windows (a straight bar at the widest
+// point stood up to 8 cm off the side, and read as bits floating beside the car)
+const sp = await ev(() => { const r = window.__rr, T = r.THREE, out = {}, rc = new T.Raycaster();
+  for (const spec of r.CARS) { const m = r.buildCarModel(spec, spec.color, r.PROFILES[spec.shape]); m.updateMatrixWorld(true); const skin = []; let n = 0, worst = 0;
+    m.userData.body.traverse((o) => { if (o.isMesh && o.material === m.userData.bodyMat && !o.userData.sidePart && o.geometry.attributes.position.count > 400) skin.push(o); });
+    m.traverse((o) => { if (!o.isMesh || !o.userData.sidePart) return; n++; const bb = new T.Box3().setFromObject(o), c = bb.getCenter(new T.Vector3()), sg = Math.sign(c.x), inner = sg > 0 ? bb.min.x : bb.max.x;
+      rc.set(new T.Vector3(c.x + sg * 0.3, c.y, c.z), new T.Vector3(-sg, 0, 0)); const h = rc.intersectObjects(skin, false)[0]; worst = Math.max(worst, h ? Math.abs(inner) - Math.abs(h.point.x) : 9); });
+    out[spec.id] = { n, worstCm: +(worst * 100).toFixed(1) }; m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  return out; });
+check(Object.values(sp).every((c) => c.n >= 20 && c.worstCm < 3.5), 'door seams and handles lie on the body, none standing off it', JSON.stringify(sp));
+// with no shadows drawn (Low) a soft dark patch under the player's car keeps it on the ground; with shadows it is off
+const gpatch = await ev(() => { const r = window.__rr, was = r.qName || null; let cm = null; r.scene.traverse((o) => { if (o.userData && o.userData.wheels && o.userData.groundPatch && o.parent === r.scene) cm = o; }); if (!cm) return { found: false };
+  r.applyQuality('low'); const low = cm.userData.groundPatch.visible; r.applyQuality('high'); const high = cm.userData.groundPatch.visible; r.applyQuality(was || 'auto'); return { found: true, low, high }; });
+check(gpatch.found && gpatch.low && !gpatch.high, 'a soft dark patch under the car where no shadows are drawn (Low), none where they are', JSON.stringify(gpatch));
+// sidewalks beside a road stay whole: a sidewalk drawn a little too close to the road moves out past its edge rather
+// than losing those pieces (some 24,000 pieces of 3 m were missing, the sidewalk broken into short slabs)
+const swg = await ev(() => { const w = window.__rr.world, SW = w.SW, R = w.R; let hidden = 0, beside = 0;
+  for (let id = 0; id < SW.list.length; id++) { const V = SW.verts(id); for (let j = 0; j < V.length / 9; j++) { if (V[9 * j + 4]) continue; hidden++;
+    const x = V[9 * j], z = V[9 * j + 1], r = R.nearest(x, z, 12, (e) => e.code <= 7 && !(e.fl & 3)); if (!r || Math.abs(V[9 * j + 5] * r.dirx + V[9 * j + 6] * r.dirz) < 0.8) continue;
+    if ([r.e.a, r.e.b].some((ni) => Math.hypot(x - R.nodes[2 * ni], z - R.nodes[2 * ni + 1]) < R.junctionR(ni) + 3)) continue; beside++; } }
+  return { moved: SW.nudged, hidden, beside }; });
+check(swg.moved > 10000 && swg.beside < 2500, 'sidewalks beside a road stay whole (moved out past the road edge, not left out)', JSON.stringify(swg));
+// every bend is rounded, gentle ones too: no turn of more than 7 degrees between two pieces of a road's line (a bend
+// made of many small turns showed its corners in the edge and centre lines)
+const bend = await ev(() => { const R = window.__rr.world.R; let inner = 0, sharp = 0, worst = 0;
+  for (const e of R.edges) { const p = e.pts, n = p.length / 2; for (let k = 1; k < n - 1; k++) { const l1 = Math.hypot(p[2 * k] - p[2 * k - 2], p[2 * k + 1] - p[2 * k - 1]), l2 = Math.hypot(p[2 * k + 2] - p[2 * k], p[2 * k + 3] - p[2 * k + 1]); if (l1 < 0.5 || l2 < 0.5) continue; inner++;
+    const th = Math.acos(Math.max(-1, Math.min(1, ((p[2 * k] - p[2 * k - 2]) * (p[2 * k + 2] - p[2 * k]) + (p[2 * k + 1] - p[2 * k - 1]) * (p[2 * k + 3] - p[2 * k + 1])) / (l1 * l2)))); if (th > 2.6) continue; if (th > 0.12) sharp++; worst = Math.max(worst, th); } }
+  return { inner, sharp, worstDeg: +(worst * 57.3).toFixed(0) }; });
+check(bend.inner > 100000 && bend.sharp < bend.inner * 0.02 && bend.worstDeg < 20, 'every bend is rounded, gentle ones too (few turns over 7 degrees, none over 20)', JSON.stringify(bend));
 
 // tree shadows: only the trees that can fall in the sun's shadow square are drawn into the shadow map, from batches
 // that the player's camera never draws; every tree whose crown can reach into that square must be among them
@@ -237,6 +266,7 @@ check(sp75.cars.every((x) => x.jump < 0.6), 'the pull fades smoothly through 55 
 const cm = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE; const out = [];
   for (const spec of r.CARS) { const m = r.buildCarModel(spec, spec.color, r.PROFILES[spec.shape]); m.updateMatrixWorld(true);
     let meshes = 0, tris = 0, glass = 0; m.traverse((o) => { if (!o.isMesh) return; meshes++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; if (o.material.color && o.material.color.getHex() === 0x0b1218) glass++; });
+    const gpm = m.userData.groundPatch; if (gpm) m.remove(gpm);   // the soft patch on the road under the car is not part of its size
     const box = new THREE.Box3().setFromObject(m), low = Math.min(...m.userData.wheels.map((w) => new THREE.Box3().setFromObject(w.piv).min.y));
     out.push({ id: spec.id, meshes, tris: Math.round(tris), glass, wheels: m.userData.wheels.length, len: +(box.max.z - box.min.z).toFixed(2), wid: +(box.max.x - box.min.x).toFixed(2), speclen: spec.len, specwid: spec.wid, low: +low.toFixed(3), bottom: +box.min.y.toFixed(3) });
     m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
@@ -247,13 +277,14 @@ check(cm.length === 5 && cm.every((c) => c.glass >= 1 && c.wheels === 4 && Math.
 // (hanging below the body, an open chrome tube read as a white blob under the car), with a dark bore
 const pipes = await p.evaluate(() => { const r = window.__rr, THREE = r.THREE, out = [];
   for (const spec of r.CARS) { const m = r.buildCarModel(spec, spec.color, r.PROFILES[spec.shape]); m.updateMatrixWorld(true);
-    const body = m.userData.body.children[0], ray = new THREE.Raycaster(); let n = 0, tucked = 0, shows = 0;   // shows: the body is right in front of the pipe's lower edge too
+    const body = m.userData.body.children[0], ray = new THREE.Raycaster(); let n = 0, tucked = 0, shows = 0, dark = 0;   // shows: the body is right in front of the pipe's lower edge too
     m.traverse((o) => { if (!o.userData.tailPipe) return; n++; const R = o.userData.tailPipe, c = new THREE.Vector3(); o.getWorldPosition(c);
       ray.set(new THREE.Vector3(c.x, c.y + R * 0.8, c.z + 2), new THREE.Vector3(0, 0, -1)); if (ray.intersectObject(body)[0]) tucked++;
-      ray.set(new THREE.Vector3(c.x, c.y - R * 0.8, c.z + 2), new THREE.Vector3(0, 0, -1)); const h = ray.intersectObject(body)[0]; if (h && h.point.z > c.z - 0.15) shows++; });
-    out.push({ id: spec.id, n, tucked, shows }); m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+      ray.set(new THREE.Vector3(c.x, c.y - R * 0.8, c.z + 2), new THREE.Vector3(0, 0, -1)); const h = ray.intersectObject(body)[0]; if (h && h.point.z > c.z - 0.15) shows++;
+      const col = o.material.color; if (col.r + col.g + col.b < 1.2) dark++; });
+    out.push({ id: spec.id, n, tucked, shows, dark }); m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
   return out; });
-check(pipes.every((c) => c.n >= 1 && c.tucked === c.n && c.shows === c.n), 'tail pipes sit tucked under the bumper, the body right in front of their top and bottom (none hanging below it)', JSON.stringify(pipes));
+check(pipes.every((c) => c.n >= 1 && c.tucked === c.n && c.shows === c.n && c.dark === c.n), 'tail pipes sit tucked under the bumper, the body right in front of their top and bottom (none hanging below it), in dark steel (polished chrome read as a white mark)', JSON.stringify(pipes));
 
 // the player's car is drawn in few pieces: its parts that share a material (and cast a shadow or not alike) are one
 // mesh, with the same shape, size and triangles as the car built part by part

@@ -6,7 +6,33 @@ import { patch } from './shared.js';
 const HW = 0.95, TOP = 0.12, DROP = 0.9;   // curb faces reach well below the ground so slab ends never float on slopes
 
 export class Sidewalks {
-  constructor(D, terrain, roads) { this.list = D.sidewalks || []; this.kinds = D.sidewalkKinds || new Uint8Array(this.list.length); this.T = terrain; this.R = roads; }
+  constructor(D, terrain, roads, buildings = null) { this.list = D.sidewalks || []; this.kinds = D.sidewalkKinds || new Uint8Array(this.list.length); this.T = terrain; this.R = roads; this.B = buildings; const t0 = performance.now(); this.nudged = this.keepBeside(); this.nudgeMs = Math.round(performance.now() - t0); }
+  // A sidewalk running beside a road but drawn a little too close to it (the road's drawn width and the mapped line
+  // disagree) would lose those pieces and break into short slabs. Each such point is moved out to just past the
+  // road's edge instead, when the sidewalk runs along the road (not across it), away from a junction, by at most
+  // 3.5 m, and the new spot is clear of every road and building. Returns how many points moved.
+  keepBeside() {
+    const R = this.R; let moved = 0; const road = (e) => e.code <= 7 && !(e.fl & 3);
+    for (let id = 0; id < this.list.length; id++) {
+      // points every 3 m or less first, so a long straight piece can be moved where it runs close, not only at its ends
+      let p = this.list[id];
+      { const q = []; for (let k = 0; k < p.length / 2 - 1; k++) { const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 3)); for (let j = 0; j < m; j++) q.push(ax + (bx - ax) * j / m, az + (bz - az) * j / m); }
+        q.push(p[p.length - 2], p[p.length - 1]); if (q.length !== p.length) p = this.list[id] = Float32Array.from(q); }
+      const n = p.length / 2, kind = this.kinds[id], hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8;
+      for (let k = 0; k < n; k++) {
+        const x = p[2 * k], z = p[2 * k + 1], r = R.nearest(x, z, 12, road); if (!r) continue;
+        const need = r.e.w / 2 + hw + 0.2; if (r.d >= need - 0.05 || r.d < 1 || need - r.d > 3.5) continue;
+        const a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1); let dx = p[2 * b] - p[2 * a], dz = p[2 * b + 1] - p[2 * a + 1]; const l = Math.hypot(dx, dz); if (l < 0.1) continue;
+        if (Math.abs((dx * r.dirx + dz * r.dirz) / l) < 0.8) continue;   // crossing the road, or turning a corner: left out as before
+        if ([r.e.a, r.e.b].some((ni) => Math.hypot(x - R.nodes[2 * ni], z - R.nodes[2 * ni + 1]) < R.junctionR(ni) + 3)) continue;
+        const nx = r.px + (x - r.px) / r.d * need, nz = r.pz + (z - r.pz) / r.d * need;
+        const r2 = R.nearest(nx, nz, 12, road); if (r2 && r2.d < r2.e.w / 2 + hw + 0.15) continue;
+        if (this.B && this.B.insideAny(nx, nz, null)) continue;
+        p[2 * k] = nx; p[2 * k + 1] = nz; moved++;
+      }
+    }
+    return moved;
+  }
   // is (x, z) on a sidewalk or path, with a margin? (a coarse grid of the lines, built on first use)
   // does any sidewalk's grid cell hold a piece for some point of the box [x0, x1] x [z0, z1]? (no: near() finds
   // nothing anywhere in it)
