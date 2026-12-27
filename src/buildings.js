@@ -65,10 +65,14 @@ export class Buildings {
     const near = new Map(), NC = 40;   // houses already coloured, by 40 m cell
     for (let bi = 0; bi < this.list.length; bi++) {
       const b = this.list[bi]; const R0 = b.rings[0], m = R0.length / 2; let hi = -1e9, lo = 1e9;
-      const at = (x, z) => { for (let s = 1; s <= 4; s *= 2) { const g = T.drawnH(x, z, s); if (g > hi) hi = g; if (g < lo) lo = g; } };
-      for (let k = 0; k < m; k++) { const ax = R0[2 * k], az = R0[2 * k + 1], bx = R0[(2 * k + 2) % (2 * m)], bz = R0[(2 * k + 3) % (2 * m)], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2)); for (let j = 0; j < n; j++) at(ax + (bx - ax) * j / n, az + (bz - az) * j / n); }
-      const bb = this.box(b); for (let x = bb[0] + 1.5; x < bb[2]; x += 3) for (let z = bb[1] + 1.5; z < bb[3]; z += 3) if (this.pointIn(b, x, z)) at(x, z);
-      if (b.mh <= 0.5) { const want = hi + 0.25; if (want > b.base) { const d = want - b.base; b.base = want; b.raised = d; raised++; if (d > maxRaise) maxRaise = d; } b.gLo = Math.min(lo, b.base) - 0.4; }
+      // the floor goes just over the highest ground along the walls, as drawn round the car (the finest ground: every
+      // building within about a kilometre stands on it); the walls reach down past the lowest ground at any detail
+      // (hiAll: the highest ground at any detail, under the walls and inside: no roof edge may sit below it, seen from afar)
+      let hiAll = -1e9; const all = (x, z) => { for (let s = 1; s <= 4; s *= 2) { const g = T.drawnH(x, z, s); if (g > hiAll) hiAll = g; if (g < lo) lo = g; } };
+      const at = (x, z) => { const g = T.H(x, z); if (g > hi) hi = g; all(x, z); };
+      for (let k = 0; k < m; k++) { const ax = R0[2 * k], az = R0[2 * k + 1], bx = R0[(2 * k + 2) % (2 * m)], bz = R0[(2 * k + 3) % (2 * m)], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az))); for (let j = 0; j < n; j++) at(ax + (bx - ax) * j / n, az + (bz - az) * j / n); }
+      const bb = this.box(b); for (let x = bb[0] + 1.5; x < bb[2]; x += 3) for (let z = bb[1] + 1.5; z < bb[3]; z += 3) if (this.pointIn(b, x, z)) all(x, z);
+      const base0 = b.base; if (b.mh <= 0.5) b.base = hi + 0.05;
       // roof shape, parapet, shopfront, then the wall cut to whole storeys
       const rs = this.roofShape(b, bi), kind = b.kind === 7 ? 2 : b.kind, hsh = hashInt(bi, 7), mat = (hsh * 17.13) % 1;   // 'other' is drawn as commercial
       b.shop = kind === 2 || (kind === 1 && mat > 0.62) || (kind === 4 && mat > 0.5);
@@ -77,6 +81,10 @@ export class Buildings {
         const fh = kind === 0 ? 2.9 : kind === 1 ? 3.0 : 3.8, g0 = b.shop ? 4.3 : 0, cut = kind >= 1 ? 1.0 : 0.2;
         const topS = b.h - rs.roofH + b.par - cut, rows = (topS - g0) / fh;
         if (rows > 0.3) { const n = Math.max(1, Math.round(rows)), h2 = g0 + n * fh - 0.05 + cut - b.par + rs.roofH; if (Math.abs(h2 - b.h) > 0.01) snapped++; b.h = h2; }
+      }
+      if (b.mh <= 0.5) {      // (after the storeys: no roof edge below the highest ground at any detail)
+        const eave = b.base + b.h - rs.roofH; if (eave < hiAll + 0.2) b.base += hiAll + 0.2 - eave;
+        const d = b.base - base0; if (d > 0) { b.raised = d; raised++; if (d > maxRaise) maxRaise = d; } b.gLo = Math.min(lo, b.base) - 0.4;
       }
       if (b.kind === 0) {     // a house colour no house within about 40 m already has, where the palette allows
         const P = WALL[0], ci = Math.floor(b.cx / NC), cj = Math.floor(b.cz / NC), used = new Set();
@@ -378,7 +386,7 @@ export function buildingMaterial() {
         if (kind < 0.5) {                                          // lap siding
           float lap = apulse(v / 0.24, 0.0, 0.12, fv / 0.24 * 0.8);
           base *= 1.0 - 0.07 * lap * (1.0 - far);
-          base = mix(base, vec3(0.42, 0.42, 0.4), aband(v, -40.0, 0.45, fv));     // foundation
+          base = mix(base, vec3(0.42, 0.42, 0.4), aband(v, -40.0, 0.25, fv));     // foundation
         } else if ((kind < 1.5 && mat < 0.5) || (kind > 3.5 && kind < 4.5)) {      // brick
           float course = floor(v / 0.09); float bx = (u + mod(course, 2.0) * 0.11) / 0.22;
           float mortar = max(apulse(v / 0.09, 0.0, 0.14, fv / 0.09), apulse(bx, 0.0, 0.07, fu / 0.22));
