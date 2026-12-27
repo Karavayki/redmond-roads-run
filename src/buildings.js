@@ -208,7 +208,7 @@ export class Buildings {
   }
   buildGeometry(ids) {
     const pos = [], nor = [], col = [], uv = [], inf = [], idx = [];
-    let base = 0, wallH = 0; const c = new THREE.Color(), rc = new THREE.Color(), boxC = new THREE.Color(0x9a9c9e);
+    let base = 0, wallH = 0; const c = new THREE.Color(), rc = new THREE.Color(), boxC = new THREE.Color(0x9a9c9e), hsl = { h: 0, s: 0, l: 0 };
     const tri = (a, b, cc, n, color, u, kind, hsh, roof) => {
       pos.push(...a, ...b, ...cc); for (let i = 0; i < 3; i++) { nor.push(...n); col.push(color.r, color.g, color.b); inf.push(kind, hsh, roof, wallH); }
       uv.push(...u); idx.push(base, base + 1, base + 2); base += 3;
@@ -222,6 +222,7 @@ export class Buildings {
       // each building a touch off its palette colour (fixed by its number): shade, depth and lightness
       if (kind === 0) c.offsetHSL((hashInt(bi, 11) - 0.5) * 0.035, (hashInt(bi, 13) - 0.5) * 0.08, (hashInt(bi, 17) - 0.5) * 0.07);
       else c.offsetHSL(0, 0, (hashInt(bi, 17) - 0.5) * 0.05);
+      c.getHSL(hsl); if (hsl.s > 0.16) c.setHSL(hsl.h, 0.16, hsl.l);   // subdued: no wall colour stronger than a soft tint
       rc.offsetHSL(0, 0, (hashInt(bi, 19) - 0.5) * 0.05);
       const wk = b.shop ? -1 : 0;   // walls: -1 marks a shopfront ground floor for the wall shader
 
