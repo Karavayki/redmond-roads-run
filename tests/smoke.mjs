@@ -505,7 +505,9 @@ await shot('02-driving');
 s = await ev(() => { const r = window.__rr, c = r.car, R = r.world.R;
   // on a long straight road at 50 mph, so nothing in the way decides the result
   const straight = (e) => e.code >= 2 && e.code <= 4 && e.len > 200 && !(e.fl & 3) && Math.hypot(e.pts[0] - e.pts[e.pts.length - 2], e.pts[1] - e.pts[e.pts.length - 1]) > e.len * 0.98;
-  const n = R.nearest(c.x, c.z, 1500, straight) || R.nearest(-2500, 200, 4000, straight); c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); c.vx = n.dirx * 22; c.vz = n.dirz * 22;
+  // (always the same road, on a dry clear day, with no traffic near: the result must not hang on where earlier checks left the car)
+  r.weather.setMode('clear'); r.weather.snap(); c.wet = 0; c.snow = 0; r.traffic.clear();
+  const n = R.nearest(-2500, 200, 4000, straight); c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); c.vx = n.dirx * 22; c.vz = n.dirz * 22;
   const y0 = c.yaw; r.sim(0.6, { throttle: 1, steer: 1, handbrake: true }); return { dyaw: c.yaw - y0, slip: c.slip }; });
 check(Math.abs(s.dyaw) > 0.3 && s.slip > 2, 'handbrake turn makes the car slide', `turned ${s.dyaw.toFixed(2)} rad, slip ${s.slip.toFixed(1)} m/s`);
 
