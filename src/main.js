@@ -307,7 +307,12 @@ async function boot() {
   // drawing in software (no graphics chip): Auto starts the 3D picture at 640 by 360, stretched to the window
   const SOFT_PX = 640 * 360;
   const capPr = (pr) => Math.min(pr, Math.sqrt((resName === 'auto' && pg.soft ? SOFT_PX : RES[resName][0]) / (innerWidth * innerHeight)));
-  fitRes = () => { renderer.setPixelRatio(capPr(q.pr * pxScale)); renderer.setSize(innerWidth, innerHeight); };
+  // resize the drawing buffer only when its size really changes: every resize makes the browser build the buffer
+  // anew, which drawing in software (no graphics chip) takes many seconds over. Drawing in software, the 3D picture
+  // stays at its 640 by 360 cap on every level, so changing the graphics level never resizes it there.
+  fitRes = () => { const pr = pg.soft && resName === 'auto' ? capPr(Infinity) : capPr(q.pr * pxScale), w = innerWidth, h = innerHeight, sz = renderer.getSize(new THREE.Vector2());
+    if (Math.abs(pr - renderer.getPixelRatio()) < 1e-6 && sz.x === w && sz.y === h) return;
+    renderer.setPixelRatio(pr); renderer.setSize(w, h); };
   const setLevel = (lv, scale = 1) => {
     q = lv; pxScale = scale;
     fitRes(); sky.setShadowSize(q.shadow);
