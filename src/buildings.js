@@ -217,8 +217,9 @@ export class Buildings {
   buildGeometry(ids) {
     const pos = [], nor = [], col = [], uv = [], inf = [], idx = [];
     let base = 0, wallH = 0; const c = new THREE.Color(), rc = new THREE.Color(), boxC = new THREE.Color(0x9a9c9e), hsl = { h: 0, s: 0, l: 0 };
+    let edgeG = [0, 0, 0]; const gnd = [];   // edgeG: the ground along the wall being drawn, from the floor, as (at u = 0, rise per metre, highest bump above that line): lower floors' windows stay clear of it
     const tri = (a, b, cc, n, color, u, kind, hsh, roof) => {
-      pos.push(...a, ...b, ...cc); for (let i = 0; i < 3; i++) { nor.push(...n); col.push(color.r, color.g, color.b); inf.push(kind, hsh, roof, wallH); }
+      pos.push(...a, ...b, ...cc); for (let i = 0; i < 3; i++) { nor.push(...n); col.push(color.r, color.g, color.b); inf.push(kind, hsh, roof, wallH); gnd.push(...(roof > 0.5 ? [0, 0, 0] : edgeG)); }
       uv.push(...u); idx.push(base, base + 1, base + 2); base += 3;
     };
     const Z0 = [0, 0, 0, 0, 0, 0];
@@ -250,6 +251,9 @@ export class Buildings {
         for (let k = 0; k < m; k++) {
           const ax = R[2 * k], az = R[2 * k + 1], bx = R[(2 * k + 2) % (2 * m)], bz = R[(2 * k + 3) % (2 * m)];
           const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+          { const hA = this.T.H(ax, az), hB = this.T.H(bx, bz), k = (hB - hA) / L, ns = Math.max(1, Math.ceil(L)); let bump = 0;
+            for (let j = 1; j < ns; j++) bump = Math.max(bump, this.T.H(ax + (bx - ax) * j / ns, az + (bz - az) * j / ns) - (hA + (hB - hA) * j / ns));
+            edgeG = [hA - b.base - k * per, k, bump]; }
           const n = [(bz - az) / L, 0, -(bx - ax) / L];
           const wt = wallTop + parapet;
           const A = [ax, y0, az], B = [bx, y0, bz], C = [bx, wt, bz], Dd = [ax, wt, az];
@@ -348,6 +352,7 @@ export class Buildings {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setAttribute('aB', new THREE.Float32BufferAttribute(inf, 4));
+    g.setAttribute('aG', new THREE.Float32BufferAttribute(gnd, 3));
     g.setIndex(idx); g.computeBoundingSphere();
     return g;
   }
@@ -356,8 +361,8 @@ export class Buildings {
 export function buildingMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   const mat = patch(m, {
-    vert: 'attribute vec4 aB; varying vec4 vB; varying vec2 vBUv;',
-    frag: /* glsl */`varying vec4 vB; varying vec2 vBUv; float gWin; float gLit; float gShop;
+    vert: 'attribute vec4 aB; attribute vec3 aG; varying vec4 vB; varying vec2 vBUv; varying vec3 vG;',
+    frag: /* glsl */`varying vec4 vB; varying vec2 vBUv; varying vec3 vG; float gWin; float gLit; float gShop;
       // anti-aliased box pulse on a repeating coordinate (x in cells, edges a..b inside the cell)
       float apulse(float x, float a, float b, float w) { float f = fract(x); return clamp(smoothstep(a - w, a + w, f) - smoothstep(b - w, b + w, f), 0.0, 1.0); }
       float aband(float x, float a, float b, float w) { return clamp(smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x), 0.0, 1.0); }
@@ -405,11 +410,17 @@ export function buildingMaterial() {
         float top = wallH - (flatTop > 0.5 ? 1.0 : 0.2);
         vec3 col = base;
         float rowsN = floor((top - g0) / fh + 0.08);                // whole window rows only: none cut short under the roof
-        if (kind < 4.5 && kind != 3.0 && v > g0 + 0.2 && v < top && v < g0 + rowsN * fh) {
+        // lower floors below the main floor where the ground falls away (a daylight basement): whole rows only, each
+        // window at least 40 cm clear of the highest ground along that wall
+        float wsL = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4, cu0 = floor(u / wsL) * wsL;
+        float gCell = max(vG.x + vG.y * cu0, vG.x + vG.y * (cu0 + wsL)) + vG.z;   // the highest ground under this window's width
+        float lowRow = floor(v / fh); bool lower = v < 0.0 && lowRow * fh + 0.3 * fh >= gCell + 0.4;
+        bool upper = v > g0 + 0.2 && v < top && v < g0 + rowsN * fh;
+        if (kind < 4.5 && kind != 3.0 && (upper || lower)) {
           float ws = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4;
           float curtain = (kind > 1.5 && kind < 2.5 && mat < 0.55) ? 1.0 : 0.0;
           float ribbon = (kind > 1.5 && kind < 2.5 && mat >= 0.55 && mat < 0.8) ? 1.0 : 0.0;
-          float yy = (v - g0) / fh, xx = u / ws;
+          float yy = lower ? v / fh : (v - g0) / fh, xx = u / ws;
           float wx = fu / ws * 0.9, wy = fv / fh * 0.9;
           vec2 cellId = vec2(floor(xx), floor(yy));
           float wx0 = curtain > 0.5 ? 0.03 : ribbon > 0.5 ? 0.0 : kind < 0.5 ? 0.27 : 0.22;
@@ -467,7 +478,7 @@ export function buildingMaterial() {
       totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 1.2 * (1.0 - step(0.5, vB.z)) * smoothstep(8.0, 0.0, vBUv.y);`,
   });
   const old = mat.onBeforeCompile;
-  mat.onBeforeCompile = (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vB = aB; vBUv = uv;');
+  mat.onBeforeCompile = (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vB = aB; vBUv = uv; vG = aG;');
     // walls see less sky near the ground (the street and its neighbours block it), and sit in a soft contact
     // shadow where they meet the ground; roofs are open to the sky
     sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>

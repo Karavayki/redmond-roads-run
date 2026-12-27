@@ -421,6 +421,11 @@ await shot('01-menu');
 await ev(async () => { await window.__rr.startRun('rush'); });
 // (in this rush run)
 // the map: up to a fifth of the screen each way, tilted, turning with the car, sharp close up, quick to draw
+// tall foundations on steep ground carry lower floors with whole windows on the downhill side, clear of the ground
+const LOWC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'lowerfloors.js'), 'utf8');
+const lf = await p.evaluate(`(${LOWC.slice(LOWC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const lfSh = await p.evaluate(() => { const r = window.__rr, gl = r.renderer.getContext(), progs = r.renderer.info.programs || []; return progs.some((pr) => { const sh = gl.getAttachedShaders(pr.program) || []; return sh.some((x) => /gCell/.test(gl.getShaderSource(x) || '')); }); });
+check(lf.housesWithLowerFloors > 2000 && lf.belowWallOrGroundOverSill === 0 && lfSh, 'houses on steep ground have lower floors on the downhill side, every window 40 cm clear of the ground along its width', JSON.stringify({ ...lf, shader: lfSh }));
 // every key but the arrows on screen with its state; each key changes its own label and cycles back
 const KEYC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'keychecks.js'), 'utf8');
 const kc = await p.evaluate(`(${KEYC.slice(KEYC.indexOf('(async')).trim().replace(/;$/, '')})()`);
