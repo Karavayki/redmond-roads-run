@@ -14,6 +14,15 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 export const CH = 64;   // terrain cells per chunk (512 m)
 
+// A group for map pieces that never move once built (ground, roads, buildings, trees, street furniture): the group and
+// each piece added to it keep the placement they had when added, so the renderer does not work out their matrices
+// again on every frame (with some 800 such pieces that was the largest single part of preparing a frame)
+function staticGroup() {
+  const g = new THREE.Group(); g.matrixAutoUpdate = false;
+  g.add = function (...objs) { for (const o of objs) { o.updateMatrix(); o.matrixAutoUpdate = false; o.matrixWorldNeedsUpdate = true; } return THREE.Group.prototype.add.apply(this, objs); };
+  return g;
+}
+
 export class World {
   constructor(D, scene, landTex) {
     this.D = D; this.scene = scene;
@@ -55,7 +64,7 @@ export class World {
     this.bigWater = big;
     this.SW.list.forEach((p, i) => chunkOf(p[0], p[1]).sidewalks.push(i));
     this.queue = []; this.viewDist = 2200; this.treeNear = 420; this.treeDensity = 1;
-    this.terrainGroup = new THREE.Group(); scene.add(this.terrainGroup);
+    this.terrainGroup = staticGroup(); scene.add(this.terrainGroup);
     if (big.length) { const bw = new THREE.Mesh(waterGeometry(big), this.mats.water); bw.frustumCulled = true; scene.add(bw); this.bigWaterMesh = bw; }
   }
   // car physics hooks ----------------------------------------------------
@@ -122,6 +131,7 @@ export class World {
         const ts = performance.now(); const g = this.T.chunkGeometry(c.ci * CH, c.cj * CH, CH, j[3]); this.stat('lod' + j[3], performance.now() - ts);
         if (c.terrain) { this.trashGeo(c.terrain.geometry); c.terrain.geometry = g; } else { c.terrain = new THREE.Mesh(g, this.mats.ground); c.terrain.receiveShadow = true; this.terrainGroup.add(c.terrain); }
         c.lod = j[3]; done++;
+
       } else if (j[1] === 'trees') { const ts = performance.now(); this.buildTreesStep(c, j[3], t0 + budgetMs); this.stat('trees' + j[3], performance.now() - ts); done++; }
       else if (j[1] === 'trash') { while (this.trash.length && left()) { this.trash.pop().dispose(); done++; } }
       else {
@@ -137,10 +147,11 @@ export class World {
   // how long each kind of step takes (max and total ms), for the speed tests
   stat(k, ms) { const S = this.stats || (this.stats = {}); const e = S[k] || (S[k] = [0, 0, 0]); e[0]++; e[1] += ms; if (ms > e[2]) e[2] = ms; }
   trashGeo(g) { (this.trash || (this.trash = [])).push(g); }
+
   // the steps that build a chunk's roads, junctions, banks, bridges, buildings and small water; buildings come in
   // slices of 30 that are joined into one mesh at the end (one draw call)
   buildSteps(c) {
-    const S = [], g = new THREE.Group(), R = this.R;
+    const S = [], g = staticGroup(), R = this.R;
     const L = (k, f) => { f.k = k; return f; };
     // each road's ribbon (its shape and heights, worked out the first time it is needed) a few at a time, then the mesh
     if (c.edges.length) { let k = 0; S.push(L('ribbons', (until) => { while (k < c.edges.length) { R.ribbon(R.edges[c.edges[k++]]); if (performance.now() > until) return false; } })); }

@@ -78,7 +78,8 @@
       let best = T.H(x, z); const seen = new Set();
       near(x, z, 20, (ei) => {
         if (seen.has(ei)) return; seen.add(ei); const e = E[ei]; const { L, Rr } = R.ribbon(e);
-        for (let j = 0; j < L.length - 1; j++) { let y = tri(x, z, L[j], Rr[j], L[j + 1]); if (y !== y) y = tri(x, z, L[j + 1], Rr[j], Rr[j + 1]); if (y === y && y <= lim && y > best) best = y; }
+        const V = (A, j) => A.subarray(3 * j, 3 * j + 3);   // the ribbon keeps flat [x, y, z, ...] lists
+        for (let j = 0; j < L.length / 3 - 1; j++) { let y = tri(x, z, V(L, j), V(Rr, j), V(L, j + 1)); if (y !== y) y = tri(x, z, V(L, j + 1), V(Rr, j), V(Rr, j + 1)); if (y === y && y <= lim && y > best) best = y; }
         for (const ni of [e.a, e.b]) { const rr = junction(ni); if (rr <= 0) continue; const nx = N[2 * ni], nz = N[2 * ni + 1]; if (Math.hypot(x - nx, z - nz) >= rr) continue; const S = 14, hc = R.junctionY(ni), ang = (Math.atan2(z - nz, x - nx) + Math.PI * 2) % (Math.PI * 2), kk = Math.floor(ang / (Math.PI * 2) * S) % S; const vt = (q) => { const a2 = q / S * Math.PI * 2, vx = nx + Math.cos(a2) * rr, vz = nz + Math.sin(a2) * rr; return [vx, Math.max(T.H(vx, vz), hc - 0.3) + 0.09, vz]; }; const y = tri(x, z, [nx, hc + 0.09, nz], vt(kk), vt((kk + 1) % S)); if (y === y && y <= lim && y > best) best = y; }
       }, gridAll);
       return best;
@@ -116,7 +117,7 @@
     // traffic around a few places
     let tc = 0, tSunk = 0, tFloat = 0, tw2 = 0; const tbad = [];
     for (const [x, z] of [[-2620, 330], [-4349, 608], [-1199, -725], [-3553, 3738], [-856, 1398]]) {
-      car.place(x, z, 0); r.traffic.clear(); r.traffic.fill(car.x, car.z); r.sim(1.5, {});
+      car.place(x, z, 0); r.traffic.clear(); r.traffic.exact = true; r.traffic.fill(car.x, car.z); r.sim(1.5, {}); r.traffic.exact = false;   // every car settled this frame (far ones otherwise every fourth)
       for (const c of r.traffic.cars) {
         if (c.knock > 0) continue; tc++;
         for (const [lx, lz] of [[-0.8, -1.4], [0.8, -1.4], [-0.8, 1.4], [0.8, 1.4]]) {

@@ -78,23 +78,30 @@ export class Grass {
       // 6 m) or sidewalk is listed near; a blade clear of them needs none of those tests
       t = { tx, tz, filler, plain, k: k0, n: 0, mats: new Float32Array(16 * (k1 - k0)), cols: new Float32Array(3 * (k1 - k0)), ks: [],
         wet: plain ? 'edge' : W.water.boxState(bx0, bz0, bx1, bz1), near: plain ? null : W.R.piecesNear(bx0, bz0, bx1, bz1, 3.3),
-        bNear: plain || W.B.anyNear(bx0 - 6, bz0 - 6, bx1 + 6, bz1 + 6), swNear: plain || W.SW.anyNear(bx0, bz0, bx1, bz1) };
+        bNear: plain || W.B.anyNear(bx0 - 6, bz0 - 6, bx1 + 6, bz1 + 6), blook: null, swNear: plain || W.SW.anyNear(bx0, bz0, bx1, bz1) };
       t.wetAt = plain ? (x, z) => W.water.at(x, z) : t.wet === 'edge' ? W.water.boxAt(bx0, bz0, bx1, bz1) : null;   // a shore crosses it: the shore pieces in its band
+      if (!plain && t.bNear) t.blook = W.B.look(bx0, bz0, bx1, bz1, 6);   // the buildings and their edges near this tile, for the blade tests below
       if (!plain) { if (this.tiles.size > 900) this.tiles.clear(); this.tiles.set(key, t); }
     }
-    const W = this.W, end = Math.min(k1, upto), { near, bNear, swNear, wet, wetAt } = t;
+    const W = this.W, end = Math.min(k1, upto), { near, bNear, blook, swNear, wet, wetAt } = t;
     for (let k = t.k; k < end; k++) {
       t.k = k + 1;
       const x = (tx + hashInt(tx * 31 + k, tz * 17)) * TILE, z = (tz + hashInt(tx * 13, tz * 29 + k)) * TILE;
       const gk = this.grassAt(x, z); if (gk < 0) continue;
       // cheapest tests first
       const rn = plain || W.R.nearPiece(near, x, z);
-      if ((rn && W.R.blocks(x, z, 0.15)) || (bNear && W.B.insideAny(x, z, null))) continue;
+      // a tuft blade asks once how far it is inside a road with the verge's 3 m margin: more than 2.85 m inside that
+      // is inside the road with the 0.15 m margin, the same answer as asking for that separately (the margin adds
+      // the same to every depth)
+      let v3 = null;
+      if (rn && !plain && !filler) { v3 = W.R.blocks(x, z, 3.0); if (v3 && v3.depth > 2.85) continue; }
+      else if (rn && W.R.blocks(x, z, 0.15)) continue;
+      if ((bNear && (blook ? W.B.insideIn(blook, x, z) : W.B.insideAny(x, z, null)))) continue;
       if (rn && W.R.drawnY(x, z, W.T.H(x, z) + 1.5, 3, false, true) !== null) continue;   // nothing on a paved median or other drawn blacktop
       if (swNear && W.SW.near(x, z, 0.15, true)) continue;
       if (!this.exact && wet !== 'dry' && (wet === 'wet' || wetAt(x, z))) continue;   // only spots taken from a green cell nearby can be in water
       // taller on verges by the road, short mown lawn by buildings, in between elsewhere; filler blades are short
-      const hr = hashInt(k * 7 + tx, tz * 3), verge = !filler && rn && !!W.R.blocks(x, z, 3.0), lawn = !filler && !verge && bNear && !!W.B.collide(x, z, 6, null);
+      const hr = hashInt(k * 7 + tx, tz * 3), verge = !filler && rn && (plain ? !!W.R.blocks(x, z, 3.0) : !!v3), lawn = !filler && !verge && bNear && (blook ? W.B.nearIn(blook, x, z, 6) : !!W.B.collide(x, z, 6, null));
       const hgt = filler ? 0.06 + 0.07 * hr : verge ? 0.3 + 0.28 * hr : lawn ? 0.09 + 0.08 * hr : 0.16 + 0.2 * hr;
       const wide = (filler ? 1.3 : 0.8) + 0.5 * hashInt(tz, k * 5 + tx), rot = hashInt(tx, k * 11 + tz) * Math.PI * 2;
       this.q.setFromAxisAngle(this.v.set(0, 1, 0), rot); this.s.set(wide, hgt, wide);

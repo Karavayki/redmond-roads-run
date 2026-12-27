@@ -59,7 +59,7 @@ export class Buildings {
   collide(x, z, r, y = null) {
     let best = null;
     const cx0 = Math.floor((x - this.x0) / CELL), cz0 = Math.floor((z - this.z0) / CELL);
-    const ins = new Map();   // is the point inside building bi? (asked once per building, used for every edge)
+    let ins = null;   // is the point inside building bi? (asked once per building, used for every edge; made only when an edge is near)
     for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
       const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
       for (let i = 0; i < l.length; i += 3) {
@@ -74,7 +74,7 @@ export class Buildings {
           let nx, nz;
           if (d > 1e-4) { nx = ddx / d; nz = ddz / d; } else { const L = Math.sqrt(L2); nx = dz / L; nz = -dx / L; }
           // if the centre is inside this building, push out through this edge
-          let inside = ins.get(bi); if (inside === undefined) { inside = this.pointIn(b, x, z); ins.set(bi, inside); }
+          if (!ins) ins = new Map(); let inside = ins.get(bi); if (inside === undefined) { inside = this.pointIn(b, x, z); ins.set(bi, inside); }
           const depth = inside ? r + d : r - d;
           if (inside) { nx = -nx; nz = -nz; }
           if (!best || depth > best.depth) best = { nx, nz, depth, b };
@@ -92,15 +92,52 @@ export class Buildings {
     return false;
   }
   insideAny(x, z, y = null) {
-    const cx0 = Math.floor((x - this.x0) / CELL), cz0 = Math.floor((z - this.z0) / CELL), seen = new Set();
+    // each building once per call (marked by a call number, no set to make: grass asks this for every blade), and
+    // its footprint's box before the full test
+    const cx0 = Math.floor((x - this.x0) / CELL), cz0 = Math.floor((z - this.z0) / CELL), mark = this.mark(), stamp = ++this._st;
     for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
       const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
-      for (let i = 0; i < l.length; i += 3) { const bi = l[i]; if (seen.has(bi)) continue; seen.add(bi); const b = this.list[bi];
+      for (let i = 0; i < l.length; i += 3) { const bi = l[i]; if (mark[bi] === stamp) continue; mark[bi] = stamp; const b = this.list[bi];
         if (y !== null && (y > b.base + b.h + 0.3 || (b.mh > 0.5 && y + 1.4 < b.base + b.mh))) continue;
+        const bb = this.box(b); if (x < bb[0] || x > bb[2] || z < bb[1] || z > bb[3]) continue;
         if (this.pointIn(b, x, z)) return b; }
     }
     return null;
   }
+  // For grass, which asks both tests below for every blade of an 8 m tile: the building edges within reach of the
+  // tile's box, and (per grid cell a blade falls in) the buildings insideAny would look at, found once per tile.
+  // nearIn and insideIn then answer exactly as collide(x, z, reach) (any edge closer than reach) and insideAny(x, z)
+  // do for points in the box: an edge closer than reach to a point in the box is listed in the cells its own box
+  // covers, all within the point's 3 x 3 cells.
+  look(x0, z0, x1, z1, reach) {
+    const E = [];
+    for (let cz = Math.floor((z0 - reach - this.z0) / CELL); cz <= Math.floor((z1 + reach - this.z0) / CELL); cz++) for (let cx = Math.floor((x0 - reach - this.x0) / CELL); cx <= Math.floor((x1 + reach - this.x0) / CELL); cx++) {
+      const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
+      for (let i = 0; i < l.length; i += 3) { const R = this.list[l[i]].rings[l[i + 1]], m = R.length / 2, k = l[i + 2];
+        const ax = R[2 * k], az = R[2 * k + 1], bx = R[(2 * k + 2) % (2 * m)], bz = R[(2 * k + 3) % (2 * m)];
+        if (Math.max(ax, bx) < x0 - reach || Math.min(ax, bx) > x1 + reach || Math.max(az, bz) < z0 - reach || Math.min(az, bz) > z1 + reach) continue;
+        E.push(ax, az, bx, bz); } }
+    return { x0, z0, x1, z1, E: new Float64Array(E), cells: new Map() };
+  }
+  nearIn(L, x, z, r) {
+    const E = L.E, r2 = r * r;
+    for (let i = 0; i < E.length; i += 4) { const ax = E[i], az = E[i + 1], dx = E[i + 2] - ax, dz = E[i + 3] - az, L2 = dx * dx + dz * dz || 1e-6;
+      let t = ((x - ax) * dx + (z - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = x - ax - dx * t, ez = z - az - dz * t; if (ex * ex + ez * ez < r2) return true; }
+    return false;
+  }
+  insideIn(L, x, z) {
+    const cx0 = Math.floor((x - this.x0) / CELL), cz0 = Math.floor((z - this.z0) / CELL), key = cz0 * this.gw + cx0;
+    let c = L.cells.get(key);
+    if (!c) { c = []; const seen = new Set();
+      for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) { const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
+        for (let i = 0; i < l.length; i += 3) { const bi = l[i]; if (seen.has(bi)) continue; seen.add(bi); const bb = this.box(this.list[bi]);
+          if (bb[2] >= L.x0 && bb[0] <= L.x1 && bb[3] >= L.z0 && bb[1] <= L.z1) c.push(this.list[bi]); } }
+      L.cells.set(key, c); }
+    for (const b of c) { const bb = b._bb; if (x < bb[0] || x > bb[2] || z < bb[1] || z > bb[3]) continue; if (this.pointIn(b, x, z)) return b; }
+    return null;
+  }
+  mark() { if (!this._mark) { this._mark = new Uint32Array(this.list.length); this._st = 0; } if (this._st > 4e9) { this._mark.fill(0); this._st = 0; } return this._mark; }
+  box(b) { if (!b._bb) { let a = Infinity, c = Infinity, e = -Infinity, f = -Infinity; const R = b.rings[0]; for (let k = 0; k < R.length; k += 2) { if (R[k] < a) a = R[k]; if (R[k] > e) e = R[k]; if (R[k + 1] < c) c = R[k + 1]; if (R[k + 1] > f) f = R[k + 1]; } b._bb = [a, c, e, f]; } return b._bb; }
   pointIn(b, x, z) {
     let c = false;
     for (const R of b.rings) { const m = R.length / 2; for (let k = 0, j = m - 1; k < m; j = k++) { const xi = R[2 * k], zi = R[2 * k + 1], xj = R[2 * j], zj = R[2 * j + 1]; if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) c = !c; } }

@@ -65,7 +65,7 @@ export class Traffic {
     }
     c.y = (h[0] + h[1] + h[2] + h[3]) / 4 + Math.abs(h[0] - h[1] - h[2] + h[3]) / 4 + 0.01; c.pitch = Math.asin(Math.max(-0.9, Math.min(0.9, (h[0] + h[1] - h[2] - h[3]) / (4 * 1.4)))); c.roll = Math.asin(Math.max(-0.9, Math.min(0.9, (h[1] + h[3] - h[0] - h[2]) / (4 * 0.8 * Math.cos(c.pitch)))));   // no tyre below the road, even on a twisted surface
   }
-  place(c, snap = false) {
+  place(c, snap = false, far = false) {
     const e = this.R.edges[c.ei]; const s = c.dir > 0 ? c.s : e.len - c.s;
     const p = e.pts, cum = e.cum; let k = 0; while (k < cum.length - 2 && cum[k + 1] < s) k++;
     const L = cum[k + 1] - cum[k] || 1, t = Math.min(1, Math.max(0, (s - cum[k]) / L));
@@ -84,8 +84,13 @@ export class Traffic {
     // the deck, or the road itself (it can stand on a low embankment), never a deck high overhead; like the player's car,
     // a tyre steps at most about a metre up
     // the car's own road where it is (a deck, an embankment or a road cut), never another surface above or below
+    // a car far from the player (over 300 m) settles on its four wheels only every fourth frame while it stays on the
+    // same road piece, off bridges; in between it keeps its tilt and follows the slope it last found (at that
+    // distance a few centimetres do not show)
+    if (far && c.sx !== undefined && c.sei === c.ei && !(e.fl & 2) && !this.exact && (++c.sk & 3)) { c.y = c.sy0 + ((c.x - c.sx) * -Math.sin(c.yaw) + (c.z - c.sz) * -Math.cos(c.yaw)) * Math.tan(c.pitch); return; }
     const base = (e.fl & 2) ? this.R.edgeY(e, s) : Math.max(this.T.H(c.x, c.z), this.R.ribbonY(e, s)), hint = base + 0.6;
     this.sit(c, hint, (e.fl & 2) ? base - 0.3 : -Infinity);
+    c.sx = c.x; c.sz = c.z; c.sy0 = c.y; c.sei = c.ei; if (c.sk === undefined) c.sk = (Math.random() * 4) | 0;
   }
 
   // ---------------- contacts
@@ -193,7 +198,7 @@ export class Traffic {
       this.place(t, true);
       let dy = t.yaw - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       if (Math.hypot(t.x - c.x, t.z - c.z) < 1.0 && Math.abs(dy) < 0.45) {
-        c.ei = n.ei; c.dir = dir; c.s = t.s; c.free = false; c.v = 0; c.kvx = c.kvz = c.kw = 0; c.rest = 0;
+        c.ei = n.ei; c.dir = dir; c.s = t.s; c.free = false; c.sx = undefined; c.v = 0; c.kvx = c.kvz = c.kw = 0; c.rest = 0;
         c.vt = Math.max(9, n.e.mph * 0.447 * 0.9); return true;
       }
     }
@@ -241,7 +246,7 @@ export class Traffic {
             if (c.s > E.len) c.s = 0;
           }
         }
-        this.place(c);
+        this.place(c, false, dP > 300);
       }
       // near misses (contacts are handled on every physics step, in step())
       const dx = c.x - px, dz = c.z - pz, d = Math.hypot(dx, dz);

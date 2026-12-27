@@ -56,9 +56,12 @@ export class Sidewalks {
       let gl = edge(-rx, -rz), gr = edge(rx, rz); const gc = Math.max(T.H(x, z), T.H(x + dx * 0.75, z + dz * 0.75), T.H(x - dx * 0.75, z - dz * 0.75));
       if ((gl + gr) / 2 < gc) { const up = gc - (gl + gr) / 2; gl += up; gr += up; }
       const end = !ok[j] || j === 0 || j === P.length - 1 || !ok[j - 1] || !ok[j + 1], t = end ? 0.025 : top;
-      return [x, z, sv, (gl + gr) / 2 + t, ok[j], dx, dz, gl + t, gr + t];
+      return [x, z, sv, (gl + gr) / 2 + t, ok[j] ? 1 : 0, dx, dz, gl + t, gr + t];
     });
-    this._v.set(id, V); return V;
+    // kept as one flat number list, 9 a vertex (x, z, s, y, drawn, dx, dz, yLeft, yRight): a few hundred thousand
+    // vertices as one object each would be that many more objects for memory clean-up to look at
+    const F = new Float64Array(9 * V.length); for (let j = 0; j < V.length; j++) F.set(V[j], 9 * j);
+    this._v.set(id, F); return F;
   }
   // Once, before the ground is drawn: any ground still above a sidewalk or path between its vertices (where the
   // ground bends between grid points) is pressed down under it, the corners of that ground triangle each lowered in
@@ -67,13 +70,12 @@ export class Sidewalks {
     const T = this.T, h = T.h, nx = T.nx, nz = T.nz, c = T.cell; let n = 0;
     for (let id = 0; id < this.list.length; id++) {
       const kind = this.kinds[id], hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8, V = this.verts(id);
-      for (let j = 0; j < V.length - 1; j++) {
-        if (!V[j][4] || !V[j + 1][4]) continue;
-        const a = V[j], b = V[j + 1];
+      for (let j = 0; j < V.length / 9 - 1; j++) {
+        const ia = 9 * j, ib = ia + 9; if (!V[ia + 4] || !V[ib + 4]) continue;
         for (const t of [0, 0.25, 0.5, 0.75, 1]) for (const u of [-1, -0.5, 0, 0.5, 1]) {
-          const px = a[0] + (b[0] - a[0]) * t, pz = a[1] + (b[1] - a[1]) * t, dx = a[5] + (b[5] - a[5]) * t, dz = a[6] + (b[6] - a[6]) * t;
+          const px = V[ia + 0] + (V[ib + 0] - V[ia + 0]) * t, pz = V[ia + 1] + (V[ib + 1] - V[ia + 1]) * t, dx = V[ia + 5] + (V[ib + 5] - V[ia + 5]) * t, dz = V[ia + 6] + (V[ib + 6] - V[ia + 6]) * t;
           const x = px - dz * hw * u, z = pz + dx * hw * u;
-          const yl = a[7] + (b[7] - a[7]) * t, yr = a[8] + (b[8] - a[8]) * t, y = yl + (yr - yl) * (u + 1) / 2;
+          const yl = V[ia + 7] + (V[ib + 7] - V[ia + 7]) * t, yr = V[ia + 8] + (V[ib + 8] - V[ia + 8]) * t, y = yl + (yr - yl) * (u + 1) / 2;
           const over = T.H(x, z) - (y - 0.03); if (over <= 0) continue;
           let fx = (x - T.x0) / c, fz = (z - T.z0) / c; fx = Math.min(Math.max(fx, 0), nx - 1.001); fz = Math.min(Math.max(fz, 0), nz - 1.001);
           const jj = fx | 0, i = fz | 0, uu = fx - jj, vv = fz - i, k = i * nx + jj;
@@ -89,7 +91,7 @@ export class Sidewalks {
   // drawn top centre line of one sidewalk or path, as [[A, B], ...] segments (test hook)
   tops(id) {
     const V = this.verts(id), out = [];
-    for (let j = 0; j < V.length - 1; j++) if (V[j][4] && V[j + 1][4]) out.push([[V[j][0], V[j][3], V[j][1]], [V[j + 1][0], V[j + 1][3], V[j + 1][1]]]);
+    for (let j = 0; j < V.length / 9 - 1; j++) { const a = 9 * j, b = a + 9; if (V[a + 4] && V[b + 4]) out.push([[V[a], V[a + 3], V[a + 1]], [V[b], V[b + 3], V[b + 1]]]); }
     return out;
   }
   buildGeometry(ids) {
@@ -100,13 +102,13 @@ export class Sidewalks {
     };
     for (const id of ids) {
       const kind = this.kinds[id], hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8, V = this.verts(id);
-      for (let j = 0; j < V.length - 1; j++) {
-        if (!V[j][4] || !V[j + 1][4]) continue;
-        const [ax, az, sa] = V[j], [bx, bz, sb] = V[j + 1];
+      for (let j = 0; j < V.length / 9 - 1; j++) {
+        const ia = 9 * j, ib = ia + 9; if (!V[ia + 4] || !V[ib + 4]) continue;
+        const ax = V[ia], az = V[ia + 1], sa = V[ia + 2], bx = V[ib], bz = V[ib + 1], sb = V[ib + 2];
         // each vertex is turned to the mean direction of its two segments, so pieces join without a gap or a step
-        const ra = [-V[j][6] * hw, V[j][5] * hw], rb = [-V[j + 1][6] * hw, V[j + 1][5] * hw];
+        const ra = [-V[ia + 6] * hw, V[ia + 5] * hw], rb = [-V[ib + 6] * hw, V[ib + 5] * hw];
         let dx = bx - ax, dz = bz - az; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-        const aL = [ax - ra[0], V[j][7], az - ra[1]], aR = [ax + ra[0], V[j][8], az + ra[1]], bL = [bx - rb[0], V[j + 1][7], bz - rb[1]], bR = [bx + rb[0], V[j + 1][8], bz + rb[1]];
+        const aL = [ax - ra[0], V[ia + 7], az - ra[1]], aR = [ax + ra[0], V[ia + 8], az + ra[1]], bL = [bx - rb[0], V[ib + 7], bz - rb[1]], bR = [bx + rb[0], V[ib + 8], bz + rb[1]];
         if (kind > 0) { quad(aL, aR, bR, bL, [0, 1, 0], kind === 2 ? 4 : 3, kind === 2 ? 4 : 3, sa, sb); continue; }
         quad(aL, aR, bR, bL, [0, 1, 0], -1, 1, sa, sb);
         // curb faces on both sides (reaching under the ground, so a slab never floats on a slope)

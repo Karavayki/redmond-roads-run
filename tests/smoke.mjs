@@ -85,9 +85,9 @@ const imp = await ev(() => { const r = window.__rr, T = r.THREE, R = r.renderer,
   R.setRenderTarget(prev); R.setClearColor(cc, ca); t2.dispose(); basic.dispose(); cardMat.dispose(); return res; });
 check(imp.every(([up, down]) => up > 0.35 && up > down + 0.1), 'far tree cards show their trees upright, matching each tree\'s outline', JSON.stringify(imp));
 
-// grass placing: each tile looks once at which roads can reach it and whether a shore crosses it, then tests its
-// blades against those alone; it must give exactly the blades that testing every blade against everything gives,
-// in less time
+// grass placing: each tile looks once at which roads can reach it, whether a shore crosses it and which buildings
+// and building edges are near, then tests its blades against those alone (and asks each road once, with the verge's
+// margin); it must give exactly the blades that testing every blade against everything gives, in less time
 const gt = await ev(() => { const g = window.__rr.grass, spots = [[-3399, 875], [-3000, -600], [0, 0], [1200, 1800], [-1500, 2500], [2500, -1500], [-3282, 160], [500, -2500]];
   const run = (plain) => { const keep = g.tiles; g.tiles = new Map(); let h = 0, n = 0; const t0 = performance.now();
     for (const [sx, sz] of spots) for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) for (const f of [false, true]) {
@@ -101,7 +101,7 @@ check(gt.same && gt.blades > 10000 && gt.fastMs < gt.plainMs, 'grass tiles give 
 // the banks must come out exactly as testing every point gives
 const bk = await ev(() => { const R = window.__rr.world.R, E = R.edges, pick = []; for (let i = 0; i < E.length; i += 9) pick.push(E[i]);
   const run = (plain) => { R.plainBanks = plain; let h = 0, banks = 0; const t0 = performance.now(); for (const e of pick) { const keep = e._sk; delete e._sk; delete e._skS; const sk = R.skirt(e); if (sk) { banks++;
-      for (const a of [sk.needL, sk.needR]) for (const v of a) h = (h * 31 + (v ? 1 : 2)) | 0; for (const a of [sk.Lo, sk.Ro]) for (const v of a) h = (h * 31 + (v ? Math.round(v[0] * 100) + Math.round(v[1] * 100) : 3)) | 0; } else h = (h * 31 + 7) | 0; if (keep !== undefined && !plain) e._sk = keep; }
+      for (const a of [sk.needL, sk.needR]) for (const v of a) h = (h * 31 + (v ? 1 : 2)) | 0; for (const a of [sk.Lo, sk.Ro]) for (let j = 0; j < a.length; j += 3) h = (h * 31 + (a[j] === a[j] ? Math.round(a[j] * 100) + Math.round(a[j + 1] * 100) : 3)) | 0; } else h = (h * 31 + 7) | 0; if (keep !== undefined && !plain) e._sk = keep; }
     R.plainBanks = false; return { h, banks, ms: performance.now() - t0 }; };
   const a = run(true), b = run(false); return { same: a.h === b.h, banks: b.banks, roads: pick.length, plainMs: Math.round(a.ms), fastMs: Math.round(b.ms) }; });
 check(bk.same && bk.banks > 500 && bk.fastMs < bk.plainMs, 'road banks come out the same when only points by another road are tested, in less time', JSON.stringify(bk));
@@ -109,14 +109,16 @@ check(bk.same && bk.banks > 500 && bk.fastMs < bk.plainMs, 'road banks come out 
 // tree shadows: only the trees that can fall in the sun's shadow square are drawn into the shadow map, from batches
 // that the player's camera never draws; every tree whose crown can reach into that square must be among them
 const ts = await ev(() => { const r = window.__rr, w = r.world, sun = r.sky.sun, T = r.THREE, x = -3399, z = 876;   // in the woods, with their blocks built
-  for (let i = 0; i < 8; i++) w.update(x, z, 2000); r.sky.update(new T.Vector3(x, w.T.H(x, z), z), 0); w.treeShadows.at = null; w.treeShadows.update(w.chunks, sun, w.treeVer);
+  const hour = r.sky.hour; r.sky.hour = 14;   // the sun well up (the menu's clock runs on, and after dusk there are no shadows to test)
+  let calls = 0; for (let i = 0; i < 40 && (i < 8 || w.busy); i++) { w.update(x, z, 2000); calls++; } r.sky.update(new T.Vector3(x, w.T.H(x, z), z), 0); w.treeShadows.at = null; w.treeShadows.update(w.chunks, sun, w.treeVer);
   const cam = sun.shadow.camera; sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); cam.position.copy(sun.position); cam.lookAt(sun.target.position); cam.updateMatrixWorld(); const inv = cam.matrixWorldInverse;
   const have = new Set(); for (const b of w.treeShadows.pool.values()) { if (!b.visible) continue; const A = b.instanceMatrix.array; for (let i = 0; i < b.count; i++) have.add(Math.round(A[16 * i + 12] * 10) + ',' + Math.round(A[16 * i + 14] * 10)); }
   let inSquare = 0, missing = 0, castingInScene = 0; const v = new T.Vector3();
   for (const c of w.chunks) for (const im of c.trees || []) { if (im.castShadow) castingInScene++; if (!im.userData.treeCast) continue; const A = im.instanceMatrix.array;
     for (let i = 0; i < im.count; i++) { v.set(A[16 * i + 12], A[16 * i + 13], A[16 * i + 14]).applyMatrix4(inv); if (Math.abs(v.x) > cam.right + 20 || Math.abs(v.y) > cam.top + 20) continue; inSquare++; if (!have.has(Math.round(A[16 * i + 12] * 10) + ',' + Math.round(A[16 * i + 14] * 10))) missing++; } }
   let shownToPlayer = 0; for (const b of w.treeShadows.pool.values()) if (b.layers.test(r.camera.layers)) shownToPlayer++;
-  return { inSquare, missing, shadowTrees: w.treeShadows.n, castingInScene, shownToPlayer, shadowLayerOn: cam.layers.isEnabled(w.treeShadows.layer) }; });
+  const near = w.chunks.filter((c) => Math.hypot(c.cx - x, c.cz - z) < 800);
+  r.sky.hour = hour; return { calls, busy: w.busy, blocks: near.length, withTrees: near.filter((c) => c.trees && c.trees.length).length, inSquare, missing, shadowTrees: w.treeShadows.n, castingInScene, shownToPlayer, shadowLayerOn: cam.layers.isEnabled(w.treeShadows.layer) }; });
 check(ts.inSquare > 20 && ts.missing === 0 && ts.castingInScene === 0 && ts.shownToPlayer === 0 && ts.shadowLayerOn, 'trees cast shadows from their own shadow batches: every tree in the sun\'s shadow square, none drawn twice for the player', JSON.stringify(ts));
 
 // the corner map finds room for its names on every fourth drawing; in between they ride along with the map at the
@@ -125,6 +127,15 @@ const mapLay = await ev(() => { const r = window.__rr, h = r.hud, x = -3282, z =
   for (let i = 0; i < 12; i++) { r.car.yaw += 0.01; h._mapForce = true; const t0 = performance.now(); h.drawMap(r.car, r.car.yaw, r.game, 0); t.push(performance.now() - t0); sets.push((h.mapNames || []).join('/')); }
   return { sets, same: sets.slice(1).filter((q, i) => q === sets[i]).length, shown: sets.filter((q) => q).length, avgMs: +(t.reduce((a, b) => a + b, 0) / t.length).toFixed(2) }; });
 check(mapLay.shown >= 10 && mapLay.same >= 8, 'the corner map keeps its names steady between the drawings that place them', JSON.stringify({ same: mapLay.same, shown: mapLay.shown, avgMs: mapLay.avgMs, first: mapLay.sets[0] }));
+
+// map pieces that never move keep the placement they were built with, so the renderer does not work it out again each
+// frame; every one sits where its own position says
+const stat = await ev(() => { const r = window.__rr, w = r.world, T = r.THREE, m = new T.Matrix4(); let pieces = 0, moving = 0, off = 0; r.scene.updateMatrixWorld();
+  const groups = [w.terrainGroup, ...w.chunks.filter((c) => c.group).map((c) => c.group)];
+  for (const g of groups) { if (g.matrixAutoUpdate) moving++; for (const o of g.children) { pieces++; if (o.matrixAutoUpdate) moving++; m.compose(o.position, o.quaternion, o.scale); const a = m.elements, b = o.matrixWorld.elements; for (let i = 0; i < 16; i++) if (Math.abs(a[i] - b[i]) > 1e-6) { off++; break; } } }
+  return { groups: groups.length, pieces, moving, off }; });
+check(stat.pieces > 300 && stat.moving === 0 && stat.off === 0, 'still map pieces keep their placement and are not worked out again each frame', JSON.stringify(stat));
+
 
 const inB = await ev(() => { const W = window.__rr.world, B = W.B, tl = W.trees, t = tl.t, tmp = []; let trees = 0, n = 0;
   for (let i = 0; i < t.nz; i += 3) for (let j = 0; j < t.nx; j += 3) { if (!tl.mask[i * t.nx + j]) continue; tmp.length = 0; tl.cellTrees(i, j, tmp); for (let q = 0; q < tmp.length; q += 4) { n++; if (B.insideAny(tmp[q], tmp[q + 1], null)) trees++; } }
@@ -306,6 +317,15 @@ check(Object.keys(K6).length === 6 && !K6.clear.drops && K6.rain.drops && K6.sto
 check(wx.wetAfter60 > 0.6 && wx.wetAfterDry === 0, 'roads get wet in a minute of rain and dry out after it stops', `wet ${wx.wetAfter60} after a minute of rain, ${wx.wetAfterDry} five minutes after`);
 check(wx.flashAfterSnap === 0, 'starting a run in a storm leaves no lightning flash from before', `flash ${wx.flashAfterSnap}`);
 check(wx.wetGrip < wx.dry * 0.92, 'a wet road holds less in a hard turn', `${wx.dry} m/s2 dry, ${wx.wetGrip} wet`);
+
+// road surfaces and sidewalks keep their many samples in flat number lists, not one small list per sample: memory
+// clean-up pauses grow with the number of objects the page holds (3 million small lists made 50 to 130 ms pauses)
+const mem = await ev(() => { const w = window.__rr.world; let ribs = 0, flat = 0, walks = 0, wflat = 0, objs = 0;
+  for (const e of w.R.edges) { const rb = e._rib; if (!rb) continue; ribs++; if (['P', 'L', 'Rr', 'D', 'S'].every((k) => ArrayBuffer.isView(rb[k]))) flat++; }
+  for (const V of (w.SW._v || new Map()).values()) { walks++; if (ArrayBuffer.isView(V)) wflat++; }
+  const seen = new Set(), st = [w.D.roads, w.SW._v]; while (st.length) { const o = st.pop(); if (!o || typeof o !== 'object' || seen.has(o) || ArrayBuffer.isView(o)) continue; seen.add(o); objs++; for (const v of (o instanceof Map ? o.values() : Array.isArray(o) ? o : Object.values(o))) if (v && typeof v === 'object') st.push(v); }
+  return { ribs, flat, walks, wflat, objs }; });
+check(mem.ribs > 30000 && mem.flat === mem.ribs && mem.walks > 10000 && mem.wflat === mem.walks && mem.objs < 300000, 'road surfaces and sidewalks keep their samples in flat number lists (few objects for memory clean-up)', JSON.stringify(mem));
 
 // streaming without stalls: a 4 km drive at 70 mph through town and woods, one simulated frame at a time, with the
 // usual per-frame budget; no frame's map work may stall the game, nothing may be left half built, and no shader may
@@ -628,6 +648,32 @@ s = await ev(() => { const W = window.__rr.world, R = W.R, TR = window.__rr.traf
       if (ts > 0.15) { bad++; if (ex.length < 3) ex.push([Math.round(c.x), Math.round(c.z), +ts.toFixed(2)]); } } });
   return { n, bad, ex }; });
 check(s.n > 500 && s.bad === 0, 'traffic on bridge decks: no tyre drops through where two decks meet', JSON.stringify(s));
+// cars far from the player (over 300 m) settle on their wheels every fourth frame and follow their slope in
+// between: they stay within a few centimetres of where a full settle puts them, cars nearer settle every frame, and
+// the settling is done less often
+s = await ev(() => { const r = window.__rr, TR = r.traffic, car = r.car; const sit0 = TR.sit; let sits = 0, frames = 0, far = 0, near = 0, worstFar = 0, worstNear = 0;
+  TR.sit = function (...a) { sits++; return sit0.apply(this, a); };
+  const run = (exact) => { car.place(-2620, 330, 0); car.vx = car.vz = 0; TR.clear(); TR.exact = true; TR.fill(car.x, car.z); r.sim(0.5, {}); TR.exact = exact; sits = 0; frames = 0;
+    for (let i = 0; i < 180; i++) { r.sim(1 / 60, {}); frames++;
+      if (!exact && i % 7 === 3) for (const c of TR.cars) { if (c.free) continue; const t = Object.assign({}, c, { h: [0, 0, 0, 0], sx: undefined }); const n0 = sits; TR.exact = true; TR.place(t, false, false); TR.exact = false; sits = n0;
+        const d = Math.abs(t.y - c.y), dp = Math.hypot(c.x - car.x, c.z - car.z); if (dp > 305) { far++; worstFar = Math.max(worstFar, d); } else if (dp < 295) { near++; worstNear = Math.max(worstNear, d); } } }
+    return sits / frames; };
+  const every = run(true), fewer = run(false); TR.sit = sit0; TR.exact = false;
+  return { cars: TR.cars.length, every: +every.toFixed(1), fewer: +fewer.toFixed(1), far, near, worstFar: +worstFar.toFixed(3), worstNear: +worstNear.toFixed(3) }; });
+check(s.far > 100 && s.near > 20 && s.worstFar < 0.12 && s.worstNear < 0.02 && s.fewer < s.every * 0.85, 'far traffic settles on its wheels less often and stays on the road; near traffic settles every frame', JSON.stringify(s));
+// the inside-a-building test (asked for every grass blade near a building) looks at each building once, by a call
+// number in place of a new set, and at its outline box first: it answers exactly as the plain test over the same grid
+// cells does, for points in, near and around buildings at several heights
+s = await ev(() => { const B = window.__rr.world.B; let n = 0, inside = 0, diff = 0;
+  const plain = (x, z, y) => { const C = 32, cx0 = Math.floor((x - B.x0) / C), cz0 = Math.floor((z - B.z0) / C), seen = new Set();   // the grid cell, as in buildings.js
+    for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) { const l = B.grid.get(cz * B.gw + cx); if (!l) continue;
+      for (let i = 0; i < l.length; i += 3) { const bi = l[i]; if (seen.has(bi)) continue; seen.add(bi); const b = B.list[bi];
+        if (y !== null && (y > b.base + b.h + 0.3 || (b.mh > 0.5 && y + 1.4 < b.base + b.mh))) continue; if (B.pointIn(b, x, z)) return b; } }
+    return null; };
+  for (let i = 0; i < 20000; i++) { const b = B.list[(i * 7919) % B.list.length], R = b.rings[0], k = 2 * ((i * 31) % (R.length / 2)), x = R[k] + Math.sin(i * 1.7) * 9, z = R[k + 1] + Math.cos(i * 2.3) * 9;
+    for (const y of [null, 2, 40]) { n++; const a = B.insideAny(x, z, y); if (a !== plain(x, z, y)) diff++; if (a) inside++; } }
+  return { n, inside, diff }; });
+check(s.n > 50000 && s.inside > 5000 && s.diff === 0, 'the inside-a-building test answers exactly as the plain test', JSON.stringify(s));
 // grass tufts never stand on drawn blacktop, paved medians included
 s = await ev(() => { const r = window.__rr, W = r.world, g = r.grass, R = W.R; let n = 0, bad = 0, checked = 0;
   for (const e of R.edges) { if (checked >= 40) break; const sd = []; R.sideAt(e, 0, 0.5, sd); if (sd[0] - sd[1] < 1.0 || !e.pts || e.pts.length < 4) continue; checked++;

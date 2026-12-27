@@ -16,6 +16,7 @@ class Heap {
 
 const BANK_PTS = []; for (const t of [0, 0.25, 0.5, 0.75, 1]) for (const f of [0.1, 0.35, 0.65, 1]) BANK_PTS.push([t, f]);   // points tested across each bank strip
 
+const NO_QUADS = new Float64Array(0);   // a road with no banks
 export class Roads {
   constructor(D, terrain) {
     this.T = terrain; this.nodes = D.roads.nodes; this.edges = D.roads.edges; this.names = D.meta.roadNames;
@@ -193,7 +194,7 @@ export class Roads {
     let y = this._jy.get(ni); if (y !== undefined) return y;
     const nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1]; let lo = Infinity;
     for (const ei of this.adj[ni]) { const e = this.edges[ei]; if (e.code > 7 || (e.fl & 3)) continue;
-      const rb = this.ribbon(e), k = e.a === ni ? 0 : rb.L.length - 1; lo = Math.min(lo, (rb.L[k][1] + rb.Rr[k][1]) / 2 - rb.lift); }
+      const rb = this.ribbon(e), k = e.a === ni ? 0 : rb.n - 1; lo = Math.min(lo, (rb.L[3 * k + 1] + rb.Rr[3 * k + 1]) / 2 - rb.lift); }
     y = Math.max(this.T.H(nx, nz), lo === Infinity ? -Infinity : lo - 0.02); this._jy.set(ni, y); return y;
   }
   // radius of the junction disc drawn at node ni (0 when none is drawn)
@@ -219,6 +220,13 @@ export class Roads {
       if (u < -1e-4 || v < -1e-4 || u + v > 1 + 1e-4) return NaN;
       return a[1] + (b[1] - a[1]) * u + (c[1] - a[1]) * v;
     };
+    const triF = (A, ia, B, ib, C, ic) => {     // the same, with the corners kept in flat [x, y, z, ...] lists (the ribbons)
+      const ax = A[ia], az = A[ia + 2], v0x = B[ib] - ax, v0z = B[ib + 2] - az, v1x = C[ic] - ax, v1z = C[ic + 2] - az, v2x = x - ax, v2z = z - az;
+      const den = v0x * v1z - v1x * v0z; if (Math.abs(den) < 1e-9) return NaN;
+      const u = (v2x * v1z - v1x * v2z) / den, v = (v0x * v2z - v2x * v0z) / den;
+      if (u < -1e-4 || v < -1e-4 || u + v > 1 + 1e-4) return NaN;
+      return A[ia + 1] + (B[ib + 1] - A[ia + 1]) * u + (C[ic + 1] - A[ia + 1]) * v;
+    };
     for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
       const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
       for (let i = 0; i < l.length; i += 2) {
@@ -231,20 +239,21 @@ export class Roads {
           if ((x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 < (e.w + 8) ** 2) near = true;
         }
         if (near) {
-          const { L, Rr } = this.ribbon(e), qb = this.ribbonBoxes(e);
-          for (let j = 0; j < L.length - 1; j++) {
+          const { L, Rr, n } = this.ribbon(e), qb = this.ribbonBoxes(e);
+          for (let j = 0; j < n - 1; j++) {
             if (x < qb[4 * j] || x > qb[4 * j + 1] || z < qb[4 * j + 2] || z > qb[4 * j + 3]) continue;
-            const a = L[j], b = Rr[j], c = L[j + 1], d = Rr[j + 1];
-            let y = tri(a, b, c); if (y !== y) y = tri(c, b, d);
+            const a = 3 * j, c = a + 3;   // the quad L[j] R[j] L[j+1] R[j+1], drawn as (L0, R0, L1) and (L1, R0, R1)
+            let y = triF(L, a, Rr, a, L, c); if (y !== y) y = triF(L, c, Rr, a, Rr, c);
             if (y === y && y <= lim && y > best) best = y;
           }
         }
-        if (near && !noBanks && e._sk !== null) for (const [a, b, c, d] of this.skirtQuads(e)) {   // banks, as drawn
-          const mnx = Math.min(a[0], b[0], c[0], d[0]), mxx = Math.max(a[0], b[0], c[0], d[0]); if (x < mnx || x > mxx) continue;
-          const mnz = Math.min(a[2], b[2], c[2], d[2]), mxz = Math.max(a[2], b[2], c[2], d[2]); if (z < mnz || z > mxz) continue;
-          let y = tri(a, c, b); if (y !== y) y = tri(b, c, d);
+        if (near && !noBanks && e._sk !== null) { const Q = this.skirtQuads(e); for (let a = 0; a < Q.length; a += 12) {   // banks, as drawn
+          const b = a + 3, c = a + 6, d = a + 9;
+          const mnx = Math.min(Q[a], Q[b], Q[c], Q[d]), mxx = Math.max(Q[a], Q[b], Q[c], Q[d]); if (x < mnx || x > mxx) continue;
+          const mnz = Math.min(Q[a + 2], Q[b + 2], Q[c + 2], Q[d + 2]), mxz = Math.max(Q[a + 2], Q[b + 2], Q[c + 2], Q[d + 2]); if (z < mnz || z > mxz) continue;
+          let y = triF(Q, a, Q, c, Q, b); if (y !== y) y = triF(Q, b, Q, c, Q, d);
           if (y === y && y <= lim && y > best) best = y;
-        }
+        } }
         for (const ni of [e.a, e.b]) {
           const r = this.junctionR(ni); if (r <= 0) continue;
           const nx = this.nodes[2 * ni], nz = this.nodes[2 * ni + 1], dd = Math.hypot(x - nx, z - nz); if (dd >= r) continue;
@@ -448,29 +457,38 @@ export class Roads {
   // ribbon vertices of one edge (left and right rows), exactly as drawn
   // height of the drawn surface of edge e itself at distance s along it (the middle of the ribbon there)
   ribbonY(e, s) {
-    const { P, L, Rr } = this.ribbon(e); let lo = 0, hi = P.length - 1;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m][2] <= s) lo = m; else hi = m; }
-    const L0 = P[lo][2], L1 = P[hi][2], t = L1 > L0 ? Math.min(1, Math.max(0, (s - L0) / (L1 - L0))) : 0;
-    const y0 = (L[lo][1] + Rr[lo][1]) / 2, y1 = (L[hi][1] + Rr[hi][1]) / 2; return y0 + (y1 - y0) * t;
+    const { P, L, Rr, n } = this.ribbon(e); let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[5 * m + 2] <= s) lo = m; else hi = m; }
+    const L0 = P[5 * lo + 2], L1 = P[5 * hi + 2], t = L1 > L0 ? Math.min(1, Math.max(0, (s - L0) / (L1 - L0))) : 0;
+    const y0 = (L[3 * lo + 1] + Rr[3 * lo + 1]) / 2, y1 = (L[3 * hi + 1] + Rr[3 * hi + 1]) / 2; return y0 + (y1 - y0) * t;
   }
+  // A road's drawn surface: a sample every 5 m or less along it, each with its two edge corners. Kept for every road
+  // (heights, wheels and grass ask it all the time) in flat number lists, not a small list per sample, so the many
+  // thousands of samples are a handful of objects for memory clean-up to look at:
+  //   P: x, z, s (distance along), k (piece), t (place on the piece)   5 a sample
+  //   L, Rr: x, y, z of the left and right edge corners                 3 a sample
+  //   D: s, dx, dz (direction along)                                     3 a sample
+  //   S: the four side offsets (sideAt)                                  4 a sample
   ribbon(e) {
     if (e._rib) return e._rib;
-    const T = this.T; const p = e.pts, n = p.length / 2;
-    const P = [];
-    for (let k = 0; k < n - 1; k++) {
+    const T = this.T; const p = e.pts, np = p.length / 2;
+    let n = 1; const segs = new Int32Array(Math.max(1, np - 1));
+    for (let k = 0; k < np - 1; k++) { const L = Math.hypot(p[2 * k + 2] - p[2 * k], p[2 * k + 3] - p[2 * k + 1]); segs[k] = Math.max(1, Math.ceil(L / 5)); n += segs[k]; }
+    const P = new Float64Array(5 * n); let q = 0;
+    for (let k = 0; k < np - 1; k++) {
       const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
-      const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 5));
-      for (let j = 0; j < m; j++) P.push([ax + (bx - ax) * j / m, az + (bz - az) * j / m, e.cum[k] + L * j / m, k, j / m]);
+      const L = Math.hypot(bx - ax, bz - az), m = segs[k];
+      for (let j = 0; j < m; j++) { P[q++] = ax + (bx - ax) * j / m; P[q++] = az + (bz - az) * j / m; P[q++] = e.cum[k] + L * j / m; P[q++] = k; P[q++] = j / m; }
     }
-    P.push([p[2 * n - 2], p[2 * n - 1], e.len, n - 2, 1]);
+    P[q++] = p[2 * np - 2]; P[q++] = p[2 * np - 1]; P[q++] = e.len; P[q++] = np - 2; P[q++] = 1;
     const lift = 0.1 + 0.012 * (9 - e.code);
-    const L = [], Rr = [], D = [], S = [];
-    for (let j = 0; j < P.length; j++) {
-      const [x, z, s, k, t] = P[j];
-      const a = P[Math.max(0, j - 1)], b = P[Math.min(P.length - 1, j + 1)];
-      let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    const L = new Float64Array(3 * n), Rr = new Float64Array(3 * n), D = new Float64Array(3 * n), S = new Float64Array(4 * n), sd = [0, 0, 0, 0];
+    for (let j = 0; j < n; j++) {
+      const x = P[5 * j], z = P[5 * j + 1], s = P[5 * j + 2], k = P[5 * j + 3], t = P[5 * j + 4];
+      const a = 5 * Math.max(0, j - 1), b = 5 * Math.min(n - 1, j + 1);
+      let dx = P[b] - P[a], dz = P[b + 1] - P[a + 1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
       const rx = -dz, rz = dx;
-      const sd = this.sideAt(e, k, t, []);
+      this.sideAt(e, k, t, sd);
       for (const side of [-1, 1]) {
         // a paved median reaches 0.8 m further, so the two halves of a divided road always meet (no strip of
         // ground showing between them)
@@ -483,11 +501,11 @@ export class Roads {
           // straight edge to the next vertex never dips under a bump between them
           y = Math.max(T.H(vx, vz), T.H(vx + dx * 2.5, vz + dz * 2.5), T.H(vx - dx * 2.5, vz - dz * 2.5), T.H(x, z) - 0.3);
         }
-        (side < 0 ? L : Rr).push([vx, y + lift, vz]);
+        const V = side < 0 ? L : Rr; V[3 * j] = vx; V[3 * j + 1] = y + lift; V[3 * j + 2] = vz;
       }
-      D.push([s, dx, dz]); S.push(sd);
+      D[3 * j] = s; D[3 * j + 1] = dx; D[3 * j + 2] = dz; S[4 * j] = sd[0]; S[4 * j + 1] = sd[1]; S[4 * j + 2] = sd[2]; S[4 * j + 3] = sd[3];
     }
-    return (e._rib = { P, L, Rr, D, S, lift });
+    return (e._rib = { n, P, L, Rr, D, S, lift });
   }
   // Banks: where the 8 m ground grid can't meet a road edge exactly (two roads at different heights close together,
   // a road on a fill or in a cut), a strip of ground runs from just under the road edge down or up to the drawn
@@ -500,21 +518,21 @@ export class Roads {
   skirtStep(e, deadline) {
     if (e._sk !== undefined) return true;
     if (e.code > 7 || (e.fl & 3)) { e._sk = null; return true; }
-    const { L, Rr, D } = this.ribbon(e), T = this.T, W = 2.0, n = L.length;
+    const { L, Rr, D, n } = this.ribbon(e), T = this.T, W = 2.0;
     const st = e._skS || (e._skS = { j: 0, j2: 0, out: { Lo: [], Ro: [], needL: [], needR: [] } }), out = st.out;
     // the other roads' pieces and junction discs that could lie under this road's banks, each as a line with the
     // distance it reaches (its widest edge, or the disc, plus the test's margin): a bank point clear of all of them
     // needs no road test at all, and the test gives the same answer (most bank points lie by no other road)
     if (!st.near) {
-      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (const V of [L, Rr]) for (const v of V) { if (v[0] < x0) x0 = v[0]; if (v[0] > x1) x1 = v[0]; if (v[2] < z0) z0 = v[2]; if (v[2] > z1) z1 = v[2]; }
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (const V of [L, Rr]) for (let i = 0; i < V.length; i += 3) { if (V[i] < x0) x0 = V[i]; if (V[i] > x1) x1 = V[i]; if (V[i + 2] < z0) z0 = V[i + 2]; if (V[i + 2] > z1) z1 = V[i + 2]; }
       st.near = this.piecesNear(x0 - W - 1, z0 - W - 1, x1 + W + 1, z1 + W + 1, 0.32, (f) => f === e || f.code > 8); st.other = (f) => f !== e && f.code <= 8;
     }
     const nr = st.near, other = st.other, maybe = this.plainBanks ? () => true : (x, z) => this.nearPiece(nr, x, z);   // plainBanks: test every point (kept for the check)
     for (; st.j < n; st.j++) {
       if ((st.j & 7) === 7 && performance.now() > deadline) return false;
-      const j = st.j, dx = D[j][1], dz = D[j][2];
+      const j = st.j, dx = D[3 * j + 1], dz = D[3 * j + 2];
       for (const side of [-1, 1]) {
-        const V = side < 0 ? L[j] : Rr[j], ox = V[0] - dz * side * W, oz = V[2] + dx * side * W;
+        const V = side < 0 ? L : Rr, ox = V[3 * j] - dz * side * W, oz = V[3 * j + 2] + dx * side * W;
         // never over another road, a junction or a bridge
         const free = !maybe(ox, oz) || !this.blocks(ox, oz, 0.3, other);
         (side < 0 ? out.Lo : out.Ro).push(free ? [ox, T.H(ox, oz) - 0.03, oz] : null);
@@ -525,19 +543,21 @@ export class Roads {
       const j = st.j2;
       for (const side of [-1, 1]) {
         const V = side < 0 ? L : Rr, O = side < 0 ? out.Lo : out.Ro;
-        let ok = O[j] && O[j + 1] && Math.max(Math.abs(V[j][1] - O[j][1]), Math.abs(V[j + 1][1] - O[j + 1][1])) > 0.15;
+        let ok = O[j] && O[j + 1] && Math.max(Math.abs(V[3 * j + 1] - O[j][1]), Math.abs(V[3 * j + 4] - O[j + 1][1])) > 0.15;
         // and none right at a junction, where the other roads and the disc take that ground
-        if (ok) for (const ni of [e.a, e.b]) { const r = this.junctionR(ni); if (r > 0 && Math.min(Math.hypot(V[j][0] - this.nodes[2 * ni], V[j][2] - this.nodes[2 * ni + 1]), Math.hypot(V[j + 1][0] - this.nodes[2 * ni], V[j + 1][2] - this.nodes[2 * ni + 1])) < r + 0.5) ok = false; }
+        if (ok) for (const ni of [e.a, e.b]) { const r = this.junctionR(ni); if (r > 0 && Math.min(Math.hypot(V[3 * j] - this.nodes[2 * ni], V[3 * j + 2] - this.nodes[2 * ni + 1]), Math.hypot(V[3 * j + 3] - this.nodes[2 * ni], V[3 * j + 5] - this.nodes[2 * ni + 1])) < r + 0.5) ok = false; }
         // and no part of the strip over another road (where roads meet, the bank of one could lie on the other)
         if (ok) for (const [t, f] of BANK_PTS) {
-          const ix = V[j][0] + (V[j + 1][0] - V[j][0]) * t, iz = V[j][2] + (V[j + 1][2] - V[j][2]) * t, ox = O[j][0] + (O[j + 1][0] - O[j][0]) * t, oz = O[j][2] + (O[j + 1][2] - O[j][2]) * t;
+          const ix = V[3 * j] + (V[3 * j + 3] - V[3 * j]) * t, iz = V[3 * j + 2] + (V[3 * j + 5] - V[3 * j + 2]) * t, ox = O[j][0] + (O[j + 1][0] - O[j][0]) * t, oz = O[j][2] + (O[j + 1][2] - O[j][2]) * t;
           const px = ix + (ox - ix) * f, pz = iz + (oz - iz) * f; if (maybe(px, pz) && this.blocks(px, pz, 0.2, other)) { ok = false; break; }
         }
         (side < 0 ? out.needL : out.needR).push(ok);
       }
     }
     delete e._skS;
-    e._sk = !out.needL.some(Boolean) && !out.needR.some(Boolean) ? null : out;
+    // kept in flat number lists (outer corners 3 a sample, NaN where there is none), not a small list per sample
+    const pack = (A) => { const F = new Float64Array(3 * A.length).fill(NaN); A.forEach((v, j) => { if (v) F.set(v, 3 * j); }); return F; };
+    e._sk = !out.needL.some(Boolean) && !out.needR.some(Boolean) ? null : { Lo: pack(out.Lo), Ro: pack(out.Ro), needL: Uint8Array.from(out.needL, Number), needR: Uint8Array.from(out.needR, Number) };
     return true;
   }
   // the bank quads of one road as [inner0, inner1, outer0, outer1] corner lists (inner corners just under the edge)
@@ -549,24 +569,24 @@ export class Roads {
   }
   ribbonBoxes(e) {
     const rib = this.ribbon(e); if (e._rbOf === rib) return e._rb;
-    const { L, Rr } = rib, q = new Float64Array(4 * Math.max(0, L.length - 1));
-    for (let j = 0; j < L.length - 1; j++) { const a = L[j], b = Rr[j], c = L[j + 1], d = Rr[j + 1];
-      q[4 * j] = Math.min(a[0], b[0], c[0], d[0]); q[4 * j + 1] = Math.max(a[0], b[0], c[0], d[0]); q[4 * j + 2] = Math.min(a[2], b[2], c[2], d[2]); q[4 * j + 3] = Math.max(a[2], b[2], c[2], d[2]); }
+    const { L, Rr, n } = rib, q = new Float64Array(4 * Math.max(0, n - 1));
+    for (let j = 0; j < n - 1; j++) { const a = 3 * j, c = a + 3;
+      q[4 * j] = Math.min(L[a], Rr[a], L[c], Rr[c]); q[4 * j + 1] = Math.max(L[a], Rr[a], L[c], Rr[c]); q[4 * j + 2] = Math.min(L[a + 2], Rr[a + 2], L[c + 2], Rr[c + 2]); q[4 * j + 3] = Math.max(L[a + 2], Rr[a + 2], L[c + 2], Rr[c + 2]); }
     e._rb = q; e._rbOf = rib; return q;
   }
+  // one flat number list, 12 a quad: inner0, inner1, outer0, outer1 as x, y, z (inner corners just under the edge)
   skirtQuads(e) {
-    const sk = this.skirt(e); if (!sk) return [];
+    const sk = this.skirt(e); if (!sk) return NO_QUADS;
     const rib = this.ribbon(e); if (e._skqOf === sk && e._skqRib === rib) return e._skq;
-    const { L, Rr } = rib, q = [], dn = (v) => [v[0], v[1] - 0.02, v[2]];
-    for (let j = 0; j < L.length - 1; j++) {
-      if (sk.needL[j]) q.push([dn(L[j]), dn(L[j + 1]), sk.Lo[j], sk.Lo[j + 1]]);
-      if (sk.needR[j]) q.push([dn(Rr[j]), dn(Rr[j + 1]), sk.Ro[j], sk.Ro[j + 1]]);
-    }
+    const { L, Rr, n } = rib; let m = 0; for (let j = 0; j < n - 1; j++) m += sk.needL[j] + sk.needR[j];
+    const q = new Float64Array(12 * m); let o = 0;
+    const put = (V, O, j) => { for (const i of [3 * j, 3 * j + 3]) { q[o++] = V[i]; q[o++] = V[i + 1] - 0.02; q[o++] = V[i + 2]; } for (let i = 3 * j; i < 3 * j + 6; i++) q[o++] = O[i]; };
+    for (let j = 0; j < n - 1; j++) { if (sk.needL[j]) put(L, sk.Lo, j); if (sk.needR[j]) put(Rr, sk.Ro, j); }
     e._skq = q; e._skqOf = sk; e._skqRib = rib; return q;
   }
   skirtGeometry(list) {
     const pos = [], idx = []; let base = 0;
-    for (const ei of list) for (const [a, b, c, d] of this.skirtQuads(this.edges[ei])) { pos.push(...a, ...b, ...c, ...d); idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3); base += 4; }
+    for (const ei of list) { const Q = this.skirtQuads(this.edges[ei]); for (let i = 0; i < Q.length; i += 12) { for (let k = 0; k < 12; k++) pos.push(Q[i + k]); idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3); base += 4; } }
     if (!base) return null;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
     g.computeVertexNormals();
@@ -579,12 +599,12 @@ export class Roads {
   // carriageways meet the junction at different places, so their stripes would never line up across the median)
   crossings(e) {
     if (e._cw) return e._cw;
-    const S = this.ribbon(e).S, res = [false, false];
+    const { S, n } = this.ribbon(e), res = [false, false];
     for (const [i, node] of [[0, e.a], [1, e.b]]) {
-      const sd = S[i ? S.length - 1 : 0];
+      const o = i ? 4 * (n - 1) : 0, sd = [S[o], S[o + 1], S[o + 2], S[o + 3]];
       if ((e.mode === 1 || e.mode === 2) && sd[0] - sd[1] < 0.3 && sd[2] - sd[3] < 0.3) {   // a plain two-way road, with no median anywhere the stripes lie
         const jr = this.junctionR(node), P = this.ribbon(e).P; let clear = true;
-        for (let j = 0; j < P.length; j++) { const d = i ? e.len - P[j][2] : P[j][2]; if (d > jr - 1 && d < jr + 6) { const q = S[j]; if (q[0] - q[1] >= 0.3 || q[2] - q[3] >= 0.3) clear = false; } }
+        for (let j = 0; j < n; j++) { const d = i ? e.len - P[5 * j + 2] : P[5 * j + 2]; if (d > jr - 1 && d < jr + 6) { const q = 4 * j; if (S[q] - S[q + 1] >= 0.3 || S[q + 2] - S[q + 3] >= 0.3) clear = false; } }
         res[i] = clear && this.crossBase(e, node, i);
       }
       else if (this.dividedBase(e, node, i)) {
@@ -654,7 +674,7 @@ export class Roads {
     const T = this.T; const nrm = new THREE.Vector3();
     let base = 0;
     for (const ei of list) {
-      const e = this.edges[ei]; const { P, L, Rr, S } = this.ribbon(e);
+      const e = this.edges[ei]; const { L, Rr, S, D, n } = this.ribbon(e);
       // markings measure from the edge of the junction disc (the widest road there), so lines and crossings never
       // lie inside the junction where a wider road crosses
       const rA = this.crossR(e, e.a), rB = this.crossR(e, e.b);
@@ -662,18 +682,18 @@ export class Roads {
       // what each end has (1: a crossing, 2: the median opens), the same on every vertex of the road, so nothing is
       // blended between its two ends; the shader works out which end is nearer
       const mk = e.mode + e.lanes * 8, [cwA, cwB] = this.crossings(e), [opA, opB] = this.openings(e), fA = (cwA ? 1 : 0) + (opA ? 2 : 0), fB = (cwB ? 1 : 0) + (opB ? 2 : 0);
-      for (let j = 0; j < P.length; j++) {
-        const s = P[j][2]; const de = Math.min(s + fadeA, e.len - s + fadeB); const sd = S[j];
+      for (let j = 0; j < n; j++) {
+        const s = D[3 * j]; const de = Math.min(s + fadeA, e.len - s + fadeB), q4 = 4 * j, s0 = S[q4], s1 = S[q4 + 1], s2 = S[q4 + 2], s3 = S[q4 + 3];
 
         for (const side of [-1, 1]) {
-          const v = side < 0 ? L[j] : Rr[j];
-          pos.push(v[0], v[1], v[2]);
-          if (e.fl & 2) nor.push(0, 1, 0); else { T.normal(v[0], v[2], nrm); nor.push(nrm.x, nrm.y, nrm.z); }
-          uv.push(s, side < 0 ? -sd[0] : sd[2]); info.push(e.code, de, e.w, mk); ends.push(fadeA, e.len + fadeB, fA, fB); edge.push(sd[1], sd[3], sd[0], sd[2]);
+          const V = side < 0 ? L : Rr, vx = V[3 * j], vy = V[3 * j + 1], vz = V[3 * j + 2];
+          pos.push(vx, vy, vz);
+          if (e.fl & 2) nor.push(0, 1, 0); else { T.normal(vx, vz, nrm); nor.push(nrm.x, nrm.y, nrm.z); }
+          uv.push(s, side < 0 ? -s0 : s2); info.push(e.code, de, e.w, mk); ends.push(fadeA, e.len + fadeB, fA, fB); edge.push(s1, s3, s0, s2);
         }
         if (j > 0) { const q = base + 2 * j; idx.push(q - 2, q - 1, q, q, q - 1, q + 1); }
       }
-      base += 2 * P.length;
+      base += 2 * n;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
