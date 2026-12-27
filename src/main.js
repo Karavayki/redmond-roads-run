@@ -391,7 +391,8 @@ async function boot() {
     if (state === 'play') { game.onEvents(ev); game.update(dt); if (game.state === 'over') state = 'over'; }
     return inp;
   }
-  function present(dt, inp) {
+  function present(dt, inp) { U.uCarX.value = car.x; U.uCarZ.value = car.z;   // grass under the car lies flat
+
       car.pose(dt);
       carModel.position.set(car.x, car.y, car.z); carModel.rotation.set(car.pitch, car.yaw, car.roll, 'YXZ'); if (carModel.userData.body) { carModel.userData.body.rotation.set(car.bodyPitch, 0, car.bodyRoll); carModel.userData.body.position.y = car.heave; }
       // a wheel rises over a bump only as far as the body leaves room above its tyre (less while its spring is squeezed),

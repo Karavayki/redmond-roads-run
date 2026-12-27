@@ -39,7 +39,8 @@ export class Grass {
       vertMain: `{ vec4 ip = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); float sw = sin(uTime * 1.9 + ip.x * 0.37 + ip.z * 0.23) + 0.5 * sin(uTime * 3.1 + ip.x * 0.9);
         transformed.xz += vec2(0.05, 0.035) * sw * uv.y * uv.y;
         // fewer and shorter towards the edge of the patch, so there is no line where the grass starts
-        float dc = distance(ip.xz, cameraPosition.xz); transformed *= 1.0 - smoothstep(26.0, 44.0, dc); }`,
+        float dc = distance(ip.xz, cameraPosition.xz); transformed *= 1.0 - smoothstep(26.0, 44.0, dc);
+        transformed.y *= mix(0.2, 1.0, smoothstep(1.8, 3.4, distance(ip.xz, vec2(uCarX, uCarZ)))); }`,   // pressed flat under and right around the car, so its wheels show
       colorFrag: 'diffuseColor.rgb *= mix(0.93, 1.03, vUv.y);',   // the ground colour at the root, a little lighter at the tip
       // street lamps light the blades like the ground; a little of their own colour so tufts in deep shade still read
       emissive: 'totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 2.4 + diffuseColor.rgb * 0.07 * vUv.y;' });
