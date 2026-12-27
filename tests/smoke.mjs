@@ -164,7 +164,8 @@ check(farG.every((q) => q.missing === 0 && q.twice === 0 && q.joined > 100 && q.
 // that the player's camera never draws; every tree whose crown can reach into that square must be among them
 const ts = await ev(() => { const r = window.__rr, w = r.world, sun = r.sky.sun, T = r.THREE, x = -3399, z = 876;   // in the woods, with their blocks built
   const hour = r.sky.hour; r.sky.hour = 14;   // the sun well up (the menu's clock runs on, and after dusk there are no shadows to test)
-  let calls = 0; for (let i = 0; i < 40 && (i < 8 || w.busy); i++) { w.update(x, z, 2000); calls++; } r.sky.update(new T.Vector3(x, w.T.H(x, z), z), 0); w.treeShadows.at = null; w.treeShadows.update(w.chunks, sun, w.treeVer);
+  const q0 = r.qName || 'auto'; r.applyQuality('high');   // a level that draws shadows (drawing in software the game starts on Lite, which has none)
+  let calls = 0; for (let i = 0; i < 80 && (i < 8 || w.busy); i++) { w.update(x, z, 2000); calls++; } r.sky.update(new T.Vector3(x, w.T.H(x, z), z), 0); w.treeShadows.at = null; w.treeShadows.update(w.chunks, sun, w.treeVer);
   const cam = sun.shadow.camera; sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); cam.position.copy(sun.position); cam.lookAt(sun.target.position); cam.updateMatrixWorld(); const inv = cam.matrixWorldInverse;
   const have = new Set(); for (const b of w.treeShadows.pool.values()) { if (!b.visible) continue; const A = b.instanceMatrix.array; for (let i = 0; i < b.count; i++) have.add(Math.round(A[16 * i + 12] * 10) + ',' + Math.round(A[16 * i + 14] * 10)); }
   let inSquare = 0, missing = 0, castingInScene = 0; const v = new T.Vector3();
@@ -172,7 +173,7 @@ const ts = await ev(() => { const r = window.__rr, w = r.world, sun = r.sky.sun,
     for (let i = 0; i < im.count; i++) { v.set(A[16 * i + 12], A[16 * i + 13], A[16 * i + 14]).applyMatrix4(inv); if (Math.abs(v.x) > cam.right + 20 || Math.abs(v.y) > cam.top + 20) continue; inSquare++; if (!have.has(Math.round(A[16 * i + 12] * 10) + ',' + Math.round(A[16 * i + 14] * 10))) missing++; } }
   let shownToPlayer = 0; for (const b of w.treeShadows.pool.values()) if (b.layers.test(r.camera.layers)) shownToPlayer++;
   const near = w.chunks.filter((c) => Math.hypot(c.cx - x, c.cz - z) < 800);
-  r.sky.hour = hour; return { calls, busy: w.busy, blocks: near.length, withTrees: near.filter((c) => c.trees && c.trees.length).length, inSquare, missing, shadowTrees: w.treeShadows.n, castingInScene, shownToPlayer, shadowLayerOn: cam.layers.isEnabled(w.treeShadows.layer) }; });
+  r.sky.hour = hour; r.applyQuality(q0); return { calls, busy: w.busy, blocks: near.length, withTrees: near.filter((c) => c.trees && c.trees.length).length, inSquare, missing, shadowTrees: w.treeShadows.n, castingInScene, shownToPlayer, shadowLayerOn: cam.layers.isEnabled(w.treeShadows.layer) }; });
 check(ts.inSquare > 20 && ts.missing === 0 && ts.castingInScene === 0 && ts.shownToPlayer === 0 && ts.shadowLayerOn, 'trees cast shadows from their own shadow batches: every tree in the sun\'s shadow square, none drawn twice for the player', JSON.stringify(ts));
 
 // the corner map finds room for its names on every fourth drawing; in between they ride along with the map at the

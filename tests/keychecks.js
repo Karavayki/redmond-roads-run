@@ -11,5 +11,5 @@
   { const a = txt('KeyT'); await press('KeyT'); await frames(3); out.changed.KeyT = [a, txt('KeyT')]; }
   // graphics: one full turn of the four levels while driving, with the longest frame seen
   { const a = txt('KeyG'); let worst = 0, last = performance.now(); const tick = () => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; if (run) requestAnimationFrame(tick); }; let run = true; requestAnimationFrame(tick);
-    await press('KeyG'); await frames(4); const b = txt('KeyG'); for (let i = 1; i < 4; i++) { await press('KeyG'); await frames(4); } run = false; out.changed.KeyG = [a, b]; out.back.KeyG = txt('KeyG') === a; out.graphicsWorstMs = Math.round(worst); }
+    await press('KeyG'); await frames(4); const b = txt('KeyG'); for (let i = 1; i < 5; i++) { await press('KeyG'); await frames(4); } run = false; out.changed.KeyG = [a, b]; out.back.KeyG = txt('KeyG') === a; out.graphicsWorstMs = Math.round(worst); }
   r.paused = wasPaused; r.game.time = t0; r.sky.hour = h0; return out; })
