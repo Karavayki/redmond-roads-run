@@ -301,9 +301,9 @@ export class Buildings {
     const pos = [], nor = [], col = [], uv = [], inf = [], idx = [];
     let base = 0, wallH = 0; const c = new THREE.Color(), rc = new THREE.Color(), boxC = new THREE.Color(0x9a9c9e), hsl = { h: 0, s: 0, l: 0 };
     let edgeD = NO_DOOR; const drs = [];   // edgeD: the door on the wall being drawn (u of its middle, its sill height, style, width), or none
-    let edgeG = [0, 0, 0]; const gnd = [];   // edgeG: the ground along the wall being drawn, from the floor, as (at u = 0, rise per metre, highest bump above that line): lower floors' windows stay clear of it
+    let edgeG = [0, 0, 0, 0]; const gnd = [];   // edgeG: the ground along the wall being drawn, from the floor, as (at u = 0, rise per metre, highest bump above that line): lower floors' windows stay clear of it; and on a shop wall standing over lower ground, how far its floors drop to the highest ground along it (its window rows start from there, level along the wall)
     const tri = (a, b, cc, n, color, u, kind, hsh, roof) => {
-      pos.push(...a, ...b, ...cc); for (let i = 0; i < 3; i++) { nor.push(...n); col.push(color.r, color.g, color.b); inf.push(kind, hsh, roof, wallH); gnd.push(...(roof > 0.5 ? [0, 0, 0] : edgeG)); drs.push(...(roof > 0.5 ? NO_DOOR : edgeD)); }
+      pos.push(...a, ...b, ...cc); for (let i = 0; i < 3; i++) { nor.push(...n); col.push(color.r, color.g, color.b); inf.push(kind, hsh, roof, wallH); gnd.push(...(roof > 0.5 ? [0, 0, 0, 0] : edgeG)); drs.push(...(roof > 0.5 ? NO_DOOR : edgeD)); }
       uv.push(...u); idx.push(base, base + 1, base + 2); base += 3;
     };
     const Z0 = [0, 0, 0, 0, 0, 0];
@@ -338,7 +338,7 @@ export class Buildings {
           const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
           { const hA = this.T.H(ax, az), hB = this.T.H(bx, bz), k = (hB - hA) / L, ns = Math.max(1, Math.ceil(L)); let bump = 0;
             for (let j = 1; j < ns; j++) bump = Math.max(bump, this.T.H(ax + (bx - ax) * j / ns, az + (bz - az) * j / ns) - (hA + (hB - hA) * j / ns));
-            edgeG = [hA - b.base - k * per, k, bump]; }
+            const gTop = Math.max(hA, hB) - b.base + bump; edgeG = [hA - b.base - k * per, k, bump, b.shop && gTop < -0.4 ? -gTop - 0.05 : 0]; }
           const n = [(bz - az) / L, 0, -(bx - ax) / L];
           const dr = R === b.rings[0] && door && door.k === k ? door : null;
           edgeD = dr ? [dr.u, dr.v, dr.style, dr.w] : NO_DOOR;
@@ -440,7 +440,7 @@ export class Buildings {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setAttribute('aB', new THREE.Float32BufferAttribute(inf, 4));
-    g.setAttribute('aG', new THREE.Float32BufferAttribute(gnd, 3));
+    g.setAttribute('aG', new THREE.Float32BufferAttribute(gnd, 4));
     g.setAttribute('aD', new THREE.Float32BufferAttribute(drs, 4));
     g.setIndex(idx); g.computeBoundingSphere();
     return g;
@@ -450,8 +450,8 @@ export class Buildings {
 export function buildingMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   const mat = patch(m, {
-    vert: 'attribute vec4 aB; attribute vec3 aG; attribute vec4 aD; varying vec4 vB; varying vec2 vBUv; varying vec3 vG; varying vec4 vD;',
-    frag: /* glsl */`varying vec4 vB; varying vec2 vBUv; varying vec3 vG; varying vec4 vD; float gWin; float gLit; float gShop;
+    vert: 'attribute vec4 aB; attribute vec4 aG; attribute vec4 aD; varying vec4 vB; varying vec2 vBUv; varying vec4 vG; varying vec4 vD;',
+    frag: /* glsl */`varying vec4 vB; varying vec2 vBUv; varying vec4 vG; varying vec4 vD; float gWin; float gLit; float gShop;
       // anti-aliased box pulse on a repeating coordinate (x in cells, edges a..b inside the cell)
       float apulse(float x, float a, float b, float w) { float f = fract(x); return clamp(smoothstep(a - w, a + w, f) - smoothstep(b - w, b + w, f), 0.0, 1.0); }
       float aband(float x, float a, float b, float w) { return clamp(smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x), 0.0, 1.0); }
@@ -474,8 +474,9 @@ export function buildingMaterial() {
       } else {
         float u = vBUv.x, v = vBUv.y;
         // a shop on a slope has its shopfront on the floor that meets the ground: bay by bay (3.2 m) where the ground
-        // (its highest along the wall over the straight line between the corners) lies over 40 cm below its floor, everything there is drawn as if the floor stood at the ground
-        float gBay = vG.x + vG.y * (floor(u / 3.2) * 3.2 + 1.6) + vG.z, vS = (isRoof < -0.5 && gBay < -0.4) ? -gBay - 0.05 : 0.0, dY = vD.y + vS; v += vS; wallH += vS;
+        // (its highest along the wall over the straight line between the corners) lies over 40 cm below its floor, the
+        // shopfront is drawn down at the ground (vShop: height over that ground); the floors above keep their rows, whole and level along the wall
+        float gBay = vG.x + vG.y * (floor(u / 3.2) * 3.2 + 1.6) + vG.z, vS = (isRoof < -0.5 && gBay < -0.4) ? -gBay - 0.05 : 0.0, dY = vD.y, vShop = v + vS;
         float fu = fwidth(u), fv = fwidth(v);
         float far = smoothstep(0.06, 0.3, max(fu, fv));           // metres per pixel: blend detail away
         vec3 base = diffuseColor.rgb * (0.92 + 0.12 * vnoise(vec2(u * 0.35, v * 0.35) + hs * 40.0));
@@ -502,19 +503,20 @@ export function buildingMaterial() {
         if (!shop) g0 = 0.0;
         float top = wallH - (flatTop > 0.5 ? 1.0 : 0.2);
         vec3 col = base;
-        float rowsN = floor((top - g0) / fh + 0.08);                // whole window rows only: none cut short under the roof
+        float vU = v + vG.w;                                         // up from the floor that meets the street (a shop over lower ground)
+        float rowsN = floor((top + vG.w - g0) / fh + 0.08);         // whole window rows only: none cut short under the roof
         // lower floors below the main floor where the ground falls away (a daylight basement): whole rows only, each
         // window at least 40 cm clear of the highest ground along that wall
         float wsL = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4, cu0 = floor(u / wsL) * wsL;
-        float gCell = max(vG.x + vG.y * cu0, vG.x + vG.y * (cu0 + wsL)) + vG.z + vS;   // the highest ground under this window's width
-        float lowRow = floor(v / fh); bool lower = v < 0.0 && lowRow * fh + 0.3 * fh >= gCell + 0.4;
-        bool upper = v > g0 + 0.2 && v < top && v < g0 + rowsN * fh;
+        float gCell = max(vG.x + vG.y * cu0, vG.x + vG.y * (cu0 + wsL)) + vG.z;   // the highest ground under this window's width
+        float lowRow = floor(v / fh); bool lower = v < 0.0 && vS < 0.01 && lowRow * fh + 0.3 * fh >= gCell + 0.4;
+        bool upper = vU > g0 + 0.2 && v < top && vU < g0 + rowsN * fh;
         bool inDoor = vD.x > -1e3 && abs(u - vD.x) < (vD.z < 31.5 ? 1.1 : vD.w * 0.5 + 0.45) && v > dY - 0.3 && v < dY + 2.75;   // no window where the door is (on a house: that window and its trim, whole)
         if (kind < 4.5 && kind != 3.0 && (upper || lower) && !inDoor) {
           float ws = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4;
           float curtain = (kind > 1.5 && kind < 2.5 && mat < 0.55) ? 1.0 : 0.0;
           float ribbon = (kind > 1.5 && kind < 2.5 && mat >= 0.55 && mat < 0.8) ? 1.0 : 0.0;
-          float yy = lower ? v / fh : (v - g0) / fh, xx = u / ws;
+          float yy = lower ? v / fh : (vU - g0) / fh, xx = u / ws;
           float wx = fu / ws * 0.9, wy = fv / fh * 0.9;
           vec2 cellId = vec2(floor(xx), floor(yy));
           float wx0 = curtain > 0.5 ? 0.03 : ribbon > 0.5 ? 0.0 : kind < 0.5 ? 0.27 : 0.22;
@@ -550,10 +552,10 @@ export function buildingMaterial() {
           col = mix(col, vec3(0.62, 0.62, 0.6) * slats, door);
           gLit = strip * 0.3 * step(0.5, hash12(vec2(floor(u / 6.0), hs)));
         }
-        if (g0 > 0.0 && v > 0.0 && v < g0) {                       // shopfronts
+        if (g0 > 0.0 && vShop > 0.0 && vShop < g0) {               // shopfronts
           float bay = u / 3.2; float wb = fu / 3.2 * 0.9;
-          float glass = apulse(bay, 0.05, 0.95, wb) * aband(v, 0.45, 3.25, fv);
-          float sign = aband(v, 3.45, 4.15, fv);
+          float glass = apulse(bay, 0.05, 0.95, wb) * aband(vShop, 0.45, 3.25, fv);
+          float sign = aband(vShop, 3.45, 4.15, fv);
           vec3 signCol = vec3(hash12(vec2(hs, 1.0)), hash12(vec2(hs, 2.0)), hash12(vec2(hs, 3.0)));
           signCol = mix(vec3(0.15), signCol, 0.75) * 0.8;
           col = mix(base * 0.55, vec3(0.2, 0.21, 0.22), 0.5);                   // frames / pillars
