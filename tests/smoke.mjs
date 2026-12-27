@@ -85,9 +85,9 @@ const imp = await ev(() => { const r = window.__rr, T = r.THREE, R = r.renderer,
   R.setRenderTarget(prev); R.setClearColor(cc, ca); t2.dispose(); basic.dispose(); cardMat.dispose(); return res; });
 check(imp.every(([up, down]) => up > 0.35 && up > down + 0.1), 'far tree cards show their trees upright, matching each tree\'s outline', JSON.stringify(imp));
 
-// grass placing: each tile looks once at which roads can reach it and whether a shore crosses it, then tests its
-// blades against those alone; it must give exactly the blades that testing every blade against everything gives,
-// in less time
+// grass placing: each tile looks once at which roads can reach it, whether a shore crosses it and which buildings
+// and building edges are near, then tests its blades against those alone (and asks each road once, with the verge's
+// margin); it must give exactly the blades that testing every blade against everything gives, in less time
 const gt = await ev(() => { const g = window.__rr.grass, spots = [[-3399, 875], [-3000, -600], [0, 0], [1200, 1800], [-1500, 2500], [2500, -1500], [-3282, 160], [500, -2500]];
   const run = (plain) => { const keep = g.tiles; g.tiles = new Map(); let h = 0, n = 0; const t0 = performance.now();
     for (const [sx, sz] of spots) for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) for (const f of [false, true]) {
@@ -315,6 +315,7 @@ check(Object.keys(K6).length === 6 && !K6.clear.drops && K6.rain.drops && K6.sto
 check(wx.wetAfter60 > 0.6 && wx.wetAfterDry === 0, 'roads get wet in a minute of rain and dry out after it stops', `wet ${wx.wetAfter60} after a minute of rain, ${wx.wetAfterDry} five minutes after`);
 check(wx.flashAfterSnap === 0, 'starting a run in a storm leaves no lightning flash from before', `flash ${wx.flashAfterSnap}`);
 check(wx.wetGrip < wx.dry * 0.92, 'a wet road holds less in a hard turn', `${wx.dry} m/s2 dry, ${wx.wetGrip} wet`);
+
 
 // streaming without stalls: a 4 km drive at 70 mph through town and woods, one simulated frame at a time, with the
 // usual per-frame budget; no frame's map work may stall the game, nothing may be left half built, and no shader may
@@ -637,6 +638,19 @@ s = await ev(() => { const W = window.__rr.world, R = W.R, TR = window.__rr.traf
       if (ts > 0.15) { bad++; if (ex.length < 3) ex.push([Math.round(c.x), Math.round(c.z), +ts.toFixed(2)]); } } });
   return { n, bad, ex }; });
 check(s.n > 500 && s.bad === 0, 'traffic on bridge decks: no tyre drops through where two decks meet', JSON.stringify(s));
+// the inside-a-building test (asked for every grass blade near a building) looks at each building once, by a call
+// number in place of a new set, and at its outline box first: it answers exactly as the plain test over the same grid
+// cells does, for points in, near and around buildings at several heights
+s = await ev(() => { const B = window.__rr.world.B; let n = 0, inside = 0, diff = 0;
+  const plain = (x, z, y) => { const C = 32, cx0 = Math.floor((x - B.x0) / C), cz0 = Math.floor((z - B.z0) / C), seen = new Set();   // the grid cell, as in buildings.js
+    for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) { const l = B.grid.get(cz * B.gw + cx); if (!l) continue;
+      for (let i = 0; i < l.length; i += 3) { const bi = l[i]; if (seen.has(bi)) continue; seen.add(bi); const b = B.list[bi];
+        if (y !== null && (y > b.base + b.h + 0.3 || (b.mh > 0.5 && y + 1.4 < b.base + b.mh))) continue; if (B.pointIn(b, x, z)) return b; } }
+    return null; };
+  for (let i = 0; i < 20000; i++) { const b = B.list[(i * 7919) % B.list.length], R = b.rings[0], k = 2 * ((i * 31) % (R.length / 2)), x = R[k] + Math.sin(i * 1.7) * 9, z = R[k + 1] + Math.cos(i * 2.3) * 9;
+    for (const y of [null, 2, 40]) { n++; const a = B.insideAny(x, z, y); if (a !== plain(x, z, y)) diff++; if (a) inside++; } }
+  return { n, inside, diff }; });
+check(s.n > 50000 && s.inside > 5000 && s.diff === 0, 'the inside-a-building test answers exactly as the plain test', JSON.stringify(s));
 // grass tufts never stand on drawn blacktop, paved medians included
 s = await ev(() => { const r = window.__rr, W = r.world, g = r.grass, R = W.R; let n = 0, bad = 0, checked = 0;
   for (const e of R.edges) { if (checked >= 40) break; const sd = []; R.sideAt(e, 0, 0.5, sd); if (sd[0] - sd[1] < 1.0 || !e.pts || e.pts.length < 4) continue; checked++;
