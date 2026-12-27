@@ -88,18 +88,18 @@ export class Buildings {
     this.seatStats = { raised, maxRaise: +maxRaise.toFixed(2), snapped, ms: Math.round(performance.now() - t0) };
     return this.seatStats;
   }
-  // the roof a building is drawn with: 1 gable, 2 hip (on near-rectangular footprints), 4 a low sloped rim with a
+  // the roof a building is drawn with: 1 gable, 2 hip (on footprints within 5% of a rectangle, so no roof hangs past a wall), 4 a low sloped rim with a
   // flat middle (houses of any other shape, so no house ends in a bare flat box), 0 flat; roofH is its rise
   roofShape(b, bi) {
     if (b._rs) return b._rs;
     const hsh = hashInt(bi, 7); let type = b.roof, ob = null, roofH = 0, inset = 0;
     if ((type === 3 || type === 1 || type === 2) && b.rings.length === 1) {
       ob = obb(b.rings[0]);
-      if (ob && b.area / ob.area > 0.78) { const sh = ob.b1 - ob.b0, lo = ob.a1 - ob.a0; roofH = Math.min(3.2, 0.42 * Math.min(sh, lo), b.h - 2.2); if (type === 3) type = hsh < 0.55 ? 1 : 2; if (roofH < 0.6) { type = 0; roofH = 0; } }
+      if (ob && b.area / ob.area > 0.95) { const sh = ob.b1 - ob.b0, lo = ob.a1 - ob.a0; roofH = Math.min(3.2, 0.42 * Math.min(sh, lo), b.h - 2.2); if (type === 3) type = hsh < 0.55 ? 1 : 2; if (roofH < 0.6) { type = 0; roofH = 0; } }
       else type = 0;
     } else type = 0;
     if (type === 0 && b.kind === 0 && b.rings.length === 1 && b.h > 3) {
-      const o = ob || obb(b.rings[0]); if (o) { inset = Math.min(1.6, 0.18 * Math.min(o.b1 - o.b0, o.a1 - o.a0)); if (inset > 0.5 && b.h - inset * 0.75 >= 2.2) { type = 4; roofH = inset * 0.75; } }
+      const o = ob || obb(b.rings[0]); if (o) { inset = Math.min(1.6, 0.18 * Math.min(o.b1 - o.b0, o.a1 - o.a0)); if (inset > 0.5 && b.h - inset * 0.75 >= 2.2 && this.insetRing(b.rings[0], inset)) { type = 4; roofH = inset * 0.75; } }   // only where the rim folds cleanly
     }
     return (b._rs = { type, ob, roofH, inset });
   }
@@ -232,8 +232,7 @@ export class Buildings {
       const y0 = b.mh > 0.5 ? b.base + b.mh : gLo, top = b.base + b.h;
       const rs = this.roofShape(b, bi); let roofType = rs.type; const ob = rs.ob, roofH = rs.roofH;
       const wallTop = top - roofH;
-      let rim = roofType === 4 ? this.insetRing(b.rings[0], rs.inset) : null;
-      if (roofType === 4 && !rim) roofType = 0;
+      const rim = roofType === 4 ? this.insetRing(b.rings[0], rs.inset) : null;
       const parapet = b.par !== undefined ? b.par : roofType === 0 && kind >= 1 && kind <= 4 && b.h > 4.5 ? 0.8 : 0;
       wallH = wallTop + parapet - b.base;
       // walls
@@ -303,28 +302,34 @@ export class Buildings {
       } else {
         const { ux, uz } = ob; let { a0, a1, b0, b1 } = ob; const ov = 0.35; a0 -= ov; a1 += ov; b0 -= ov; b1 += ov;
         const P = (a, bq, y) => [a * ux - bq * uz, y, a * uz + bq * ux];
-        const yE = wallTop - 0.05; const ctr = [b.cx, wallTop, b.cz];
+        const yE = wallTop - 0.05; const ctr = [b.cx, wallTop, b.cz]; const sc = c.clone().multiplyScalar(0.78);
         const Z6 = [0, 0, 0, 0, 0, 0];
-        const face = (pts, colr) => {
+        const face = (pts, colr, under = false) => {
           // the face's normal from all its corners (Newell), so a corner shared twice (a hip meeting in a point) can't zero it
           let nx = 0, ny = 0, nz = 0; for (let i = 0; i < pts.length; i++) { const u = pts[i], w2 = pts[(i + 1) % pts.length]; nx += (u[1] - w2[1]) * (u[2] + w2[2]); ny += (u[2] - w2[2]) * (u[0] + w2[0]); nz += (u[0] - w2[0]) * (u[1] + w2[1]); }
           const nl = Math.hypot(nx, ny, nz) || 1; let n = [nx / nl, ny / nl, nz / nl];
           const m = pts.reduce((s_, v) => [s_[0] + v[0] / pts.length, s_[1] + v[1] / pts.length, s_[2] + v[2] / pts.length], [0, 0, 0]);
-          const flip = colr === rc ? n[1] < 0 : n[0] * (m[0] - ctr[0]) + n[1] * (m[1] - ctr[1]) * 0.2 + n[2] * (m[2] - ctr[2]) < 0;   // a roof face always faces up
+          const flip = under ? n[1] > 0 : colr === rc ? n[1] < 0 : n[0] * (m[0] - ctr[0]) + n[1] * (m[1] - ctr[1]) * 0.2 + n[2] * (m[2] - ctr[2]) < 0;   // a roof face always faces up, the soffit down
           if (flip) { n = n.map((v) => -v); pts = pts.slice().reverse(); }
-          for (let i = 1; i < pts.length - 1; i++) tri(pts[0], pts[i], pts[i + 1], n, colr, Z6, kind, hsh, 1);
+          for (let i = 1; i < pts.length - 1; i++) tri(pts[0], pts[i], pts[i + 1], n, colr, Z6, kind, hsh, under ? 2 : 1);
         };
         const c0 = P(a0, b0, yE), c1 = P(a1, b0, yE), c2 = P(a1, b1, yE), c3 = P(a0, b1, yE);
+        // the eaves are closed underneath (a soffit over the whole roof, just under the wall top), so the roof sits on
+        // the walls as one solid piece: no sky or trees seen up between the eaves and the wall
+        face([c0, c1, c2, c3], sc, true);
         if ((a1 - a0) >= (b1 - b0)) {
           const bm = (b0 + b1) / 2, inset = roofType === 2 ? (b1 - b0) / 2 : 0;
           const r0 = P(a0 + inset, bm, top), r1 = P(a1 - inset, bm, top);
           face([c0, c1, r1, r0], rc); face([c2, c3, r0, r1], rc);
-          face([c1, c2, r1], roofType === 2 ? rc : c); face([c3, c0, r0], roofType === 2 ? rc : c);
+          // a gable end stands flush with the end wall, under the roof's overhang
+          if (roofType === 2) { face([c1, c2, r1], rc); face([c3, c0, r0], rc); }
+          else { const ga = a1 - ov, gb = a0 + ov; face([P(ga, b0, yE), P(ga, b1, yE), P(ga, bm, top)], c); face([P(gb, b1, yE), P(gb, b0, yE), P(gb, bm, top)], c); }
         } else {
           const am = (a0 + a1) / 2, inset = roofType === 2 ? (a1 - a0) / 2 : 0;
           const r0 = P(am, b0 + inset, top), r1 = P(am, b1 - inset, top);
           face([c0, r0, r1, c3], rc); face([c1, c2, r1, r0], rc);
-          face([c0, c1, r0], roofType === 2 ? rc : c); face([c2, c3, r1], roofType === 2 ? rc : c);
+          if (roofType === 2) { face([c0, c1, r0], rc); face([c2, c3, r1], rc); }
+          else { const gb = b0 + ov, gc = b1 - ov; face([P(a0, gb, yE), P(a1, gb, yE), P(am, gb, top)], c); face([P(a1, gc, yE), P(a0, gc, yE), P(am, gc, top)], c); }
         }
       }
     }

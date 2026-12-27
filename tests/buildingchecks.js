@@ -12,13 +12,17 @@
     for (let k = 0; k < m; k++) { const ax = R0[2 * k], az = R0[2 * k + 1], bx = R0[(2 * k + 2) % (2 * m)], bz = R0[(2 * k + 3) % (2 * m)], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2)); for (let j = 0; j < n; j++) at(ax + (bx - ax) * j / n, az + (bz - az) * j / n); }
     const bb = B.box(b); for (let x = bb[0] + 1.5; x < bb[2]; x += 3) for (let z = bb[1] + 1.5; z < bb[3]; z += 3) if (B.pointIn(b, x, z)) at(x, z);
     // the wall's floor level and top, and the roof's covered area, from the drawn shape
-    let wallH = 0, shop = false, roofA = 0, roofLo = 1e9, roofDown = 0;
-    for (let t = 0; t < I.length; t += 3) { const a = I[t], c = I[t + 1], d = I[t + 2]; if (A[4 * a + 2] > 0.5) { const ux = P[3 * c] - P[3 * a], uz = P[3 * c + 2] - P[3 * a + 2], vx = P[3 * d] - P[3 * a], vz = P[3 * d + 2] - P[3 * a + 2]; const cr = (ux * vz - uz * vx) / 2; roofA += Math.abs(cr); if (cr > 0) roofDown += cr; roofLo = Math.min(roofLo, P[3 * a + 1], P[3 * c + 1], P[3 * d + 1]); } else { wallH = A[4 * a + 3]; if (A[4 * a + 2] < -0.5) shop = true; } }
+    let wallH = 0, shop = false, roofA = 0, roofLo = 1e9, roofDown = 0, soffit = 0;
+    for (let t = 0; t < I.length; t += 3) { const a = I[t], c = I[t + 1], d = I[t + 2]; if (A[4 * a + 2] > 1.5) { const ux = P[3 * c] - P[3 * a], uz = P[3 * c + 2] - P[3 * a + 2], vx = P[3 * d] - P[3 * a], vz = P[3 * d + 2] - P[3 * a + 2]; soffit += Math.abs(ux * vz - uz * vx) / 2; } else if (A[4 * a + 2] > 0.5) { const ux = P[3 * c] - P[3 * a], uz = P[3 * c + 2] - P[3 * a + 2], vx = P[3 * d] - P[3 * a], vz = P[3 * d + 2] - P[3 * a + 2]; const cr = (ux * vz - uz * vx) / 2; roofA += Math.abs(cr); if (cr > 0) roofDown += cr; roofLo = Math.min(roofLo, P[3 * a + 1], P[3 * c + 1], P[3 * d + 1]); } else { wallH = A[4 * a + 3]; if (A[4 * a + 2] < -0.5) shop = true; } }
     g.dispose();
     const under = gmax - b.base; out.worstUnder = Math.max(out.worstUnder, under);
     if (under > 0.1) { out.floorUnder++; if (out.ex.floor.length < 6) out.ex.floor.push([bi, Math.round(b.cx), Math.round(b.cz), +under.toFixed(2)]); }
     if (under > 0.8) out.windowsUnder++;
     if (roofLo < 1e9 && gmax > roofLo) out.roofUnder++;
+    // the roof sits on the walls: its lowest edge no higher than the wall top, and a pitched roof closed underneath
+    const rsh = B.roofShape ? B.roofShape(b, bi) : null, pitched = rsh && (rsh.type === 1 || rsh.type === 2);
+    if (roofLo < 1e9 && roofLo > b.base + wallH + 0.01) { out.roofGap = (out.roofGap || 0) + 1; if ((out.ex.gap || (out.ex.gap = [])).length < 6) out.ex.gap.push([bi, Math.round(b.cx), Math.round(b.cz), +(roofLo - b.base - wallH).toFixed(2)]); }
+    if (pitched && soffit < 0.98 * b.area) { out.openEaves = (out.openEaves || 0) + 1; if ((out.ex.eaves || (out.ex.eaves = [])).length < 6) out.ex.eaves.push([bi, Math.round(b.cx), Math.round(b.cz), +(soffit / b.area).toFixed(2)]); }
     if (roofDown > 0.05 * b.area) { out.roofFacesDown = (out.roofFacesDown || 0) + 1; if ((out.ex.down || (out.ex.down = [])).length < 6) out.ex.down.push([bi, Math.round(b.cx), Math.round(b.cz), b.kind, b.h, +(roofDown / b.area).toFixed(2)]); }
     if (roofA < 0.05 * b.area) { out.noRoof++; if (out.ex.roof.length < 6) out.ex.roof.push([bi, Math.round(b.cx), Math.round(b.cz), b.kind, b.rings.length, R0.length / 2]); } else if (roofA < 0.9 * b.area) out.thinRoof++;
     // window rows as the wall shader lays them out
