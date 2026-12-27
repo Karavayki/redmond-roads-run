@@ -256,6 +256,13 @@ for (const q of ['low', 'high']) {
   check(ow.routes >= 30 && ow.hits > 100 && ow.ghostCount === 0, `off the road on ${q}, nothing stops the car where nothing is drawn`, JSON.stringify(ow));
 }
 await p.evaluate(() => window.__rr.applyQuality('auto'));
+// off the road: 30 mph at most on grass, about 10 s from 15 to 30, a smooth slowdown from 60 to 25 when coasting off
+// the road, nitro and slopes held to 30, and a moment on the verge costing little
+const ORS = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'offroadspeed.js'), 'utf8');
+const os2 = await p.evaluate(`(${ORS.slice(ORS.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(os2.t15to30.every((t) => t > 7 && t < 13) && os2.topHeld <= 30.05 && os2.topHeld > 29.4 && os2.topNitro <= 30.05 && os2.throttleFrom60 <= 30.05 && os2.throttleFrom60 > 28, 'on grass the car tops out at 30 mph (nitro too), taking about 10 s from 15 to 30', JSON.stringify(os2));
+check(os2.t60to25 > 3.5 && os2.t60to25 < 7.5 && os2.maxDecelG < 0.7 && os2.maxStepChange < 0.5 && os2.coastAfter4s < 24 && os2.coastAfter4s > 5, 'coasting off the road at 60 mph slows smoothly to 25 in a few seconds, then more gently', JSON.stringify(os2));
+check(os2.brushLoss < 2 && os2.realRoutes >= 20 && os2.realWorstMph <= 30.3 && os2.road0to60 < 4, 'a moment on the verge costs under 2 mph; on real grass, downhill or with nitro, never over 30', JSON.stringify(os2));
 const COL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'collisionchecks.js'), 'utf8');
 const co = await p.evaluate(`(${COL.slice(COL.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(co.worst <= 0.05 && co.cases.every((x) => x.hit > 0 || x.mph <= 10), 'head-on, rear-end, side and glancing hits from 10 to 90 mph: the cars never overlap by more than 5 cm', `worst ${(co.worst * 100).toFixed(1)} cm; ${co.cases.filter((x) => x.depth > 0.05).map((x) => x.k + ' ' + x.mph).join(', ') || 'none over'}`);
