@@ -853,6 +853,9 @@ check(tdc.within150 >= 10 && tdc.appearedInView <= 1 && tdc.overlaps <= 3 && tdc
 const TAC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'trafficahead.js'), 'utf8');
 const tac = await p.evaluate(`(${TAC.slice(TAC.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(tac.arterial.onOwnRoadAhead200 >= 7 && tac.residential.onOwnRoadAhead200 >= 3, 'traffic where the player sees it: many cars on the player\'s own road ahead, main road and side street', JSON.stringify(tac));
+// Lite keeps clearly more traffic than it first had (8 cars): 16, about two cars on the road ahead
+const ltc = await ev(() => { const r = window.__rr, was = r.qName || 'auto'; r.applyQuality('lite'); const n = r.traffic.max; r.applyQuality(was); return { max: n }; });
+check(ltc.max >= 16, 'Lite keeps 16 traffic cars', JSON.stringify(ltc));
 // traffic sliding over a bridge's end in rain and wet snow never dips into the road
 const BEC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'bridgeend.js'), 'utf8');
 const bec = await p.evaluate(`(${BEC.slice(BEC.indexOf('(async')).trim().replace(/;$/, '')})()`);

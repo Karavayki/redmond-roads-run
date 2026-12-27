@@ -24,8 +24,8 @@ const QUALITY = {
   med: { pr: 1, shadow: 1024, view: 1800, treeNear: 360, density: 0.75, traffic: 48, fog: 0.00048 },
   low: { pr: 0.7, shadow: 0, view: 1150, treeNear: 220, density: 0.45, traffic: 32, fog: 0.0007 },
   // for a browser drawing without a graphics chip: a small picture (at most 480 x 270, stretched to the window), a
-  // short view into thicker haze, sparse trees, no grass, few cars
-  lite: { pr: 0.5, shadow: 0, view: 700, treeNear: 110, treeFull: 0, density: 0.25, traffic: 8, fog: 0.0012, maxPx: 480 * 270, ground: 320 },
+  // short view into thicker haze, sparse trees, no grass, half the cars of Low
+  lite: { pr: 0.5, shadow: 0, view: 700, treeNear: 110, treeFull: 0, density: 0.25, traffic: 16, fog: 0.0012, maxPx: 480 * 270, ground: 320 },
 };
 
 // Can this browser draw 3D at all? Asks for WebGL 2 the way the game will, then more modestly. Chrome on Linux and
