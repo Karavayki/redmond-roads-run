@@ -101,15 +101,17 @@ export class Traffic {
   // the car's height, pitch and roll from its four wheels on the drawn surface (hint: about where it is now)
   // floor: on a bridge deck, the lowest a wheel may sit (where two decks meet at an angle a wheel can be over the gap
   // between their ends, and must not drop to the ground far below)
-  sit(c, hint, floor = -Infinity) {
+  sit(c, hint, floor = -Infinity, loose = false) {
     const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw), h = c.h || (c.h = [0, 0, 0, 0]);
     let q = 0; for (const f of [1.4, -1.4]) for (const r of [-0.8, 0.8]) {
       const x = c.x + fx * f + rx * r, z = c.z + fz * f + rz * r; let y = this.sy(x, z, hint);
       // as for the player's car: a road surface above a wheel that is not a bridge deck lifts the wheel onto it
-      const up = this.R.drawnY(x, z, hint + 6, 0, true, true); if (up !== null && up > y) y = up;
+      const up = this.R.drawnY(x, z, hint + (loose ? 1.2 : 6), 0, true, true); if (up !== null && up > y) y = up;
       h[q++] = Math.max(y, floor);
     }
     c.y = (h[0] + h[1] + h[2] + h[3]) / 4 + Math.abs(h[0] - h[1] - h[2] + h[3]) / 4 + 0.01; c.pitch = Math.asin(Math.max(-0.9, Math.min(0.9, (h[0] + h[1] - h[2] - h[3]) / (4 * 1.4)))); c.roll = Math.asin(Math.max(-0.9, Math.min(0.9, (h[1] + h[3] - h[0] - h[2]) / (4 * 0.8 * Math.cos(c.pitch)))));   // no tyre below the road, even on a twisted surface
+    { const sp = Math.sin(c.pitch) * 1.4, sr = Math.sin(c.roll) * 0.8;   // where the tilt is limited (a very steep step), lift the car so no tyre is below its surface
+      c.y = Math.max(c.y, h[0] - sp + sr + 0.01, h[1] - sp - sr + 0.01, h[2] + sp + sr + 0.01, h[3] + sp - sr + 0.01); }
   }
   place(c, snap = false, far = false) {
     const e = this.R.edges[c.ei]; const s = c.dir > 0 ? c.s : e.len - c.s;
@@ -210,7 +212,8 @@ export class Traffic {
         c.x += hit.nx * hit.depth; c.z += hit.nz * hit.depth;
         const vn = c.kvx * hit.nx + c.kvz * hit.nz;
         if (vn < 0) { c.kvx -= 1.2 * vn * hit.nx; c.kvz -= 1.2 * vn * hit.nz; c.kvx *= 0.8; c.kvz *= 0.8; c.kw += off * vn * 0.12 * Math.sign(fx * hit.nz - fz * hit.nx); }
-      }
+      }      // a sliding car is set down on every step (a few cars at most), so it never slides into a slope or off a bridge's end
+      if (Math.abs(c.kvx) + Math.abs(c.kvz) > 0.5) this.sit(c, c.y + 1.0, -Infinity, true);
     }
     // the player's car against each traffic car near it
     PA.m = S.mass; PA.I = S.mass * (S.len * S.len + S.wid * S.wid) / 12; let pushed = false;
@@ -302,8 +305,8 @@ export class Traffic {
         // in its lane facing the right way, drives off again
         c.ft += dt;
         if (Math.hypot(c.kvx, c.kvz) < 0.3 && Math.abs(c.kw) < 0.15) c.rest += dt; else c.rest = 0;
-        this.sit(c, c.y + 1.0);
-        if (c.recover) this.recoverStep(c, dt);
+        this.sit(c, c.y + 1.0, -Infinity, true);   // a loose car steps at most about a metre up, like the player's car
+        if (c.recover) { this.recoverStep(c, dt); this.sit(c, c.y + 1.0, -Infinity, true); }   // set down again where the turn moved it
         else if (c.rest > 1.5 && !this.rejoin(c) && (c.spun || c.rest > 6)) this.startRecover(c);   // facing the wrong way: turn back into the lane
       } else {
         // slow down behind the player or another car; on a slippery road drivers go a little slower, keep longer gaps
