@@ -248,6 +248,14 @@ check(bl.n > 40000 && bl.floorUnder === 0 && bl.windowsUnder === 0 && bl.roofUnd
 check(bl.noRoof === 0 && !bl.roofFacesDown, 'every building has a roof, and every roof face faces up', JSON.stringify({ none: bl.noRoof, down: bl.roofFacesDown || 0, ex: bl.ex.roof }));
 check(bl.windowed > 30000 && bl.cutRow === 0, 'walls end on whole storeys: no window row cut short at the top', JSON.stringify({ windowed: bl.windowed, cut: bl.cutRow, ex: bl.ex.cut }));
 check(bl.housePairs > 1000 && bl.sameColour < bl.housePairs * 0.01, 'next-door houses differ in colour', JSON.stringify({ pairs: bl.housePairs, same: bl.sameColour }));
+// "glass walls": long off-road drives on Low and High; whatever stops the car is drawn right there
+const ORW = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'offroadwalls.js'), 'utf8');
+for (const q of ['low', 'high']) {
+  await p.evaluate((qq) => window.__rr.applyQuality(qq), q);
+  const ow = await p.evaluate(`(${ORW.slice(ORW.indexOf('(async')).trim().replace(/;$/, '')})()`);
+  check(ow.routes >= 30 && ow.hits > 100 && ow.ghostCount === 0, `off the road on ${q}, nothing stops the car where nothing is drawn`, JSON.stringify(ow));
+}
+await p.evaluate(() => window.__rr.applyQuality('auto'));
 const COL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'collisionchecks.js'), 'utf8');
 const co = await p.evaluate(`(${COL.slice(COL.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(co.worst <= 0.05 && co.cases.every((x) => x.hit > 0 || x.mph <= 10), 'head-on, rear-end, side and glancing hits from 10 to 90 mph: the cars never overlap by more than 5 cm', `worst ${(co.worst * 100).toFixed(1)} cm; ${co.cases.filter((x) => x.depth > 0.05).map((x) => x.k + ' ' + x.mph).join(', ') || 'none over'}`);

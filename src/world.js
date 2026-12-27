@@ -10,6 +10,8 @@ import { buildSkyMap } from './skylight.js';
 import { Props } from './props.js';
 import { Sidewalks, sidewalkMaterial } from './sidewalks.js';
 import { U, hashInt } from './shared.js';
+// each tree's fixed lot in [0, 1): a lighter level draws the trees whose lot is under its share
+const treeLot = (x, z) => hashInt(Math.round(x * 4) + 7919, Math.round(z * 4) - 104729);
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const CH = 64;   // terrain cells per chunk (512 m)
@@ -45,7 +47,7 @@ export class World {
       bridge: new THREE.MeshLambertMaterial({ color: 0x9a9890 }), building: buildingMaterial(), water: waterMaterial(), sidewalk: sidewalkMaterial() };
     this.mats.building.shadowSide = THREE.BackSide;   // closed meshes: no self-shadow acne
     this.kit = new TreeKit(); this.treeDetail = 0; this.treeVer = 0; this.treeShadows = new TreeShadows(scene, this.kit);
-    const t = D.meta.terrain; this.cw = Math.ceil((t.nx - 1) / CH); this.chh = Math.ceil((t.nz - 1) / CH);
+    const t = D.meta.terrain; this.terrainInfo = t; this.cw = Math.ceil((t.nx - 1) / CH); this.chh = Math.ceil((t.nz - 1) / CH);
     this.chunks = [];
     for (let ci = 0; ci < this.chh; ci++) for (let cj = 0; cj < this.cw; cj++) {
       const x0c = t.x0 + cj * CH * t.cell, z0c = t.z0 + ci * CH * t.cell;
@@ -197,6 +199,16 @@ export class World {
     if (c.propsIn) this.props.forget(c.props);
     c.nearMeshes = []; c.nearSteps = null; c.nearBuilt = false; c.propsIn = false;
   }
+  // the share of trees drawn at a detail; which ones is fixed by each tree's place (treeLot), so collisions can ask too
+  treeKeep(lod) { return lod === 0 ? this.treeDensity : lod === 1 ? this.treeDensity * 0.85 : lod === 2 ? this.treeDensity * 0.7 : 0; }
+  // is the trunk at (x, z) drawn now? Only drawn trunks stop the car: no wall where nothing is seen
+  treeDrawn(x, z) {
+    const t = this.terrainInfo, CHc = CH * t.cell;
+    const cj = Math.floor((x - t.x0 + 0.5 * t.cell) / CHc), ci = Math.floor((z - t.z0 + 0.5 * t.cell) / CHc);
+    if (cj < 0 || ci < 0 || cj >= this.cw || ci >= this.chh) return false;
+    const c = this.chunks[ci * this.cw + cj]; if (!c || !c.built || !(c.treeLod >= 0)) return false;
+    const keep = this.treeKeep(c.treeLod); return keep >= 0.99 || treeLot(x, z) < keep;
+  }
   buildTrees(c, lod) { this.buildTreesStep(c, lod, Infinity); }
   // a chunk's trees at a new detail, built a slice at a time; the old ones stay until the new ones are complete
   buildTreesStep(c, lod, deadline) {
@@ -205,8 +217,8 @@ export class World {
       if (!c.treeList) { const st = c.treeGen || (c.treeGen = {}); if (!this.trees.chunkTreesStep(st, c.ci * CH, c.cj * CH, CH, deadline)) return false; c.treeList = st.out; c.treeGen = null; if (performance.now() > deadline) return false; }
       if (!c.treeJob) {
         let list = c.treeList;
-        const keep = lod === 0 ? this.treeDensity : lod === 1 ? this.treeDensity * 0.85 : this.treeDensity * 0.7;
-        if (keep < 0.99) { list = []; for (let i = 0; i < c.treeList.length; i += 4) if (((i >> 2) * 0.618034) % 1 < keep) list.push(c.treeList[i], c.treeList[i + 1], c.treeList[i + 2], c.treeList[i + 3]); }
+        const keep = this.treeKeep(lod);
+        if (keep < 0.99) { list = []; for (let i = 0; i < c.treeList.length; i += 4) if (treeLot(c.treeList[i], c.treeList[i + 1]) < keep) list.push(c.treeList[i], c.treeList[i + 1], c.treeList[i + 2], c.treeList[i + 3]); }
         c.treeJob = treeBuilder(list, this.kit, lod, this.T, hashInt);
       }
       if (!c.treeJob.step(deadline)) return false;
