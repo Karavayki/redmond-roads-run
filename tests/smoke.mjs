@@ -783,7 +783,7 @@ s = await ev(() => { const W = window.__rr.world, R = W.R, TR = window.__rr.traf
 check(s.n > 500 && s.bad === 0, 'traffic on bridge decks: no tyre drops through where two decks meet', JSON.stringify(s));
 // cars far from the player (over 300 m) settle on their wheels every fourth frame and follow their slope in
 // between: they stay within a few centimetres of where a full settle puts them, cars nearer settle every frame, and
-// the settling is done less often
+// the settling is done less often (by less than it was: cars out of sight are now taken away past 360 m, so fewer are far)
 s = await ev(() => { const r = window.__rr, TR = r.traffic, car = r.car; const sit0 = TR.sit; let sits = 0, frames = 0, far = 0, near = 0, worstFar = 0, worstNear = 0;
   TR.sit = function (...a) { sits++; return sit0.apply(this, a); };
   const run = (exact) => { car.place(-2620, 330, 0); car.vx = car.vz = 0; TR.clear(); TR.exact = true; TR.fill(car.x, car.z); r.sim(0.5, {}); TR.exact = exact; sits = 0; frames = 0;
@@ -793,7 +793,7 @@ s = await ev(() => { const r = window.__rr, TR = r.traffic, car = r.car; const s
     return sits / frames; };
   const every = run(true), fewer = run(false); TR.sit = sit0; TR.exact = false;
   return { cars: TR.cars.length, every: +every.toFixed(1), fewer: +fewer.toFixed(1), far, near, worstFar: +worstFar.toFixed(3), worstNear: +worstNear.toFixed(3) }; });
-check(s.far > 100 && s.near > 20 && s.worstFar < 0.12 && s.worstNear < 0.02 && s.fewer < s.every * 0.85, 'far traffic settles on its wheels less often and stays on the road; near traffic settles every frame', JSON.stringify(s));
+check(s.far > 100 && s.near > 20 && s.worstFar < 0.12 && s.worstNear < 0.02 && s.fewer < s.every * 0.9, 'far traffic settles on its wheels less often and stays on the road; near traffic settles every frame', JSON.stringify(s));
 // the inside-a-building test (asked for every grass blade near a building) looks at each building once, by a call
 // number in place of a new set, and at its outline box first: it answers exactly as the plain test over the same grid
 // cells does, for points in, near and around buildings at several heights
