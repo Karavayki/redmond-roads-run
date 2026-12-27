@@ -502,7 +502,7 @@ await p.setViewportSize({ width: 960, height: 540 }); await p.waitForTimeout(300
 const gp = await ev(() => { const r = window.__rr; r.applyQuality('auto'); document.querySelector('#gpu').textContent = ''; r.showGpu(); return { t: document.querySelector('#gpu').textContent, soft: r.softGL, name: r.glName }; });   // what the pause screen shows
 check(gp.t.includes('Drawing with:') && gp.t.includes(gp.name) && (!gp.soft || gp.t.includes('graphics acceleration')), 'the pause screen names the graphics chip, with a hint when the browser draws without one', gp.t.slice(0, 160));
 let s = await ev(() => { const g = window.__rr.game; return { st: window.__rr.state, t: g.time, offers: g.offers.length, onRoad: window.__rr.world.ground(window.__rr.car.x, window.__rr.car.z, window.__rr.car.y).onRoad }; });
-check(s.st === 'play' && s.t === 120 && s.offers >= 1 && s.onRoad, 'a Rush hour run starts on a street with a 2:00 clock and order offers');
+check(s.st === 'play' && s.t === 120 && s.offers >= 1 && s.onRoad, 'a Rush hour run starts on a street with a 2:00 clock and order offers', JSON.stringify(s));
 const life = await ev(() => { const r = window.__rr, k = r.world.SW.kinds; let sw = 0; for (const v of k) if (v === 0) sw++; return { sw, paths: k.length - sw, cars: r.traffic.cars.length }; });
 check(life.sw > 1000 && life.paths > 1000 && life.cars > 5, 'sidewalks, paths and traffic are in the city', `${life.sw} sidewalk lines, ${life.paths} paths, ${life.cars} cars`);
 
