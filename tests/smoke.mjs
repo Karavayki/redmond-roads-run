@@ -439,7 +439,7 @@ check(wg.trafficSpin.spun && wg.trafficSpin.backInLane && wg.snowRun.stuckCarSte
 // every key but the arrows on screen with its state; each key changes its own label and cycles back
 const KEYC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'keychecks.js'), 'utf8');
 const kc = await p.evaluate(`(${KEYC.slice(KEYC.indexOf('(async')).trim().replace(/;$/, '')})()`);
-check(kc.panels && kc.wasd === 4 && ['Space', 'ShiftLeft', 'KeyH', 'KeyR', 'KeyC', 'KeyZ', 'KeyT', 'KeyE', 'KeyL', 'KeyM', 'KeyG', 'KeyV', 'KeyU', 'KeyX', 'KeyI', 'KeyP'].every((k) => kc.listed.includes(k)), 'every key but the arrows is shown on screen (W A S D as the arrows\' stand-ins)', JSON.stringify({ listed: kc.listed, wasd: kc.wasd }));
+check(kc.panels && kc.wasd && ['Space', 'ShiftLeft', 'KeyH', 'KeyR', 'KeyC', 'KeyZ', 'KeyT', 'KeyE', 'KeyL', 'KeyM', 'KeyG', 'KeyV', 'KeyU', 'KeyX', 'KeyI', 'KeyP'].every((k) => kc.listed.includes(k)), 'every key but the arrows is shown on screen with a word beside it (W A S D as the arrows\' stand-ins)', JSON.stringify({ listed: kc.listed, wasd: kc.wasd }));
 check(Object.values(kc.changed).every(([a, b]) => a && b && a !== b) && Object.values(kc.back).every(Boolean), 'each key with a state changes its label when pressed, and cycles back to where it started', JSON.stringify({ changed: kc.changed, back: kc.back }));
 check(kc.graphicsWorstMs < 20000, 'a full turn of the graphics levels mid-drive holds the game under 20 s here (this machine is about 4 times slower than a laptop; the worst level change is measured)', `longest frame ${kc.graphicsWorstMs} ms`);
 const MAPC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'mapchecks.js'), 'utf8');

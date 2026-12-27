@@ -5,7 +5,7 @@
   const frames = (n) => new Promise((f) => { let k = 0; const t = () => { if (++k >= n) f(); else requestAnimationFrame(t); }; requestAnimationFrame(t); });
   const press = async (code) => { window.dispatchEvent(new KeyboardEvent('keydown', { code })); await frames(2); window.dispatchEvent(new KeyboardEvent('keyup', { code })); await frames(2); };
   const txt = (code) => { const o = K.rows.get(code); return o && o.v ? o.v.textContent : null; };
-  const out = { rows: K.rows.size, listed: [...K.rows.keys()], changed: {}, back: {}, panels: !!document.querySelector('#keysl .kg') && !!document.querySelector('#keysr .kg'), wasd: document.querySelectorAll('#keysl .wasd .k').length };
+  const out = { rows: K.rows.size, listed: [...K.rows.keys()], changed: {}, back: {}, panels: !!document.querySelector('#keysl .kg') && !!document.querySelector('#keysr .kg'), wasd: ['KeyW', 'KeyS', 'KeyA'].every((k) => K.rows.has(k)) && /arrow/.test(document.querySelector('#keysl').textContent) };
   const cycles = { KeyC: 3, KeyZ: 3, KeyE: 8, KeyL: 4, KeyM: 2, KeyV: 5, KeyU: 2, KeyX: 3, KeyI: 2 };
   for (const [code, n] of Object.entries(cycles)) { await frames(2); const a = txt(code); await press(code); await frames(2); const b = txt(code); out.changed[code] = [a, b]; for (let i = 1; i < n; i++) await press(code); await frames(2); out.back[code] = txt(code) === a; }
   { const a = txt('KeyT'); await press('KeyT'); await frames(3); out.changed.KeyT = [a, txt('KeyT')]; }

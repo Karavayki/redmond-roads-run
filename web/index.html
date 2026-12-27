@@ -77,25 +77,19 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
 #br { position: absolute; right: 22px; bottom: 18px; text-align: right; }
 /* every key but the arrows, always on screen with what it does and its state now: driving and view on the left above
    the map, world and settings on the right above the speed */
-.keys-hud { position: absolute; display: flex; flex-direction: column; gap: 7px; font-size: 12px; line-height: 1; color: #eef3f8; text-shadow: 0 1px 3px #000c; }
-#keysl { left: 16px; bottom: calc(max(130px, min(20vh, max(140px, 20vh))) + 30px); }
-#keysr { right: 16px; bottom: 112px; align-items: flex-end; }
-.kg { background: #0b1118a8; backdrop-filter: blur(3px); border: 1px solid #ffffff14; border-radius: 9px; padding: 6px 8px 5px; display: flex; flex-direction: column; gap: 4px; min-width: 150px; }
-.kg h6 { margin: 0 0 1px; font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; opacity: .5; }
+.keys-hud { position: absolute; display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; line-height: 1; color: #eef3f8; text-shadow: 0 1px 3px #000c; }
+#keysl { left: 12px; bottom: calc(max(130px, min(20vh, max(140px, 20vh))) + 26px); }
+#keysr { right: 12px; bottom: 108px; align-items: flex-end; }
+.kg { background: #0b1118a0; backdrop-filter: blur(3px); border: 1px solid #ffffff12; border-radius: 8px; padding: 5px 7px 4px; display: flex; flex-direction: column; gap: 3px; }
+.kg h6 { margin: 0; font-size: 8.5px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; opacity: .45; }
 .kg.quiet { opacity: .78; }
-.kr { display: flex; align-items: center; gap: 7px; white-space: nowrap; transition: background .25s; border-radius: 5px; padding: 1px 2px; }
+.kr { display: flex; align-items: center; gap: 3px; white-space: nowrap; transition: background .25s; border-radius: 4px; padding: 0 2px; }
 .kr.hit { background: #7cd8ff38; }
-.kr.dim { opacity: .4; }
-.kr .k { display: inline-flex; min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box; align-items: center; justify-content: center; border-radius: 4px; background: #ffffff22; border: 1px solid #ffffff38; border-bottom-width: 2px; font-size: 10.5px; font-weight: 800; }
-.kr .l { opacity: .85; }
-.kr .v { margin-left: auto; padding-left: 8px; font-weight: 800; color: #9fe0ff; font-variant-numeric: tabular-nums; }
-.wasd { display: grid; grid-template-columns: repeat(3, 19px); grid-template-rows: 19px 19px; gap: 2px; margin-right: 4px; }
-.wasd .k { min-width: 19px; height: 19px; } .wasd .k:nth-child(1) { grid-area: 1 / 2; } .wasd .k:nth-child(2) { grid-area: 2 / 1; } .wasd .k:nth-child(3) { grid-area: 2 / 2; } .wasd .k:nth-child(4) { grid-area: 2 / 3; }
-.kr.drive { align-items: center; } .kr.drive .l { line-height: 1.3; font-size: 11px; }
-.kr .short { display: none; }
-@media (max-width: 1000px) { .kr .long { display: none; } .kr .short { display: inline; } .kg { min-width: 0; } .kr .v { padding-left: 6px; } }
-@media (max-height: 640px), (max-width: 900px) { .keys-hud { font-size: 10.5px; gap: 4px; } .kg { padding: 4px 6px; gap: 2px; } .kr .k { height: 15px; min-width: 15px; font-size: 9.5px; } .wasd { grid-template-columns: repeat(3, 16px); grid-template-rows: 16px 16px; } .wasd .k { min-width: 16px; height: 16px; } }
-@media (max-height: 520px) { .kg h6 { display: none; } .kr { padding: 0 2px; } }
+.kr .k { display: inline-flex; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; align-items: center; justify-content: center; border-radius: 3px; background: #ffffff22; border: 1px solid #ffffff38; border-bottom-width: 2px; font-size: 9.5px; font-weight: 700; }
+.kr .l { opacity: .85; margin-left: 3px; }
+.kr .v { margin-left: auto; padding-left: 7px; font-weight: 800; color: #9fe0ff; font-variant-numeric: tabular-nums; }
+.kn { font-size: 9.5px; opacity: .5; padding: 0 2px; }
+@media (max-height: 640px), (max-width: 1000px) { .keys-hud { font-size: 10px; gap: 3px; } .kg { padding: 3px 5px; gap: 2px; } .kr .k { height: 13px; min-width: 13px; font-size: 8.5px; } .kg h6 { display: none; } .kn { font-size: 8.5px; } }
 @media (pointer: coarse) { .keys-hud { display: none; } }
 #speed { font-size: 56px; font-weight: 900; font-style: italic; line-height: .9; font-variant-numeric: tabular-nums; text-shadow: 0 3px 12px #000a; }
 #unit { font-size: 14px; opacity: .8; margin-left: 4px; }

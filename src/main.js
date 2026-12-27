@@ -442,18 +442,20 @@ async function boot() {
   const keysHud = (() => {
     const L = $('#keysl'), R = $('#keysr'), rows = new Map();
     const group = (el, title, quiet) => { const g = document.createElement('div'); g.className = 'kg' + (quiet ? ' quiet' : ''); g.innerHTML = `<h6>${title}</h6>`; el.appendChild(g); return g; };
-    const row = (g, code, key, label, value) => { const r = document.createElement('div'); r.className = 'kr'; r.innerHTML = `<span class="k">${key}</span><span class="l">${label}</span>` + (value ? '<span class="v"></span>' : ''); g.appendChild(r); rows.set(code, { r, v: r.querySelector('.v'), value, last: null }); };
+    const row = (g, code, key, label, value) => { const r = document.createElement('div'); r.className = 'kr'; r.innerHTML = [].concat(key).map((k) => `<span class="k">${k}</span>`).join('') + `<span class="l">${label}</span>` + (value ? '<span class="v"></span>' : ''); g.appendChild(r); rows.set(code, { r, v: r.querySelector('.v'), value, last: null }); return r; };
     const d = group(L, 'Drive');
-    { const r = document.createElement('div'); r.className = 'kr drive'; r.innerHTML = '<span class="wasd"><span class="k">W</span><span class="k">A</span><span class="k">S</span><span class="k">D</span></span><span class="l long">W forward · S brake, reverse<br>A D steer · or the arrow keys</span><span class="l short">Drive<br>or arrows</span>'; d.appendChild(r); }
+    // a word beside each key (the arrow keys do the same as W A S D)
+    row(d, 'KeyW', 'W', 'Forward'); row(d, 'KeyS', 'S', 'Brake, back'); row(d, 'KeyA', ['A', 'D'], 'Steer');
+    { const n = document.createElement('div'); n.className = 'kn'; n.textContent = 'or the arrow keys'; d.appendChild(n); }
     row(d, 'Space', 'Space', 'Drift'); row(d, 'ShiftLeft', 'Shift', 'Nitro'); row(d, 'KeyH', 'H', 'Horn'); row(d, 'KeyR', 'R', 'Back to road');
     const vw = group(L, 'View');
-    row(vw, 'KeyC', 'C', 'Camera', () => CAM_LABEL[camMode]); row(vw, 'KeyZ', 'Z', 'Map (or click it)', () => MAP_LABEL[hud.mapZoom | 0]);
+    row(vw, 'KeyC', 'C', 'Camera', () => CAM_LABEL[camMode]); row(vw, 'KeyZ', 'Z', 'Map, or click it', () => MAP_LABEL[hud.mapZoom | 0]);
     const wd = group(R, 'World');
-    row(wd, 'KeyT', 'T', 'Time of day', () => clock(sky.hour)); row(wd, 'KeyE', 'E', 'Weather', () => (weatherName === 'changing' ? 'Changing' : WEATHER[weatherName].name)); row(wd, 'KeyL', 'L', 'Headlights', () => LIGHTS_LABEL[lightsName]);
+    row(wd, 'KeyT', 'T', 'Time', () => clock(sky.hour)); row(wd, 'KeyE', 'E', 'Weather', () => (weatherName === 'changing' ? 'Changing' : WEATHER[weatherName].name)); row(wd, 'KeyL', 'L', 'Headlights', () => LIGHTS_LABEL[lightsName]);
     const st = group(R, 'Settings', true);
     row(st, 'KeyM', 'M', 'Sound', () => (audio.muted ? 'Off' : 'On')); row(st, 'KeyG', 'G', 'Graphics', () => (qName === 'auto' ? 'Auto' : qName[0].toUpperCase() + qName.slice(1)));
     row(st, 'KeyV', 'V', 'Resolution', () => RES[resName][1].replace(' (up to 1080p)', '')); row(st, 'KeyU', 'U', 'Units', () => hud.units);
-    row(st, 'KeyX', 'X', 'Steering help', () => ASSIST_LABEL[assistName]); row(st, 'KeyI', 'I', 'Driving aids', () => (aidsOn ? 'On' : 'Off')); row(st, 'KeyP', 'Esc', 'Pause');
+    row(st, 'KeyX', 'X', 'Steer help', () => ASSIST_LABEL[assistName]); row(st, 'KeyI', 'I', 'Driving aids', () => (aidsOn ? 'On' : 'Off')); row(st, 'KeyP', 'Esc', 'Pause');
     return {
       update() { for (const o of rows.values()) if (o.value) { const t = o.value(); if (t !== o.last) { o.v.textContent = t; o.last = t; } } },
       hit(code) { const o = rows.get(code === 'ShiftRight' ? 'ShiftLeft' : code); if (!o) return; o.r.classList.remove('hit'); void o.r.offsetWidth; o.r.classList.add('hit'); clearTimeout(o.t); o.t = setTimeout(() => o.r.classList.remove('hit'), 650); },
