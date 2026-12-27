@@ -414,7 +414,7 @@ async function boot() {
     try { await audio.init('sfx/'); audio.resume(); } finally { starting = false; }
     save.car = spec.id; game.persist();
     menu.classList.remove('show'); over.classList.remove('show'); pause.classList.remove('show'); $('#hud').classList.remove('hidden');
-    if (weatherName === 'changing') weather.pick(); weather.snap(); car.wet = weather.wet;
+    if (weatherName === 'changing') weather.pick(); weather.snap(); car.wet = traffic.wet = weather.wet; car.snow = traffic.snow = weather.slushR;
     warmShaders();
     traffic.clear(); game.start(mode, car); traffic.fill(car.x, car.z); camYaw = car.yaw; camPos.set(car.x, car.y + 5, car.z);
     for (let i = 0; i < 3; i++) world.update(car.x, car.z, 40);
@@ -528,7 +528,7 @@ async function boot() {
     } else if (state === 'pause') { if (input.was('Escape') || input.was('KeyP')) togglePause(); }
     world.props.update(dt);
     updateCamera(dt, state === 'menu');
-    weather.update(dt, camera, sky, audio, state === 'play'); car.wet = weather.wet;
+    weather.update(dt, camera, sky, audio, state === 'play'); car.wet = traffic.wet = weather.wet; car.snow = traffic.snow = weather.slushR; weather.funi.uPx.value = renderer.domElement.height;
     env();
     world.update(camera.position.x, camera.position.z, 5);
     grass.update(camera.position.x, camera.position.z);

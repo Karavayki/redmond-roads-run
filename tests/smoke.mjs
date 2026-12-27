@@ -426,6 +426,12 @@ const LOWC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pat
 const lf = await p.evaluate(`(${LOWC.slice(LOWC.indexOf('(async')).trim().replace(/;$/, '')})()`);
 const lfSh = await p.evaluate(() => { const r = window.__rr, gl = r.renderer.getContext(), progs = r.renderer.info.programs || []; return progs.some((pr) => { const sh = gl.getAttachedShaders(pr.program) || []; return sh.some((x) => /gCell/.test(gl.getShaderSource(x) || '')); }); });
 check(lf.housesWithLowerFloors > 2000 && lf.belowWallOrGroundOverSill === 0 && lfSh, 'houses on steep ground have lower floors on the downhill side, every window 40 cm clear of the ground along its width', JSON.stringify({ ...lf, shader: lfSh }));
+// rain and wet snow: much less grip, longer stops, spin-outs from hard braking (ours and traffic), and no stuck cars
+const WETC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'wetgrip.js'), 'utf8');
+const wg = await p.evaluate(`(${WETC.slice(WETC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(wg.stop.rain > wg.stop.dry * 1.4 && wg.stop.snow > wg.stop.rain * 1.4 && wg.stop.snowNoAids > wg.stop.snow && wg.corner.rain < wg.corner.dry * 0.75 && wg.corner.snow < wg.corner.rain * 0.75 && wg.corner.snowNoAids < wg.corner.dryNoAids * 0.5, 'rain and wet snow: longer stops and less cornering grip, with the aids on and off', JSON.stringify({ stop: wg.stop, corner: wg.corner }));
+check(wg.spins.dry === 0 && wg.spins.rain > 0.02 && wg.spins.snow > wg.spins.rain * 2 && wg.catch.caught >= 18 && wg.full.turned === 10 && wg.full.stopped === 10 && wg.full.drove === 10 && wg.full.helpStepsDuringSpin === 0, 'hard braking spins the car out: never dry, now and then in rain, often in snow; caught when steered against, otherwise it spins to a stop and drives on, and the steering help never undoes it', JSON.stringify({ spins: wg.spins, catch: wg.catch, full: wg.full }));
+check(wg.trafficSpin.spun && wg.trafficSpin.backInLane && wg.snowRun.stuckCarSteps === 0 && wg.snowRun.mostLooseAtOnce <= 8, 'traffic spins when it must brake hard in snow, turns back into its lane, and a long run in snow leaves no car stuck', JSON.stringify({ trafficSpin: wg.trafficSpin, snowRun: wg.snowRun }));
 // every key but the arrows on screen with its state; each key changes its own label and cycles back
 const KEYC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'keychecks.js'), 'utf8');
 const kc = await p.evaluate(`(${KEYC.slice(KEYC.indexOf('(async')).trim().replace(/;$/, '')})()`);

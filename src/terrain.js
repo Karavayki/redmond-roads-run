@@ -79,7 +79,7 @@ export class Terrain {
 
 export function groundMaterial(landTex) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  return patch(m, { sky: 1,
+  return patch(m, { sky: 1, snow: 1,
     // clumps of grass and small hollows of soil: a few centimetres, felt in the light
     bump: 'return 0.05 * vnoise(p * 1.6) + 0.025 * vnoise(p * 5.5) + 0.012 * vnoise(p * 17.0);',
     uniforms: { uLand: { value: landTex } },

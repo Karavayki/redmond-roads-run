@@ -29,6 +29,7 @@ const COLS = [0xd8d8d8, 0x1c1c20, 0x8a9098, 0x6a1a1a, 0x1e3a6a, 0xf0f0f0, 0x4050
 export class Traffic {
   constructor(scene, roads, terrain, max) {
     this.R = roads; this.T = terrain; this.scene = scene; this.max = max; this.cars = [];
+    this.wet = 0; this.snow = 0; this.spins = 0; this.recovered = 0; this.spinning = 0; this.clock = 0; this.rand = Math.random;   // set from the weather; rand swapped in tests
     this.mesh = new THREE.InstancedMesh(carGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.15 }), 80);
     this.mesh.count = 0; this.mesh.castShadow = true; this.mesh.frustumCulled = false; scene.add(this.mesh);
     const lg = new THREE.BufferGeometry(); this.lpos = new Float32Array(80 * 4 * 3); this.lcol = new Float32Array(80 * 4 * 3);
@@ -147,10 +148,13 @@ export class Traffic {
     for (const c of cars) {
       if (!c.free) { const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw); c.x += fx * c.v * dt; c.z += fz * c.v * dt; continue; }
       const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw); let vf = c.kvx * fx + c.kvz * fz, vl = c.kvx * fz - c.kvz * fx;
-      vf -= Math.sign(vf) * Math.min(Math.abs(vf), 4.5 * dt);    // the driver brakes
-      vl -= Math.sign(vl) * Math.min(Math.abs(vl), 8 * dt);      // tyres sliding sideways
+      const muW = 1 - 0.4 * this.wet - 0.25 * this.snow;
+      const mk = Math.pow(muW, 0.9);
+      vf -= Math.sign(vf) * Math.min(Math.abs(vf), (c.spun ? 9 : 4.5) * mk * dt);    // the driver brakes (hard, once it has spun)
+      vl -= Math.sign(vl) * Math.min(Math.abs(vl), (c.spun ? 12 : 8) * mk * dt);      // tyres sliding sideways (less on a slippery road)
       c.kvx = fx * vf + fz * vl; c.kvz = fz * vf - fx * vl;
-      c.kw -= Math.sign(c.kw) * Math.min(Math.abs(c.kw), 3 * dt); c.kw *= Math.exp(-dt * 1.5);
+      if (c.spun) { const sp = Math.hypot(c.kvx, c.kvz); c.kw = Math.sign(c.kw) * Math.min(Math.abs(c.kw), sp * 0.16); }   // a spinning car keeps turning while it slides
+      else { c.kw -= Math.sign(c.kw) * Math.min(Math.abs(c.kw), 3 * dt); c.kw *= Math.exp(-dt * 1.5); }
       { const sp = Math.hypot(c.kvx, c.kvz); if (sp > V75) { c.kvx *= V75 / sp; c.kvz *= V75 / sp; } }   // no car goes past 75 mph, even knocked
       c.x += c.kvx * dt; c.z += c.kvz * dt; c.yaw += c.kw * dt;
       // knocked cars bounce off buildings and never end up inside one
@@ -204,8 +208,35 @@ export class Traffic {
     }
     return false;
   }
+  // how slippery the road is (0 dry, about 0.3 fully wet, about 0.6 in wet snow), from wet and snow set by the weather
+  slick() { const mu = 1 - 0.4 * this.wet - 0.25 * this.snow; return Math.max(0, 0.85 - mu) / 0.85; }
+  // a driving car spins: it carries on as a loose body, turning, its tyres barely holding sideways, until it stops
+  spinOut(c) {
+    const dir = this.rand() < 0.5 ? -1 : 1; c.free = true; c.ft = 0; c.rest = 0; c.spun = true; c.spunAt = this.clock; this.spins++;
+    c.kvx = -Math.sin(c.yaw) * c.v; c.kvz = -Math.cos(c.yaw) * c.v; c.kw = dir * (1.6 + 0.8 * this.rand());
+  }
+  // a car that stopped facing the wrong way (after a spin, or knocked and left there): the driver turns it back into
+  // its lane over about two seconds, then drives off
+  startRecover(c) {
+    const n = this.R.nearest(c.x, c.z, 40, (e) => e.code <= 5 && e.len > 25); if (!n) { c.rest = 0; return; }
+    let best = null;
+    for (const dir of [1, -1]) {
+      if (dir < 0 && n.e.oneway) continue;
+      const t = Object.assign({}, c, { ei: n.ei, dir, s: dir > 0 ? n.s : n.e.len - n.s, h: [0, 0, 0, 0] }); this.place(t, true);
+      let dy = t.yaw - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      if (!best || Math.abs(dy) < Math.abs(best.dy)) best = { t, dy, dir };
+    }
+    if (!best) { c.rest = 0; return; }
+    c.recover = { t: 0, x0: c.x, z0: c.z, y0: c.yaw, dy: best.dy, tx: best.t.x, tz: best.t.z, ei: n.ei, dir: best.dir, s: best.t.s, len: 1.2 + 1.2 * Math.abs(best.dy) / Math.PI };
+  }
+  recoverStep(c, dt) {
+    const R = c.recover; R.t += dt; const k = Math.min(1, R.t / R.len), e = k * k * (3 - 2 * k);
+    c.x = R.x0 + (R.tx - R.x0) * e; c.z = R.z0 + (R.tz - R.z0) * e; c.yaw = R.y0 + R.dy * e; c.kvx = c.kvz = c.kw = 0;
+    if (k >= 1) { c.ei = R.ei; c.dir = R.dir; c.s = R.s; c.free = false; c.recover = null; c.spun = false; c.sx = undefined; c.v = 0; c.rest = 0; c.vt = Math.max(9, this.R.edges[R.ei].mph * 0.447 * 0.9); this.recovered++; }
+  }
   update(dt, player, events) {
-    const px = player.x, pz = player.z;
+    const px = player.x, pz = player.z; this.clock = (this.clock || 0) + dt;
+    this.spinning = 0; for (const c of this.cars) if (c.free && c.spun) this.spinning++;
     this.spawnTimer -= dt;
     if (this.cars.length < this.max && this.spawnTimer <= 0) { this.trySpawn(px, pz, this.cars.length < this.max * 0.4); this.spawnTimer = 0.15; }
     const pfx = -Math.sin(player.yaw), pfz = -Math.cos(player.yaw);
@@ -222,16 +253,25 @@ export class Traffic {
         c.ft += dt;
         if (Math.hypot(c.kvx, c.kvz) < 0.3 && Math.abs(c.kw) < 0.15) c.rest += dt; else c.rest = 0;
         this.sit(c, c.y + 1.0);
-        if (c.rest > 1.5) this.rejoin(c);
+        if (c.recover) this.recoverStep(c, dt);
+        else if (c.rest > 1.5 && !this.rejoin(c) && (c.spun || c.rest > 6)) this.startRecover(c);   // facing the wrong way: turn back into the lane
       } else {
-        // slow down behind the player or another car
-        let vt = c.vt;
+        // slow down behind the player or another car; on a slippery road drivers go a little slower, keep longer gaps
+        // and start braking further back, and the brakes stop them less hard
+        const sl = this.slick(), muW = 1 - 0.4 * this.wet - 0.25 * this.snow;
+        let vt = c.vt * (1 - 0.12 * this.wet - 0.15 * this.snow);
         const e = this.R.edges[c.ei];
-        const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw);
+        const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), gap = 6 + 6 * sl, look = 1 + 0.9 * sl;
         const ax = px - c.x, az = pz - c.z, ahead = ax * fx + az * fz, side = Math.abs(ax * fz - az * fx);
-        if (ahead > 0 && ahead < 22 && side < 2.6) vt = Math.min(vt, Math.max(0, (ahead - 6) * 0.8));
-        for (const o of this.cars) { if (o === c) continue; const bx = o.x - c.x, bz = o.z - c.z, ah = bx * fx + bz * fz, sd = Math.abs(bx * fz - bz * fx); if (ah > 0 && ah < 16 && sd < 2.2) vt = Math.min(vt, Math.max(0, (ah - 6) * 0.9)); }
-        c.v += Math.max(-8, Math.min(3, vt - c.v)) * dt;
+        if (ahead > 0 && ahead < 22 * look && side < 2.6) vt = Math.min(vt, Math.max(0, (ahead - gap) * 0.8 * muW));
+        for (const o of this.cars) { if (o === c) continue; const bx = o.x - c.x, bz = o.z - c.z, ah = bx * fx + bz * fz, sd = Math.abs(bx * fz - bz * fx); if (ah > 0 && ah < 16 * look && sd < 2.2) vt = Math.min(vt, Math.max(0, (ah - gap) * 0.9 * muW)); }
+        const want = vt - c.v, brk = 8 * Math.pow(muW, 0.9);
+        c.v += Math.max(-brk, Math.min(3 * muW, want)) * dt;
+        // braking as hard as the tyres allow on a slippery road can lock the rear and spin the car round
+        if (sl > 0 && want < -brk * 0.9 && c.v > 9 && this.spinning < 2 && !(c.spunAt > this.clock - 20)) {
+          const hazard = 1.6 * sl * sl * Math.min(2.5, (c.v / 20) ** 2);
+          if (this.rand() < hazard * dt) { this.spinOut(c); continue; }
+        }
         c.s += c.v * dt;
         if (c.s > e.len) {
           const node = c.dir > 0 ? e.b : e.a;

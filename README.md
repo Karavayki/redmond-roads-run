@@ -70,7 +70,7 @@ Every key except the arrows is shown at the edges of the screen while you drive,
 | Camera (chase, far, bonnet) | C | Back |
 | Map (close, wide, whole city) | Z, or click the map | |
 | Time of day (1.5 hours on) | T | |
-| Weather (changing, clear, cloudy, drizzle, rain, storm, fog) | E | |
+| Weather (changing, clear, cloudy, drizzle, rain, storm, wet snow, fog) | E | |
 | Headlights (auto, off, low beam, high beam) | L | |
 | Sound on / off | M | |
 | Graphics (auto, high, medium, low) | G | |

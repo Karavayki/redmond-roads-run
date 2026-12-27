@@ -15,6 +15,8 @@ export const U = {
   uRain: { value: 0 },                                 // how hard it is raining
   uCloud: { value: 0 },                                // how overcast the sky is
   uFlash: { value: 0 },                                // a lightning flash
+  uSlush: { value: 0 },                                // wet snow lying on lawns and roofs (0..1, builds slowly, melts slowly)
+  uSlushR: { value: 0 },                               // slush along road edges and between the wheel tracks
   uCarX: { value: 0 }, uCarZ: { value: -1e6 },          // where the player's car stands (grass under it lies flat)
 };
 // the street lamps nearest the camera (x, y, z of the head, w = 1 when in use), for their mirror images in wet roads
@@ -29,8 +31,16 @@ vec3 lampLight(vec3 wp){ vec2 uv = (wp.xz - uExtent.xy) / uExtent.zw; return tex
 `;
 export function hashInt(a, b) { let h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 export function mulberry(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+// wet snow on surfaces that face up: amt scales how much settles; a slightly blue grey-white with darker slush spots
+export const SNOW_GLSL = (amt) => /* glsl */`
+      if (uSlush > 0.004) {
+        vec3 gnS = normalize(cross(dFdx(vWP), dFdy(vWP))); float upS = abs(gnS.y);
+        float nzS = fbm(vWP.xz * 0.45 + 3.0) * 0.75 + vnoise(vWP.xz * 3.1) * 0.25, cS = uSlush * ${(+amt).toFixed(2)};
+        float covS = smoothstep(1.02 - cS, 1.14 - cS, nzS + 0.3 * cS) * smoothstep(0.45, 0.8, upS);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.8, 0.84) * (0.9 + 0.1 * vnoise(vWP.xz * 7.0)), covS * 0.93);
+      }`;
 // Adds world position varying + shared uniforms to a built-in material.
-export function patch(mat, { vert = '', vertMain = '', frag = '', fragMain = '', uniforms = {}, emissive = '', colorFrag = '', sky = 0, bump = '', sheen = 0, wet = 0 }) {
+export function patch(mat, { vert = '', vertMain = '', frag = '', fragMain = '', uniforms = {}, emissive = '', colorFrag = '', sky = 0, bump = '', sheen = 0, wet = 0, snow = 0 }) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, uniforms); if (wet) sh.uniforms.uLamps = LAMPS;
     const vdecl = Object.keys(U).concat(Object.keys(uniforms)).filter((k) => { const v = (U[k] || uniforms[k]).value; return typeof v === 'number'; }).map((k) => `uniform float ${k};`).join('\n');
@@ -43,6 +53,9 @@ export function patch(mat, { vert = '', vertMain = '', frag = '', fragMain = '',
       return `uniform ${t} ${k};`;
     }).join('\n');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\n' + decl + (wet ? '\nuniform vec4 uLamps[16];\n' : '') + GLSL_NOISE + frag);
+    // wet snow lying on what faces up (lawns, pavements): patchy at first, closing up as it builds, grey-white (put in
+    // first, so it lands after the material's own colour below)
+    if (snow) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + SNOW_GLSL(snow));
     if (colorFrag) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + colorFrag);
     if (emissive) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + emissive);
     // surface relief: a height pattern (metres) tilts the normal, so light picks out grain, cracks and clumps;
@@ -87,6 +100,6 @@ export function patch(mat, { vert = '', vertMain = '', frag = '', fragMain = '',
       { vec2 sk = skyAt(vWP); float sv = mix(1.0, 0.08 + 1.0 * pow(sk.r, 1.5), uSkyAmt);
         reflectedLight.indirectDiffuse *= sv; reflectedLight.directDiffuse *= 1.0 - ${(+sky).toFixed(2)} * 0.72 * sk.g * uSkyAmt; }`);
   };
-  mat.customProgramCacheKey = () => (frag + colorFrag + emissive + vert + vertMain).length + ':' + colorFrag.slice(0, 60) + vertMain.slice(0, 40) + ':s' + sky + ':b' + bump.length + ':h' + sheen + ':w' + wet;
+  mat.customProgramCacheKey = () => (frag + colorFrag + emissive + vert + vertMain).length + ':' + colorFrag.slice(0, 60) + vertMain.slice(0, 40) + ':s' + sky + ':b' + bump.length + ':h' + sheen + ':w' + wet + ':n' + snow;
   return mat;
 }

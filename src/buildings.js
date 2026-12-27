@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { patch, hashInt } from './shared.js';
+import { patch, hashInt, SNOW_GLSL } from './shared.js';
 
 const CELL = 32;
 const WALL = [
@@ -381,6 +381,7 @@ export function buildingMaterial() {
       gWin = 0.0; gLit = 0.0; gShop = 0.0;
       if (isRoof > 0.5) {
         diffuseColor.rgb *= 0.82 + 0.28 * fbm(vWP.xz * 0.45);
+        ${SNOW_GLSL(1.15)}
       } else {
         float u = vBUv.x, v = vBUv.y;
         float fu = fwidth(u), fv = fwidth(v);
