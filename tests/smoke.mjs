@@ -106,6 +106,13 @@ const bk = await ev(() => { const R = window.__rr.world.R, E = R.edges, pick = [
   const a = run(true), b = run(false); return { same: a.h === b.h, banks: b.banks, roads: pick.length, plainMs: Math.round(a.ms), fastMs: Math.round(b.ms) }; });
 check(bk.same && bk.banks > 500 && bk.fastMs < bk.plainMs, 'road banks come out the same when only points by another road are tested, in less time', JSON.stringify(bk));
 
+// Lite (drawing without a graphics chip) swaps surfaces for plain ones and hides a few; switching back shows again only
+// what Lite itself hid: a piece the game hid or showed while Lite was on keeps the game's choice
+const lt = await ev(() => { const r = window.__rr, T = r.THREE, a = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial()), b = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial()); r.scene.add(a, b); b.visible = false;
+  r.lite.apply(r.scene, true); const plain = a.material.type; a.visible = false; b.visible = true;
+  r.lite.apply(r.scene, false); const out = { plain, back: a.material.type, a: a.visible, b: b.visible }; r.scene.remove(a, b); return out; });
+check(lt.plain !== 'MeshStandardMaterial' && lt.back === 'MeshStandardMaterial' && !lt.a && lt.b, 'leaving Lite restores each surface and keeps the game\'s own hiding and showing', JSON.stringify(lt));
+
 // tree shadows: only the trees that can fall in the sun's shadow square are drawn into the shadow map, from batches
 // that the player's camera never draws; every tree whose crown can reach into that square must be among them
 const ts = await ev(() => { const r = window.__rr, w = r.world, sun = r.sky.sun, T = r.THREE, x = -3399, z = 876;   // in the woods, with their blocks built

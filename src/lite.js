@@ -72,9 +72,10 @@ export class Lite {
       if (!o.isMesh || o.userData.liteKeep || Array.isArray(o.material)) return;
       if (on) {
         if (o.userData.full !== undefined) return;
-        const l = this.of(o.material); o.userData.full = o.material; o.userData.fullVis = o.visible;
-        if (l === null) o.visible = false; else o.material = l;
-      } else if (o.userData.full !== undefined) { o.material = o.userData.full; o.visible = o.userData.fullVis; delete o.userData.full; delete o.userData.fullVis; }
+        const l = this.of(o.material); o.userData.full = o.material;
+        if (l === null) { if (o.visible) { o.visible = false; o.userData.liteHid = true; } } else o.material = l;
+      } else if (o.userData.full !== undefined) {   // only what Lite itself hid is shown again (the game hides some pieces of its own)
+        o.material = o.userData.full; if (o.userData.liteHid) o.visible = true; delete o.userData.full; delete o.userData.liteHid; }
     });
   }
 }
