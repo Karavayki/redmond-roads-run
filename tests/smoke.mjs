@@ -454,7 +454,7 @@ check(lf.housesWithLowerFloors > 2000 && lf.belowWallOrGroundOverSill === 0 && l
 // the place name under the street name is the place the car is in, at once after a jump, and blank where none is named
 const hd = await ev(() => { const r = window.__rr, g = r.game, W = r.world, out = [], keep = [g.time, r.car.x, r.car.z, r.car.yaw]; let none = null;   // the run clock and the car are put back after
   for (let k = 0; k < 400 && !none; k++) { const x = -6000 + (k * 7919) % 12000, z = -5800 + (k * 104729) % 11600; const n = W.R.nearest(x, z, 60, (e) => e.code <= 6); if (n && !g.hoodAt(n.px, n.pz)) none = n; }
-  for (const [x, z] of [[3611 - 0.84, -779], none ? [none.px, none.pz] : null, [-2500, 200]].filter(Boolean)) { const n = W.R.nearest(x, z, 200, (e) => e.code <= 6); r.car.place(n.px, n.pz, 0); r.sim(0.1, {}); out.push([document.querySelector('#hood').textContent, g.hoodAt(n.px, n.pz) || '']); }
+  for (const [x, z] of [[3611 - 0.84, -779], none ? [none.px, none.pz] : null, [-2500, 200]].filter(Boolean)) { const n = W.R.nearest(x, z, 200, (e) => e.code <= 6); r.car.place(n.px, n.pz, 0); g.time = Math.max(g.time, 60); r.sim(0.1, {}); out.push([document.querySelector('#hood').textContent, g.hoodAt(n.px, n.pz) || '', r.state]); }   // (time on the run's clock, so it never ends mid-check)
   g.time = keep[0]; r.car.place(keep[1], keep[2], keep[3]); r.sim(0.001, {}); g.time = keep[0]; return { out, foundUnnamed: !!none }; });
 check(hd.out.every(([a, b]) => a === b), 'the place name is the place the car is in, at once after a jump, and blank where no place is named', JSON.stringify(hd));
 // needle trees full enough: the share of each conifer's crown outline that is foliage, and a small triangle cost
