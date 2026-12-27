@@ -241,8 +241,9 @@ export class Game {
     this.cupMesh.material.emissiveIntensity = 0.4 + night * 1.2;
     // neighbourhoods
     this.hoodT -= dt;
+    if (!this._hp || Math.abs(car.x - this._hp[0]) + Math.abs(car.z - this._hp[1]) > 40) this.hoodT = 0;   // put somewhere new (a new run, back on the road): name it at once
     if (this.hoodT <= 0) {
-      this.hoodT = 0.7; const h = this.hoodAt(car.x, car.z);
+      this.hoodT = 0.7; this._hp = [car.x, car.z]; const h = this.hoodAt(car.x, car.z);
       if (!h && this.lastHood) { this.lastHood = null; this.hud.setHood(''); }   // outside every named place: no stale name left showing
       if (h && h !== this.lastHood) { this.lastHood = h; this.hud.setHood(h); if (this.elapsed > 1) this.hud.toast(`Entering ${h}`, 'hood'); this.save.hoods = this.save.hoods || {}; if (!this.save.hoods[h]) { this.save.hoods[h] = 1; this.persist(); if (Object.keys(this.save.hoods).length >= 8) this.achieve('hoods'); } }
     }
