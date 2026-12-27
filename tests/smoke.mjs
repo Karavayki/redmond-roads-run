@@ -770,6 +770,13 @@ s = await ev(async () => { const r = window.__rr, c = r.car, R = r.world.R; awai
 check(s.onRoad.length === 4 && s.onRoad.every((x) => x === 'road') && s.off.every((w) => w[0] === 'grass' || w[0] === 'dirt') && s.off.some((w) => w[1] > 3), 'each wheel knows its surface and slide (road, then sliding on grass or dirt)', JSON.stringify(s));
 check(foreign.length === 0, 'no requests leave the site (all data is bundled)', foreign.slice(0, 3).join(' '));
 check(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
+// starting without a graphics chip: a clear page with steps when there is no 3D at all, never a blank screen; the
+// game still starts when the browser refuses the fast chip, and on software drawing it starts light
+{ const { noGpuChecks } = await import(new URL('./nogpu.mjs', import.meta.url).href);
+  const ng = await noGpuChecks(chromium, `http://127.0.0.1:${port}/index.html`, process.env.CHROME_PATH);
+  check(ng.off.shown && ng.off.steps >= 4 && ng.off.loadingGone && ng.off.retry && ng.off.errors.length === 0 && ng.off.dataRequests === 0 && /enable-unsafe-swiftshader/.test(ng.off.text), 'with WebGL off, a page explains why and lists exact steps (no blank screen, no map download)', JSON.stringify({ ...ng.off, text: ng.off.text.slice(0, 120) }));
+  check(ng.picky.started && !ng.picky.nogl && ng.picky.errors.length === 0, 'a browser that refuses the fast-chip and smoothed-edge requests still starts the game', JSON.stringify(ng.picky));
+  check(ng.soft.soft && ng.soft.level === 'low' && ng.soft.px[0] * ng.soft.px[1] <= 640 * 360 + 1000 && ng.soft.errors.length === 0, 'drawing in software, the game starts on its lightest level with the 3D picture at 640 by 360', JSON.stringify(ng.soft)); }
 await browser.close(); server.close();
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

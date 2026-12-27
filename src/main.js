@@ -23,11 +23,51 @@ const QUALITY = {
   low: { pr: 0.7, shadow: 0, view: 1150, treeNear: 220, density: 0.45, traffic: 14, fog: 0.0007 },
 };
 
+// Can this browser draw 3D at all? Asks for WebGL 2 the way the game will, then more modestly. Chrome on Linux and
+// Mac (since version 141) no longer draws WebGL in software by itself when there is no usable graphics chip, so
+// there may be no context at all; Windows falls back to its own software drawing.
+function probeGL() {
+  const out = { gl2: false, gl1: false, name: '', soft: false };
+  for (const attrs of [{ powerPreference: 'high-performance' }, {}, { antialias: false, depth: true, failIfMajorPerformanceCaveat: false }]) {
+    try { const gl = document.createElement('canvas').getContext('webgl2', attrs); if (gl) { out.gl2 = true; const ext = gl.getExtension('WEBGL_debug_renderer_info'); out.name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); out.hp = !!attrs.powerPreference; const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); break; } } catch (e) { /* try the next way */ }
+  }
+  if (!out.gl2) try { out.gl1 = !!document.createElement('canvas').getContext('webgl'); } catch (e) { /* none */ }
+  out.soft = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(out.name);
+  return out;
+}
+
+// No 3D drawing at all: a plain page that says why and what to try, never a blank screen.
+function showNoGL(pg) {
+  const ua = navigator.userAgent, chromium = /Chrome\/|Chromium\/|Edg\//.test(ua), edge = /Edg\//.test(ua), os = /Windows/.test(ua) ? 'win' : /Mac OS X/.test(ua) && !/Mobile/.test(ua) ? 'mac' : /CrOS/.test(ua) ? 'cros' : /Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : 'other';
+  const sch = edge ? 'edge' : 'chrome', url = location.href.split('#')[0].replace(/index\.html$/, '');
+  const code = (t) => `<span class="cp"><code>${t}</code><button type="button" data-cp="${t.replace(/"/g, '&quot;')}">Copy</button></span>`;
+  const steps = [];
+  if (chromium) {
+    steps.push(`Open ${code(sch + '://settings/system')} in a new tab, turn on <b>Use graphics acceleration when available</b>, then press <b>Relaunch</b>.`);
+    steps.push(`Open ${code(sch + '://gpu')} and find <b>WebGL2</b>. If it says <b>Hardware accelerated</b>, come back and press <b>Try again</b>.`);
+    steps.push(`If it says <b>Disabled</b> or <b>Unavailable</b> on a computer with a graphics chip, open ${code(sch + '://flags/#ignore-gpu-blocklist')}, set it to <b>Enabled</b>, then relaunch.`);
+    if (os === 'linux' || os === 'mac') steps.push(`No graphics chip at all? Chrome on ${os === 'mac' ? 'a Mac' : 'Linux'} no longer draws 3D in software by itself. Close every ${edge ? 'Edge' : 'Chrome'} window, then start it from a terminal with software drawing switched on: ${code(os === 'mac' ? `open -a "${edge ? 'Microsoft Edge' : 'Google Chrome'}" --args --enable-unsafe-swiftshader ${url}` : `${edge ? 'microsoft-edge' : 'google-chrome'} --enable-unsafe-swiftshader ${url}`)} The game then starts at its lightest setting. Use that window only for the game, and start the browser normally afterwards.`);
+  } else if (/Firefox\//.test(ua)) {
+    steps.push(`Open ${code('about:support')} and look under <b>Graphics</b> for <b>WebGL 2 Driver Renderer</b>.`);
+    steps.push(`If WebGL is turned off, open ${code('about:config')}, find <b>webgl.disabled</b> and set it to <b>false</b>, then restart Firefox.`);
+  } else {
+    steps.push('Update the browser, or open this page in a current version of Chrome, Edge or Firefox.');
+  }
+  steps.push('If the computer is managed by a school or workplace, 3D graphics may be turned off on purpose. Only they can turn it back on.');
+  const why = pg.gl1 ? 'This browser can draw only older 3D (WebGL 1); the game needs WebGL 2.' : 'This browser can\'t draw 3D graphics right now (WebGL is off or not available), so the game can\'t start.';
+  const box = document.createElement('div'); box.id = 'nogl';
+  box.innerHTML = `<div class="ng"><h1>Redmond <span>Roads Run</span></h1><p class="why">${why}</p><h2>Things to try</h2><ol>${steps.map((x) => `<li>${x}</li>`).join('')}</ol><p class="act"><button type="button" id="ngretry">Try again</button></p><p class="fine">Browsers keep their own settings pages away from websites, so these can't be opened from a link: copy each address into a new tab.</p></div>`;
+  const ld = document.getElementById('loading'); if (ld) ld.remove();
+  document.body.appendChild(box);
+  box.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'ngretry') location.reload(); else if (b.dataset.cp) { (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.cp) : Promise.reject()).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }, () => { b.textContent = 'Select it'; }); } });
+  window.__rr = { nogl: true, probe: pg };
+}
+
 function guessQuality() {
   try {
     const c = document.createElement('canvas'); const gl = c.getContext('webgl2') || c.getContext('webgl'); const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
     const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
-    if (/swiftshader|llvmpipe|software/i.test(r)) return 'low';
+    if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(r)) return 'low';
     if (/RTX|Radeon RX|Arc A|Apple M[2-9]/i.test(r)) return 'high';
     if (/intel|mali|adreno|powervr|apple gpu/i.test(r) || (navigator.hardwareConcurrency || 4) <= 4 || /Mobi/.test(navigator.userAgent)) return 'med';
     return 'high';
@@ -37,6 +77,8 @@ function guessQuality() {
 const save = (() => { try { return Object.assign({ cash: 0, best: 0, ach: {}, stats: {}, car: 'hatch', paint: null, hoods: {} }, JSON.parse(store.get('rrr.save', '{}'))); } catch (e) { return { cash: 0, best: 0, ach: {}, stats: {}, car: 'hatch', hoods: {} }; } })();
 
 async function boot() {
+  const pg = probeGL();
+  if (!pg.gl2) { showNoGL(pg); return; }     // before any download: nothing to draw with
   const bar = $('#loadbar i'), ltxt = $('#loadtxt');
   const D = await loadAll('data/', (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
   ltxt.textContent = 'Building Redmond…';
@@ -48,7 +90,13 @@ async function boot() {
   let qName = store.get('rrr.quality', 'auto');
   const startName = startLevel(guessQuality(), lostCount());
   let q = QUALITY[qName === 'auto' ? startName : qName];
-  const renderer = new THREE.WebGLRenderer({ antialias: q !== QUALITY.low, powerPreference: 'high-performance' }); let fitRes = null;
+  // ask for the fast chip and smoothed edges first, then for any context at all
+  let renderer = null;
+  for (const o of [{ antialias: q !== QUALITY.low, powerPreference: pg.hp ? 'high-performance' : 'default' }, { antialias: false, powerPreference: 'default' }, { antialias: false, powerPreference: 'low-power', depth: true, stencil: false }]) {
+    try { renderer = new THREE.WebGLRenderer(o); break; } catch (e) { renderer = null; }
+  }
+  if (!renderer) { showNoGL(pg); return; }
+  let fitRes = null;
   renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -256,7 +304,9 @@ async function boot() {
   // stretched to the window; the text and the map on top stay sharp at the screen's own resolution
   const RES = { auto: [1920 * 1080, 'Auto (up to 1080p)'], 720: [1280 * 720, '720p'], 1080: [1920 * 1080, '1080p'], 1440: [2560 * 1440, '1440p'], full: [Infinity, 'Full'] };
   let resName = RES[store.get('rrr.res', 'auto')] ? store.get('rrr.res', 'auto') : 'auto';
-  const capPr = (pr) => Math.min(pr, Math.sqrt(RES[resName][0] / (innerWidth * innerHeight)));
+  // drawing in software (no graphics chip): Auto starts the 3D picture at 640 by 360, stretched to the window
+  const SOFT_PX = 640 * 360;
+  const capPr = (pr) => Math.min(pr, Math.sqrt((resName === 'auto' && pg.soft ? SOFT_PX : RES[resName][0]) / (innerWidth * innerHeight)));
   fitRes = () => { renderer.setPixelRatio(capPr(q.pr * pxScale)); renderer.setSize(innerWidth, innerHeight); };
   const setLevel = (lv, scale = 1) => {
     q = lv; pxScale = scale;
@@ -299,7 +349,7 @@ async function boot() {
   $('#prev').onclick = () => { spec = CARS[(carIdx() + CARS.length - 1) % CARS.length]; save.paint = null; makeCar(); placeShowcase(); refreshMenu(); };
   $('#next').onclick = () => { spec = CARS[(carIdx() + 1) % CARS.length]; save.paint = null; makeCar(); placeShowcase(); refreshMenu(); };
   $('#paints').onclick = (e) => { const p = e.target.dataset.p; if (!p) return; save.paint = +p; makeCar(); placeShowcase(); refreshMenu(); game.persist(); };
-  const showRes = () => { $('#resbtn').textContent = `Resolution: ${RES[resName][1]}`; };
+  const showRes = () => { $('#resbtn').textContent = `Resolution: ${resName === 'auto' && pg.soft ? 'Auto (360p, drawing without a graphics chip)' : RES[resName][1]}`; };
   const cycleRes = () => { const order = ['auto', '720', '1080', '1440', 'full']; resName = order[(order.indexOf(resName) + 1) % order.length]; store.set('rrr.res', resName); fitRes(); showRes(); };
   $('#resbtn').onclick = cycleRes;
   const cycleQuality = () => { const order = ['auto', 'high', 'med', 'low']; applyQuality(order[(order.indexOf(qName) + 1) % 4]); };
@@ -496,7 +546,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { car.step(STEP, I); traffic.step(STEP, car); } const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };
