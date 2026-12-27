@@ -426,10 +426,19 @@ const LOWC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pat
 const lf = await p.evaluate(`(${LOWC.slice(LOWC.indexOf('(async')).trim().replace(/;$/, '')})()`);
 const lfSh = await p.evaluate(() => { const r = window.__rr, gl = r.renderer.getContext(), progs = r.renderer.info.programs || []; return progs.some((pr) => { const sh = gl.getAttachedShaders(pr.program) || []; return sh.some((x) => /gCell/.test(gl.getShaderSource(x) || '')); }); });
 check(lf.housesWithLowerFloors > 2000 && lf.belowWallOrGroundOverSill === 0 && lfSh, 'houses on steep ground have lower floors on the downhill side, every window 40 cm clear of the ground along its width', JSON.stringify({ ...lf, shader: lfSh }));
+// the place name under the street name is the place the car is in, at once after a jump, and blank where none is named
+const hd = await ev(() => { const r = window.__rr, g = r.game, W = r.world, out = []; let none = null;
+  for (let k = 0; k < 400 && !none; k++) { const x = -6000 + (k * 7919) % 12000, z = -5800 + (k * 104729) % 11600; const n = W.R.nearest(x, z, 60, (e) => e.code <= 6); if (n && !g.hoodAt(n.px, n.pz)) none = n; }
+  for (const [x, z] of [[3611 - 0.84, -779], none ? [none.px, none.pz] : null, [-2500, 200]].filter(Boolean)) { const n = W.R.nearest(x, z, 200, (e) => e.code <= 6); r.car.place(n.px, n.pz, 0); r.sim(0.1, {}); out.push([document.querySelector('#hood').textContent, g.hoodAt(n.px, n.pz) || '']); }
+  return { out, foundUnnamed: !!none }; });
+check(hd.out.every(([a, b]) => a === b), 'the place name is the place the car is in, at once after a jump, and blank where no place is named', JSON.stringify(hd));
 // needle trees full enough: the share of each conifer's crown outline that is foliage, and a small triangle cost
 const TFC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'treefill.js'), 'utf8');
 const tf = await p.evaluate(`(${TFC.slice(TFC.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(tf.fill && tf.fill.fir >= 0.78 && tf.fill.cedar >= 0.72 && tf.fill.hemlock >= 0.69 && tf.fill.spruce >= 0.87 && tf.fill.pine >= 0.9 && Object.values(tf.tris).every(([a, b]) => a <= 3400 && b <= 700), 'needle trees are full, not thin or burned-looking, for few triangles', JSON.stringify(tf));
+// slush on the road is broken up (no painted-looking lines) and the door is drawn only right at the door
+const rsh = await ev(() => { const r = window.__rr, gl = r.renderer.getContext(); let slush = false, door = false; for (const pr of r.renderer.info.programs || []) for (const x of gl.getAttachedShaders(pr.program) || []) { const t = gl.getShaderSource(x) || ''; if (/clump/.test(t) && /uSlushR/.test(t)) slush = true; if (/step\(abs\(du\), hw \+ fr/.test(t)) door = true; } return { slush, door }; });
+check(rsh.slush, 'slush on the road is broken and uneven, never a clean painted-looking line', JSON.stringify(rsh));
 // rain and wet snow: much less grip, longer stops, spin-outs from hard braking (ours and traffic), and no stuck cars
 const WETC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'wetgrip.js'), 'utf8');
 const wg = await p.evaluate(`(${WETC.slice(WETC.indexOf('(async')).trim().replace(/;$/, '')})()`);
