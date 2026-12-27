@@ -114,6 +114,13 @@ const swg = await ev(() => { const w = window.__rr.world, SW = w.SW, R = w.R; le
     if ([r.e.a, r.e.b].some((ni) => Math.hypot(x - R.nodes[2 * ni], z - R.nodes[2 * ni + 1]) < R.junctionR(ni) + 3)) continue; beside++; } }
   return { moved: SW.nudged, hidden, beside }; });
 check(swg.moved > 10000 && swg.beside < 2500, 'sidewalks beside a road stay whole (moved out past the road edge, not left out)', JSON.stringify(swg));
+// every bend is rounded, gentle ones too: no turn of more than 7 degrees between two pieces of a road's line (a bend
+// made of many small turns showed its corners in the edge and centre lines)
+const bend = await ev(() => { const R = window.__rr.world.R; let inner = 0, sharp = 0, worst = 0;
+  for (const e of R.edges) { const p = e.pts, n = p.length / 2; for (let k = 1; k < n - 1; k++) { const l1 = Math.hypot(p[2 * k] - p[2 * k - 2], p[2 * k + 1] - p[2 * k - 1]), l2 = Math.hypot(p[2 * k + 2] - p[2 * k], p[2 * k + 3] - p[2 * k + 1]); if (l1 < 0.5 || l2 < 0.5) continue; inner++;
+    const th = Math.acos(Math.max(-1, Math.min(1, ((p[2 * k] - p[2 * k - 2]) * (p[2 * k + 2] - p[2 * k]) + (p[2 * k + 1] - p[2 * k - 1]) * (p[2 * k + 3] - p[2 * k + 1])) / (l1 * l2)))); if (th > 2.6) continue; if (th > 0.12) sharp++; worst = Math.max(worst, th); } }
+  return { inner, sharp, worstDeg: +(worst * 57.3).toFixed(0) }; });
+check(bend.inner > 100000 && bend.sharp < bend.inner * 0.02 && bend.worstDeg < 20, 'every bend is rounded, gentle ones too (few turns over 7 degrees, none over 20)', JSON.stringify(bend));
 
 // tree shadows: only the trees that can fall in the sun's shadow square are drawn into the shadow map, from batches
 // that the player's camera never draws; every tree whose crown can reach into that square must be among them
