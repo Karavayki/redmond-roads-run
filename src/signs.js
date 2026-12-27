@@ -101,6 +101,13 @@ export class Signs {
       });
     }
     this.skipped.full += left.length;
+    // a signed shop's own front door is drawn as the same glass double doors as its neighbours' (never the plain door
+    // the building had before, left standing between them)
+    const dw = door && walls.find((w) => w.q === door.k);
+    if (b.shop && dw && this.list.length && this.list[this.list.length - 1].b === b) {
+      const tt = (door.u - dw.per) / dw.L;
+      (this.mainDoors || (this.mainDoors = [])).push({ x: dw.ax + (dw.bx - dw.ax) * tt + dw.nx * 0.06, z: dw.az + (dw.bz - dw.az) * tt + dw.nz * 0.06, base: b.base + door.v, nx: dw.nx, nz: dw.nz, wd: door.w + 0.3, hd: 2.65, b });   // over the old door and its frame (2.5 m tall)
+    }
   }
   // each shop's own entrance under its sign (glass double doors, lit from inside at night), and an awning over some
   // shopfronts in one of a few colours: two instanced draws for the whole map (two triangles each)
@@ -122,8 +129,9 @@ export class Signs {
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * uNight * ' + glow + ';'); };
       const im = new THREE.InstancedMesh(geo, mat, Math.max(1, n)); im.count = n; im.frustumCulled = false; scene.add(im); return [im, at]; };
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qa = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3();
+    for (const md of this.mainDoors || []) doors.push(md);
     const [dm, da] = mk(doors.length, null, '2.4');
-    doors.forEach((sg, i) => { q.setFromAxisAngle(up, Math.atan2(sg.nx, sg.nz)); m4.compose(v.set(sg.x + sg.nx * 0.02, sg.base + 1.2, sg.z + sg.nz * 0.02), q, sc.set(1.9, 2.4, 1)); dm.setMatrixAt(i, m4); da.setXYZW(i, 0, 0.5, 1, 0.5); });
+    doors.forEach((sg, i) => { q.setFromAxisAngle(up, Math.atan2(sg.nx, sg.nz)); m4.compose(v.set(sg.x + sg.nx * 0.02, sg.base + (sg.hd || 2.4) / 2, sg.z + sg.nz * 0.02), q, sc.set(sg.wd || 1.9, sg.hd || 2.4, 1)); dm.setMatrixAt(i, m4); da.setXYZW(i, 0, 0.5, 1, 0.5); });
     const [am, aa] = mk(awns.length, null, '0.25');
     awns.forEach(([sg, k], i) => { const wA = Math.min(sg.w + 1.2, sg.u1 - sg.u0 - 0.4), d = 1.1, yTop = sg.base + 3.42, tilt = 0.45;
       q.setFromAxisAngle(up, Math.atan2(sg.nx, sg.nz)); ax.set(1, 0, 0); qa.setFromAxisAngle(ax, -(Math.PI / 2 - tilt)); q.multiply(qa);
