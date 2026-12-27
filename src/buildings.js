@@ -3,7 +3,8 @@ import { patch, hashInt } from './shared.js';
 
 const CELL = 32;
 const WALL = [
-  [0xb8c4c8, 0xd8d2c0, 0x8fa39a, 0xe9e4d8, 0x6f7f8a, 0xc9b79c, 0x9aa7b3, 0x5d6b66, 0xd6c6a8, 0x7a8a7e],   // houses
+  [0xb8c4c8, 0xd8d2c0, 0x8fa39a, 0xe9e4d8, 0x6f7f8a, 0xc9b79c, 0x9aa7b3, 0x5d6b66, 0xd6c6a8, 0x7a8a7e,    // houses: muted
+   0xa89c88, 0x8e9a7c, 0xc4b09a, 0x7d8f9c, 0xb7a58e, 0x9c8a7a, 0xcfc8b4, 0x6e7a70, 0xa8b4a0, 0xbfa898],   // greys, sages, slates, clays and creams
   [0xd8c8a8, 0xc8b8a0, 0xb07860, 0xe0d8c8, 0x9a9488, 0xc0a890],                                       // apartments
   [0x8ea4b4, 0x7a909e, 0xb8bcc0, 0x9fb0b8, 0xc8c4bc, 0x6c8296],                                       // commercial / office
   [0xc0c2c0, 0xa8aaa8, 0xd0ccc0, 0x9ca4a8],                                                            // industrial
@@ -54,6 +55,68 @@ export class Buildings {
         }
       }
     }
+  }
+  // Every building stands clear of the ground as drawn near the car (1, 2 and 4 cells a quad): its floor is raised
+  // to just over the highest ground under its footprint, and its walls reach down past the lowest, so the downhill
+  // side shows a plain grey foundation. Walls end on whole storeys (no window row cut short under the roof). Houses
+  // get a colour of their own: a muted hue no next-door house shares, shifted a little in shade and lightness.
+  seat() {
+    const T = this.T, t0 = performance.now(); let raised = 0, maxRaise = 0, snapped = 0;
+    const near = new Map(), NC = 40;   // houses already coloured, by 40 m cell
+    for (let bi = 0; bi < this.list.length; bi++) {
+      const b = this.list[bi]; const R0 = b.rings[0], m = R0.length / 2; let hi = -1e9, lo = 1e9;
+      const at = (x, z) => { for (let s = 1; s <= 4; s *= 2) { const g = T.drawnH(x, z, s); if (g > hi) hi = g; if (g < lo) lo = g; } };
+      for (let k = 0; k < m; k++) { const ax = R0[2 * k], az = R0[2 * k + 1], bx = R0[(2 * k + 2) % (2 * m)], bz = R0[(2 * k + 3) % (2 * m)], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2)); for (let j = 0; j < n; j++) at(ax + (bx - ax) * j / n, az + (bz - az) * j / n); }
+      const bb = this.box(b); for (let x = bb[0] + 1.5; x < bb[2]; x += 3) for (let z = bb[1] + 1.5; z < bb[3]; z += 3) if (this.pointIn(b, x, z)) at(x, z);
+      if (b.mh <= 0.5) { const want = hi + 0.25; if (want > b.base) { const d = want - b.base; b.base = want; b.raised = d; raised++; if (d > maxRaise) maxRaise = d; } b.gLo = Math.min(lo, b.base) - 0.4; }
+      // roof shape, parapet, shopfront, then the wall cut to whole storeys
+      const rs = this.roofShape(b, bi), kind = b.kind === 7 ? 2 : b.kind, hsh = hashInt(bi, 7), mat = (hsh * 17.13) % 1;   // 'other' is drawn as commercial
+      b.shop = kind === 2 || (kind === 1 && mat > 0.62) || (kind === 4 && mat > 0.5);
+      b.par = rs.type === 0 && kind >= 1 && kind <= 4 && b.h > 4.5 ? 0.8 : 0;
+      if (kind <= 4 && kind !== 3) {
+        const fh = kind === 0 ? 2.9 : kind === 1 ? 3.0 : 3.8, g0 = b.shop ? 4.3 : 0, cut = kind >= 1 ? 1.0 : 0.2;
+        const topS = b.h - rs.roofH + b.par - cut, rows = (topS - g0) / fh;
+        if (rows > 0.3) { const n = Math.max(1, Math.round(rows)), h2 = g0 + n * fh - 0.05 + cut - b.par + rs.roofH; if (Math.abs(h2 - b.h) > 0.01) snapped++; b.h = h2; }
+      }
+      if (b.kind === 0) {     // a house colour no house within about 40 m already has, where the palette allows
+        const P = WALL[0], ci = Math.floor(b.cx / NC), cj = Math.floor(b.cz / NC), used = new Set();
+        for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) { const l = near.get((ci + a) * 100003 + cj + c); if (l) for (const o of l) if (Math.hypot(o.cx - b.cx, o.cz - b.cz) < 40) used.add(o.ci); }
+        let k = Math.floor(b.cr * P.length) % P.length; for (let t = 0; t < P.length && used.has(k); t++) k = (k + 7) % P.length;
+        b.ci = k; const key = ci * 100003 + cj; let l = near.get(key); if (!l) near.set(key, l = []); l.push(b);
+      }
+    }
+    this.seatStats = { raised, maxRaise: +maxRaise.toFixed(2), snapped, ms: Math.round(performance.now() - t0) };
+    return this.seatStats;
+  }
+  // the roof a building is drawn with: 1 gable, 2 hip (on near-rectangular footprints), 4 a low sloped rim with a
+  // flat middle (houses of any other shape, so no house ends in a bare flat box), 0 flat; roofH is its rise
+  roofShape(b, bi) {
+    if (b._rs) return b._rs;
+    const hsh = hashInt(bi, 7); let type = b.roof, ob = null, roofH = 0, inset = 0;
+    if ((type === 3 || type === 1 || type === 2) && b.rings.length === 1) {
+      ob = obb(b.rings[0]);
+      if (ob && b.area / ob.area > 0.78) { const sh = ob.b1 - ob.b0, lo = ob.a1 - ob.a0; roofH = Math.min(3.2, 0.42 * Math.min(sh, lo), b.h - 2.2); if (type === 3) type = hsh < 0.55 ? 1 : 2; if (roofH < 0.6) { type = 0; roofH = 0; } }
+      else type = 0;
+    } else type = 0;
+    if (type === 0 && b.kind === 0 && b.rings.length === 1 && b.h > 3) {
+      const o = ob || obb(b.rings[0]); if (o) { inset = Math.min(1.6, 0.18 * Math.min(o.b1 - o.b0, o.a1 - o.a0)); if (inset > 0.5 && b.h - inset * 0.75 >= 2.2) { type = 4; roofH = inset * 0.75; } }
+    }
+    return (b._rs = { type, ob, roofH, inset });
+  }
+  // the ring moved inward by d (each corner along its bisector), or null where that folds over (a narrow arm)
+  insetRing(R, d) {
+    const m = R.length / 2, sg = ringArea(R) > 0 ? 1 : -1, out = new Array(R.length);
+    for (let k = 0; k < m; k++) {
+      const p = (k + m - 1) % m, q = (k + 1) % m;
+      let e1x = R[2 * k] - R[2 * p], e1z = R[2 * k + 1] - R[2 * p + 1], e2x = R[2 * q] - R[2 * k], e2z = R[2 * q + 1] - R[2 * k + 1];
+      const l1 = Math.hypot(e1x, e1z) || 1, l2 = Math.hypot(e2x, e2z) || 1; e1x /= l1; e1z /= l1; e2x /= l2; e2z /= l2;
+      const n1x = -e1z * sg, n1z = e1x * sg, n2x = -e2z * sg, n2z = e2x * sg, dot = n1x * n2x + n1z * n2z;
+      if (dot < -0.2) return null;                       // a spike: no clean rim
+      const f = d / (1 + dot); out[2 * k] = R[2 * k] + (n1x + n2x) * f; out[2 * k + 1] = R[2 * k + 1] + (n1z + n2z) * f;
+    }
+    for (let k = 0; k < m; k++) { const q = (k + 1) % m; const ox = R[2 * q] - R[2 * k], oz = R[2 * q + 1] - R[2 * k + 1], ix = out[2 * q] - out[2 * k], iz = out[2 * q + 1] - out[2 * k + 1]; if (ox * ix + oz * iz <= 0.05 * (ox * ox + oz * oz)) return null; }
+    const a = ringArea(out); if (Math.sign(a) !== sg || Math.abs(a) < 0.25 * Math.abs(ringArea(R))) return null;
+    return out;
   }
   // circle vs footprint edges. returns null or {nx, nz, depth, b}
   collide(x, z, r, y = null) {
@@ -155,21 +218,23 @@ export class Buildings {
     for (const bi of ids) {
       const b = this.list[bi]; const kind = b.kind; const pal = WALL[kind], rp = ROOF[kind];
       const hsh = hashInt(bi, 7);
-      c.setHex(pal[Math.floor(b.cr * pal.length) % pal.length]); rc.setHex(rp[Math.floor(hsh * rp.length) % rp.length]);
+      c.setHex(pal[b.ci !== undefined ? b.ci : Math.floor(b.cr * pal.length) % pal.length]); rc.setHex(rp[Math.floor(hsh * rp.length) % rp.length]);
+      // each building a touch off its palette colour (fixed by its number): shade, depth and lightness
+      if (kind === 0) c.offsetHSL((hashInt(bi, 11) - 0.5) * 0.035, (hashInt(bi, 13) - 0.5) * 0.08, (hashInt(bi, 17) - 0.5) * 0.07);
+      else c.offsetHSL(0, 0, (hashInt(bi, 17) - 0.5) * 0.05);
+      rc.offsetHSL(0, 0, (hashInt(bi, 19) - 0.5) * 0.05);
+      const wk = b.shop ? -1 : 0;   // walls: -1 marks a shopfront ground floor for the wall shader
 
       // walls reach below the lowest ground under the footprint, so a building on a slope never shows a gap under a wall
-      let gLo = b.base - 1.6; if (b.mh <= 0.5) for (const Rg of b.rings) { const m = Rg.length / 2; for (let k = 0; k < m; k++) {
+      let gLo = b.gLo !== undefined ? b.gLo : b.base - 1.6; if (b.mh <= 0.5 && b.gLo === undefined) for (const Rg of b.rings) { const m = Rg.length / 2; for (let k = 0; k < m; k++) {
         const ax = Rg[2 * k], az = Rg[2 * k + 1], bx = Rg[(2 * k + 2) % (2 * m)], bz = Rg[(2 * k + 3) % (2 * m)], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4));
         for (let j = 0; j < n; j++) gLo = Math.min(gLo, this.T.H(ax + (bx - ax) * j / n, az + (bz - az) * j / n) - 0.4); } }
       const y0 = b.mh > 0.5 ? b.base + b.mh : gLo, top = b.base + b.h;
-      let roofType = b.roof; let ob = null, roofH = 0;
-      if ((roofType === 3 || roofType === 1 || roofType === 2) && b.rings.length === 1) {
-        ob = obb(b.rings[0]);
-        if (ob && b.area / ob.area > 0.78) { const sh = ob.b1 - ob.b0, lo = ob.a1 - ob.a0; roofH = Math.min(3.2, 0.42 * Math.min(sh, lo)); if (roofType === 3) roofType = hsh < 0.55 ? 1 : 2; }
-        else roofType = 0;
-      } else roofType = 0;
+      const rs = this.roofShape(b, bi); let roofType = rs.type; const ob = rs.ob, roofH = rs.roofH;
       const wallTop = top - roofH;
-      const parapet = roofType === 0 && kind >= 1 && kind <= 4 && b.h > 4.5 ? 0.8 : 0;
+      let rim = roofType === 4 ? this.insetRing(b.rings[0], rs.inset) : null;
+      if (roofType === 4 && !rim) roofType = 0;
+      const parapet = b.par !== undefined ? b.par : roofType === 0 && kind >= 1 && kind <= 4 && b.h > 4.5 ? 0.8 : 0;
       wallH = wallTop + parapet - b.base;
       // walls
       for (const R of b.rings) {
@@ -181,24 +246,34 @@ export class Buildings {
           const wt = wallTop + parapet;
           const A = [ax, y0, az], B = [bx, y0, bz], C = [bx, wt, bz], Dd = [ax, wt, az];
           const v0 = y0 - b.base, v1 = wt - b.base;
-          tri(A, C, B, n, c, [per, v0, per + L, v1, per + L, v0], kind, hsh, 0);
-          tri(A, Dd, C, n, c, [per, v0, per, v1, per + L, v1], kind, hsh, 0);
+          tri(A, C, B, n, c, [per, v0, per + L, v1, per + L, v0], kind, hsh, wk);
+          tri(A, Dd, C, n, c, [per, v0, per, v1, per + L, v1], kind, hsh, wk);
           if (parapet) {     // inner face of the parapet, seen from above
             const ni = [-n[0], 0, -n[2]], Bi = [bx, wallTop, bz], Ai = [ax, wallTop, az], vt = wallTop - b.base;
-            tri(Ai, Bi, C, ni, c, [per, vt, per + L, vt, per + L, v1], kind, hsh, 0);
-            tri(Ai, C, Dd, ni, c, [per, vt, per + L, v1, per, v1], kind, hsh, 0);
+            tri(Ai, Bi, C, ni, c, [per, vt, per + L, vt, per + L, v1], kind, hsh, wk);
+            tri(Ai, C, Dd, ni, c, [per, vt, per + L, v1, per, v1], kind, hsh, wk);
           }
           per += L;
         }
       }
       // roof
-      if (roofType === 0) {
+      if (roofType === 4) {     // sloped rim from the eaves up to an inset flat middle
+        const R = b.rings[0], m = R.length / 2, Z6 = [0, 0, 0, 0, 0, 0];
+        for (let k = 0; k < m; k++) { const q = (k + 1) % m;
+          const a = [R[2 * k], wallTop, R[2 * k + 1]], bq = [R[2 * q], wallTop, R[2 * q + 1]], ci = [rim[2 * q], top, rim[2 * q + 1]], di = [rim[2 * k], top, rim[2 * k + 1]];
+          let n = nrm(a, bq, ci); if (n[1] < 0) { tri(a, ci, bq, n.map((v) => -v), rc, Z6, kind, hsh, 1); tri(a, di, ci, n.map((v) => -v), rc, Z6, kind, hsh, 1); } else { tri(a, bq, ci, n, rc, Z6, kind, hsh, 1); tri(a, ci, di, n, rc, Z6, kind, hsh, 1); } }
+        const contour = []; for (let k = 0; k < m; k++) contour.push(new THREE.Vector2(rim[2 * k], rim[2 * k + 1]));
+        let tris = []; try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { tris = []; }
+        for (const [i, j, k] of tris) { const a = [contour[i].x, top, contour[i].y], bb = [contour[j].x, top, contour[j].y], cc = [contour[k].x, top, contour[k].y]; if (nrm(a, bb, cc)[1] < 0) tri(a, cc, bb, [0, 1, 0], rc, Z6, kind, hsh, 1); else tri(a, bb, cc, [0, 1, 0], rc, Z6, kind, hsh, 1); }
+      } else if (roofType === 0) {
         const contour = []; const R = b.rings[0];
         for (let k = 0; k < R.length / 2; k++) contour.push(new THREE.Vector2(R[2 * k], R[2 * k + 1]));
         const holes = b.rings.slice(1).map((H) => { const h = []; for (let k = 0; k < H.length / 2; k++) h.push(new THREE.Vector2(H[2 * k], H[2 * k + 1])); return h; });
         const all = contour.concat(...holes);
         let tris = [];
         try { tris = THREE.ShapeUtils.triangulateShape(contour, holes); } catch (e) { tris = []; }
+        if (!tris.length) { try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { tris = []; } }   // never a building with no roof
+        if (!tris.length) for (let k = 1; k < contour.length - 1; k++) tris.push([0, k, k + 1]);
         for (const [i, j, k] of tris) {
           const a = [all[i].x, top, all[i].y], bb = [all[j].x, top, all[j].y], cc = [all[k].x, top, all[k].y];
           const n = nrm(a, bb, cc);
@@ -231,9 +306,11 @@ export class Buildings {
         const yE = wallTop - 0.05; const ctr = [b.cx, wallTop, b.cz];
         const Z6 = [0, 0, 0, 0, 0, 0];
         const face = (pts, colr) => {
-          const [p, q, r] = pts; let n = nrm(p, q, r);
+          // the face's normal from all its corners (Newell), so a corner shared twice (a hip meeting in a point) can't zero it
+          let nx = 0, ny = 0, nz = 0; for (let i = 0; i < pts.length; i++) { const u = pts[i], w2 = pts[(i + 1) % pts.length]; nx += (u[1] - w2[1]) * (u[2] + w2[2]); ny += (u[2] - w2[2]) * (u[0] + w2[0]); nz += (u[0] - w2[0]) * (u[1] + w2[1]); }
+          const nl = Math.hypot(nx, ny, nz) || 1; let n = [nx / nl, ny / nl, nz / nl];
           const m = pts.reduce((s_, v) => [s_[0] + v[0] / pts.length, s_[1] + v[1] / pts.length, s_[2] + v[2] / pts.length], [0, 0, 0]);
-          const flip = n[0] * (m[0] - ctr[0]) + n[1] * (m[1] - ctr[1]) * 0.2 + n[2] * (m[2] - ctr[2]) < 0;
+          const flip = colr === rc ? n[1] < 0 : n[0] * (m[0] - ctr[0]) + n[1] * (m[1] - ctr[1]) * 0.2 + n[2] * (m[2] - ctr[2]) < 0;   // a roof face always faces up
           if (flip) { n = n.map((v) => -v); pts = pts.slice().reverse(); }
           for (let i = 1; i < pts.length - 1; i++) tri(pts[0], pts[i], pts[i + 1], n, colr, Z6, kind, hsh, 1);
         };
@@ -294,7 +371,7 @@ export function buildingMaterial() {
         if (kind < 0.5) {                                          // lap siding
           float lap = apulse(v / 0.24, 0.0, 0.12, fv / 0.24 * 0.8);
           base *= 1.0 - 0.07 * lap * (1.0 - far);
-          base = mix(base, vec3(0.42, 0.42, 0.4), aband(v, -9.0, 0.45, fv));      // foundation
+          base = mix(base, vec3(0.42, 0.42, 0.4), aband(v, -40.0, 0.45, fv));     // foundation
         } else if ((kind < 1.5 && mat < 0.5) || (kind > 3.5 && kind < 4.5)) {      // brick
           float course = floor(v / 0.09); float bx = (u + mod(course, 2.0) * 0.11) / 0.22;
           float mortar = max(apulse(v / 0.09, 0.0, 0.14, fv / 0.09), apulse(bx, 0.0, 0.07, fu / 0.22));
@@ -305,14 +382,16 @@ export function buildingMaterial() {
           float rib = 0.5 + 0.5 * sin(u / 0.32 * 6.2832);
           base *= 1.0 - 0.12 * rib * (1.0 - smoothstep(0.02, 0.1, fu));
         }
+        if (kind > 0.5) base = mix(base, vec3(0.44, 0.44, 0.42), aband(v, -40.0, 0.05, fv));   // plain grey foundation below the floor
         // floors and windows
         float fh = kind < 0.5 ? 2.9 : kind < 1.5 ? 3.0 : 3.8;
         float g0 = kind < 0.5 ? 0.0 : 4.3;                         // ground floor height (shops) for non-houses
-        bool shop = (kind > 1.5 && kind < 2.5) || (kind < 1.5 && kind > 0.5 && mat > 0.62) || (kind > 3.5 && kind < 4.5 && mat > 0.5);
+        bool shop = isRoof < -0.5;                                   // the shopfront ground floor (set per building)
         if (!shop) g0 = 0.0;
         float top = wallH - (flatTop > 0.5 ? 1.0 : 0.2);
         vec3 col = base;
-        if (kind < 4.5 && kind != 3.0 && v > g0 + 0.2 && v < top) {
+        float rowsN = floor((top - g0) / fh + 0.08);                // whole window rows only: none cut short under the roof
+        if (kind < 4.5 && kind != 3.0 && v > g0 + 0.2 && v < top && v < g0 + rowsN * fh) {
           float ws = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4;
           float curtain = (kind > 1.5 && kind < 2.5 && mat < 0.55) ? 1.0 : 0.0;
           float ribbon = (kind > 1.5 && kind < 2.5 && mat >= 0.55 && mat < 0.8) ? 1.0 : 0.0;
@@ -340,12 +419,12 @@ export function buildingMaterial() {
         if (kind > 2.5 && kind < 3.5 && wallH > 4.0) {          // warehouse: high strip windows and roll-up doors
           float strip = aband(v, wallH - 2.2, wallH - 1.3, fv) * apulse(u / 6.0, 0.1, 0.9, fu / 6.0);
           col = mix(col, mix(glassCol(0.5), vec3(0.5), far * 0.5), strip * 0.9);
-          float door = aband(v, -2.0, 4.2, fv) * apulse(u / 15.0 + hs, 0.38, 0.62, fu / 15.0) * step(0.4, hash12(vec2(floor(u / 15.0 + hs), hs)));
+          float door = aband(v, 0.0, 4.2, fv) * apulse(u / 15.0 + hs, 0.38, 0.62, fu / 15.0) * step(0.4, hash12(vec2(floor(u / 15.0 + hs), hs)));
           float slats = 1.0 - 0.12 * apulse(v / 0.3, 0.0, 0.15, fv / 0.3) * (1.0 - far);
           col = mix(col, vec3(0.62, 0.62, 0.6) * slats, door);
           gLit = strip * 0.3 * step(0.5, hash12(vec2(floor(u / 6.0), hs)));
         }
-        if (g0 > 0.0 && v < g0) {                                   // shopfronts
+        if (g0 > 0.0 && v > 0.0 && v < g0) {                       // shopfronts
           float bay = u / 3.2; float wb = fu / 3.2 * 0.9;
           float glass = apulse(bay, 0.05, 0.95, wb) * aband(v, 0.45, 3.25, fv);
           float sign = aband(v, 3.45, 4.15, fv);
@@ -368,7 +447,7 @@ export function buildingMaterial() {
     emissive: /* glsl */`
       vec3 warm = mix(vec3(1.0, 0.72, 0.38), vec3(0.75, 0.85, 1.0), step(0.8, fract(vB.y * 13.0)));
       totalEmissiveRadiance += warm * gLit * uNight * 0.6 + vec3(1.0, 0.8, 0.55) * gShop * uNight * 0.5;
-      totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 1.2 * (1.0 - vB.z) * smoothstep(8.0, 0.0, vBUv.y);`,
+      totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 1.2 * (1.0 - step(0.5, vB.z)) * smoothstep(8.0, 0.0, vBUv.y);`,
   });
   const old = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vB = aB; vBUv = uv;');

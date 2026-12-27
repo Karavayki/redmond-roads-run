@@ -240,6 +240,14 @@ check(Math.abs(ai.air1.pitch) < 0.05 && Math.abs(ai.air1.roll) < 0.05 && ai.air0
 check(ai.stuck1.back && ai.stuck1.onRoad && ai.stuck1.moved > 5 && !ai.stuck0.back, 'a car pinned with the throttle down goes back to a recent spot on the road', JSON.stringify([ai.stuck1, ai.stuck0]));
 
 // car-to-car contacts: oriented boxes pushed fully apart on every physics step
+// buildings, map-wide, as drawn: clear of the ground near the car (raised on plain foundations), every one roofed with
+// its roof facing up, walls ending on whole storeys, and next-door houses in different colours
+const BLD = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'buildingchecks.js'), 'utf8');
+const bl = await p.evaluate(`(${BLD.slice(BLD.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(bl.n > 40000 && bl.floorUnder === 0 && bl.windowsUnder === 0 && bl.roofUnder === 0, 'no building has the ground as drawn above its floor, over a window row or over its roof', JSON.stringify({ n: bl.n, f: bl.floorUnder, w: bl.windowsUnder, r: bl.roofUnder, worst: bl.worstUnder, ex: bl.ex.floor }));
+check(bl.noRoof === 0 && !bl.roofFacesDown, 'every building has a roof, and every roof face faces up', JSON.stringify({ none: bl.noRoof, down: bl.roofFacesDown || 0, ex: bl.ex.roof }));
+check(bl.windowed > 30000 && bl.cutRow === 0, 'walls end on whole storeys: no window row cut short at the top', JSON.stringify({ windowed: bl.windowed, cut: bl.cutRow, ex: bl.ex.cut }));
+check(bl.housePairs > 1000 && bl.sameColour < bl.housePairs * 0.01, 'next-door houses differ in colour', JSON.stringify({ pairs: bl.housePairs, same: bl.sameColour }));
 const COL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'collisionchecks.js'), 'utf8');
 const co = await p.evaluate(`(${COL.slice(COL.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(co.worst <= 0.05 && co.cases.every((x) => x.hit > 0 || x.mph <= 10), 'head-on, rear-end, side and glancing hits from 10 to 90 mph: the cars never overlap by more than 5 cm', `worst ${(co.worst * 100).toFixed(1)} cm; ${co.cases.filter((x) => x.depth > 0.05).map((x) => x.k + ' ' + x.mph).join(', ') || 'none over'}`);
