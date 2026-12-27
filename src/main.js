@@ -73,6 +73,7 @@ async function boot() {
   const grass = new Grass(scene, world, landTex.image);   // tufts near the camera
   const lite = new Lite(world, landTex);
   // on Lite every surface is drawn in its plain form, with the haze colour as the sky
+  world.onAdd = (o) => { if (q === QUALITY.lite) lite.apply(o, true); };   // new map pieces get their plain surface as they are built
   const liteFrame = () => { const on = q === QUALITY.lite; lite.apply(scene, on); if (on) scene.background = scene.fog.color; else if (scene.background === scene.fog.color) scene.background = null; };
   world.kit.setA2C(!!renderer.getContext().getContextAttributes().antialias);   // clean alpha edges on foliage where MSAA is on
   world.kit.bakeImpostors(renderer);

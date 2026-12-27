@@ -17,9 +17,10 @@ export const CH = 64;   // terrain cells per chunk (512 m)
 // A group for map pieces that never move once built (ground, roads, buildings, trees, street furniture): the group and
 // each piece added to it keep the placement they had when added, so the renderer does not work out their matrices
 // again on every frame (with some 800 such pieces that was the largest single part of preparing a frame)
-function staticGroup() {
+// (world.onAdd, when set, sees each piece as it is added: Lite gives it its plain surface before it is first drawn)
+function staticGroup(world = null) {
   const g = new THREE.Group(); g.matrixAutoUpdate = false;
-  g.add = function (...objs) { for (const o of objs) { o.updateMatrix(); o.matrixAutoUpdate = false; o.matrixWorldNeedsUpdate = true; } return THREE.Group.prototype.add.apply(this, objs); };
+  g.add = function (...objs) { for (const o of objs) { o.updateMatrix(); o.matrixAutoUpdate = false; o.matrixWorldNeedsUpdate = true; if (world && world.onAdd) world.onAdd(o); } return THREE.Group.prototype.add.apply(this, objs); };
   return g;
 }
 
@@ -64,7 +65,7 @@ export class World {
     this.bigWater = big;
     this.SW.list.forEach((p, i) => chunkOf(p[0], p[1]).sidewalks.push(i));
     this.queue = []; this.viewDist = 2200; this.treeNear = 420; this.treeDensity = 1;
-    this.terrainGroup = staticGroup(); scene.add(this.terrainGroup);
+    this.terrainGroup = staticGroup(this); scene.add(this.terrainGroup);
     if (big.length) { const bw = new THREE.Mesh(waterGeometry(big), this.mats.water); bw.frustumCulled = true; scene.add(bw); this.bigWaterMesh = bw; }
   }
   // car physics hooks ----------------------------------------------------
@@ -151,7 +152,7 @@ export class World {
   // the steps that build a chunk's roads, junctions, banks, bridges, buildings and small water; buildings come in
   // slices of 30 that are joined into one mesh at the end (one draw call)
   buildSteps(c) {
-    const S = [], g = staticGroup(), R = this.R;
+    const S = [], g = staticGroup(this), R = this.R;
     const L = (k, f) => { f.k = k; return f; };
     // each road's ribbon (its shape and heights, worked out the first time it is needed) a few at a time, then the mesh
     if (c.edges.length) { let k = 0; S.push(L('ribbons', (until) => { while (k < c.edges.length) { R.ribbon(R.edges[c.edges[k++]]); if (performance.now() > until) return false; } })); }
