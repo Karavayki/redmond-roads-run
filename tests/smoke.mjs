@@ -435,7 +435,7 @@ check(kc.graphicsWorstMs < 20000, 'a full turn of the graphics levels mid-drive 
 const MAPC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'mapchecks.js'), 'utf8');
 const mp = await p.evaluate(`(${MAPC.slice(MAPC.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(mp.size[0] <= Math.max(200, mp.size[2] * 0.2) + 1 && mp.size[1] <= Math.max(130, mp.size[3] * 0.2) + 1 && mp.size[0] >= 200, 'the map is larger, and no more than a fifth of the screen each way', `${mp.size[0]} x ${mp.size[1]} px on ${mp.size[2]} x ${mp.size[3]}`);
-check(mp.tiles >= 4 && mp.stepMax < 10, 'the close view gets sharp tiles, each built in short steps', `${mp.tiles} tiles, longest step ${mp.stepMax} ms (this machine runs about 4 times slower than a laptop)`);
+check(mp.tiles >= 4 && mp.stepMax < 10, 'the close view gets sharp tiles, each built in short steps', `${mp.tiles} tiles, longest step ${mp.stepMax} ms, the one longest of all ${mp.stepWorst} ms (this machine runs about 4 times slower than a laptop)`);
 check(Math.max(...mp.ms) < 2.5, 'drawing the map takes little time, at every zoom, day and night', `${mp.ms.join(', ')} ms (close by day, close by night, wide by day, wide by night, whole city)`);
 check(mp.heading < 0.03 && mp.restart < 0.001 && mp.arrow === 0, 'the map turns with the car, so the car always points up: in bends, sliding, reversing and after a restart', JSON.stringify({ heading: mp.heading, restart: mp.restart, arrow: mp.arrow }));
 check(mp.marks === mp.want && mp.want > 0 && mp.badPin === 0 && mp.overlap === 0, 'every place to go has a beacon on the map or a pointer on its frame, and pointers never sit on top of each other', JSON.stringify({ marks: mp.marks, want: mp.want, badPin: mp.badPin, overlap: mp.overlap }));
