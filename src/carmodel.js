@@ -290,10 +290,17 @@ export function buildCarModel(spec, paint, P, opts = {}) {
     for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.03, 0.12, 0.08), trim, sx * W * 0.6, sy + 0.05, sz - 0.02);
     add(new THREE.BoxGeometry(W * 1.5, 0.035, 0.26), trim, 0, sy + 0.12, sz - 0.02).rotation.x = 0.1;
   }
+  // a soft dark patch on the road under the car (shown where no shadows are drawn; see main.js), tilting with the car
+  // (the car's own outline, softened: dark right to the body's edge and fading just outside it)
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 128; const cx = cv.getContext('2d');
+  cx.filter = 'blur(5px)'; cx.fillStyle = 'rgba(0,0,0,0.85)'; cx.fillRect(12, 14, 40, 100);
+  const patchMesh = new THREE.Mesh(new THREE.PlaneGeometry((spec.wid + 0.1) * 64 / 40, (spec.len + 0.1) * 128 / 100).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -40 }));
+  patchMesh.position.y = 0.03; patchMesh.renderOrder = 1; patchMesh.visible = false; patchMesh.userData.groundPatch = 1;
   bodyG.traverse((o) => { if (o.isMesh) o.receiveShadow = false; });
   // how far each wheel may rise (relative to the body at rest) before its tyre would reach the body's top surface
   const room = [-wz, wz].map((z) => Math.min(lineAt(top, z - wr * 0.6), lineAt(top, z), lineAt(top, z + wr * 0.6)) - 0.03 - 2 * wr);
-  root.userData = { wheels, tailMat, headMat, wr, bodyMat, body: bodyG, room: [room[0], room[0], room[1], room[1]], arch: AR, trackX };
+  root.add(patchMesh);
+  root.userData = { wheels, tailMat, headMat, wr, bodyMat, body: bodyG, room: [room[0], room[0], room[1], room[1]], arch: AR, trackX, groundPatch: patchMesh };
   if (opts.merge) { mergeByMaterial(bodyG); for (const w of wheels) mergeByMaterial(w.spin); }
 
   return root;

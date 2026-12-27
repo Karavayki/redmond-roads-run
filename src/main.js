@@ -94,7 +94,7 @@ async function boot() {
   let carModel = null, car = null;
   const makeCar = () => {
     if (carModel) { scene.remove(carModel); carModel.remove(headlight); carModel.remove(headlight.target); carModel.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (!m.userData || !m.userData.shared) m.dispose(); }); }); }
-    carModel = buildCarModel(spec, save.paint ?? spec.color, PROFILES[spec.shape], { merge: true }); scene.add(carModel);
+    carModel = buildCarModel(spec, save.paint ?? spec.color, PROFILES[spec.shape], { merge: true }); scene.add(carModel); groundPatch();
     const old = car; car = new Car(spec, world); car.assist = ASSIST[assistName]; car.aids = aidsOn ? 1 : 0; if (old) { car.place(old.x, old.z, old.yaw); }
     car.world = world; world.collide = collide;
     headlight.position.set(0, 0.8, -spec.len / 2); carModel.add(headlight); carModel.add(headlight.target);
@@ -255,7 +255,11 @@ async function boot() {
     traffic.max = q.traffic; camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
     U.uSkyAmt.value = U.uBumpAmt.value = q === QUALITY.low ? 0 : 1;   // Low keeps the plain light and flat surfaces
     grass.on = q !== QUALITY.low; grass.density = q === QUALITY.med ? 0.55 : 1;
+    groundPatch();
   };
+  // with no shadows drawn (Low), a soft dark patch under the player's car keeps it on the ground: from the chase camera
+  // the wheels are hidden behind the body, and without any shadow the car seemed to hover
+  function groundPatch() { if (carModel && carModel.userData.groundPatch) carModel.userData.groundPatch.visible = !q.shadow; }
   const applyQuality = (name) => {
     qName = name; store.set('rrr.quality', name); setLevel(QUALITY[name === 'auto' ? startName : name]);
     aq.reset(name === 'auto' ? startName : name);
