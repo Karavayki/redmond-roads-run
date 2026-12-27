@@ -27,15 +27,17 @@ p.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', 'localho
 let failed = 0;
 // privacy: the shipped place data names no private person and holds no house numbers
 {
-  const P = JSON.parse(fs.readFileSync(path.join(root, 'data/places.json'), 'utf8'));
+  const P0 = JSON.parse(fs.readFileSync(path.join(root, 'data/places.json'), 'utf8')), S = JSON.parse(fs.readFileSync(path.join(root, 'data/signs.json'), 'utf8'));
+  const P = Object.assign({}, P0, { places: [...P0.places, ...S] });   // the places, and the businesses that carry storefront signs
   const cred = /(^|[\s,.(])(MD|M\.D|DDS|DMD|DO|DC|ND|NP|PA-C|RN|ARNP|LMHC|LMFT|LICSW|LMT|LAc|PhD|PsyD|CPA|CFP|Esq|Mr|Mrs|Ms|Dr|Realtor)\.?([\s,.)]|$)/;
   const badNames = P.places.filter((p) => cred.test(p[0])).map((p) => p[0]);
   const streets = new Set(JSON.parse(fs.readFileSync(path.join(root, 'data/meta.json'), 'utf8')).roadNames);
   const numbered = (P.homes || []).filter((h) => !streets.has(h[0]));   // a home is labelled with a street name and nothing else
-  // the public category lists are the bake's own (tools/bake.py FOOD_CATS and DEST_CATS): every shipped place must be on one
-  const bakeSrc = fs.readFileSync(path.join(root, '..', 'tools', 'bake.py'), 'utf8');
+  // the public category lists are the bake's own (tools/placerules.py FOOD_CATS and DEST_CATS, and the storefront
+  // categories signs may also carry, tools/signbake.py EXTRA): every shipped place must be on one
+  const bakeSrc = fs.readFileSync(path.join(root, '..', 'tools', 'placerules.py'), 'utf8') + fs.readFileSync(path.join(root, '..', 'tools', 'signbake.py'), 'utf8');
   const catSet = (name) => { const m = bakeSrc.match(new RegExp(name + '\\s*=\\s*\\{([^}]*)\\}')); return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : []; };
-  const allowed = new Set([...catSet('FOOD_CATS'), ...catSet('DEST_CATS'), 'building']);   // 'building': named buildings, added on their own
+  const allowed = new Set([...catSet('FOOD_CATS'), ...catSet('DEST_CATS'), ...catSet('EXTRA'), 'building']);   // 'building': named buildings, added on their own
   const offList = P.places.filter((p) => !allowed.has(p[1])).map((p) => p[1]);
   const health = P.places.filter((p) => /health|clinic|medical|dental|therap|counsel|chiropract|massage|real_estate|attorney|legal|personal|beauty|home_service|professional_service|financial_service/.test(p[1]));
   console.log((badNames.length ? 'FAIL ' : 'ok   ') + 'no place name carries a personal title or credential' + (badNames.length ? `  (${badNames.slice(0, 3).join(', ')})` : ''));
@@ -119,9 +121,15 @@ const sp = await ev(() => { const r = window.__rr, T = r.THREE, out = {}, rc = n
     m.userData.body.traverse((o) => { if (o.isMesh && o.material === m.userData.bodyMat && !o.userData.sidePart && o.geometry.attributes.position.count > 400) skin.push(o); });
     m.traverse((o) => { if (!o.isMesh || !o.userData.sidePart) return; n++; const bb = new T.Box3().setFromObject(o), c = bb.getCenter(new T.Vector3()), sg = Math.sign(c.x), inner = sg > 0 ? bb.min.x : bb.max.x;
       rc.set(new T.Vector3(c.x + sg * 0.3, c.y, c.z), new T.Vector3(-sg, 0, 0)); const h = rc.intersectObjects(skin, false)[0]; worst = Math.max(worst, h ? Math.abs(inner) - Math.abs(h.point.x) : 9); });
-    out[spec.id] = { n, worstCm: +(worst * 100).toFixed(1) }; m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+    // no seam piece over a wheel arch's opening (black marks at the arch's edge), and the dark wheelhouse liner
+    // inside the skin all round the arch (it stood out where the side narrows towards the ends)
+    const AR = m.userData.arch, wr = m.userData.wr, wz = m.userData.wheels.map((w) => w.piv.position.z), v = new T.Vector3(); let overArch = 0, linerOut = 0;
+    m.traverse((o) => { if (!o.isMesh || !o.userData.sidePart) return; const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); if (wz.some((z) => Math.hypot(v.z - z, v.y - wr) < AR + 0.01)) { overArch++; break; } } });
+    m.traverse((o) => { if (!o.isMesh || !o.material || o.material.color === undefined || o.material.color.getHex() !== 0x0d0e10 || !o.geometry.attributes.position) return; const P = o.geometry.attributes.position;
+      for (let i = 0; i < P.count; i += 3) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); if (v.y < wr + 0.05) continue; const sg = Math.sign(v.x); rc.set(new T.Vector3(sg * 3, v.y, v.z), new T.Vector3(-sg, 0, 0)); const h = rc.intersectObjects(skin, false)[0]; if (h && Math.abs(v.x) > Math.abs(h.point.x) + 0.005) linerOut++; } });
+    out[spec.id] = { n, worstCm: +(worst * 100).toFixed(1), overArch, linerOut }; m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
   return out; });
-check(Object.values(sp).every((c) => c.n >= 20 && c.worstCm < 3.5), 'door seams and handles lie on the body, none standing off it', JSON.stringify(sp));
+check(Object.values(sp).every((c) => c.n >= 6 && c.worstCm < 3.5 && c.overArch === 0 && c.linerOut === 0), 'door seams and handles lie on the body, none standing off it or over a wheel arch; the wheelhouse liner inside the body', JSON.stringify(sp));
 // with no shadows drawn (Low) a soft dark patch under the player's car keeps it on the ground; with shadows it is off
 const gpatch = await ev(() => { const r = window.__rr, was = r.qName || null; let cm = null; r.scene.traverse((o) => { if (o.userData && o.userData.wheels && o.userData.groundPatch && o.parent === r.scene) cm = o; }); if (!cm) return { found: false };
   r.applyQuality('low'); const low = cm.userData.groundPatch.visible; r.applyQuality('high'); const high = cm.userData.groundPatch.visible; r.applyQuality(was || 'auto'); return { found: true, low, high }; });
@@ -271,11 +279,11 @@ check(bl.housePairs > 1000 && bl.sameColour < bl.housePairs * 0.01, 'next-door h
 check(bl.maxSat > 0 && bl.maxSat <= 0.17, 'house colours stay subdued (no wall stronger than a soft tint)', JSON.stringify({ maxSat: bl.maxSat }));
 // the wall shader builds (a slip in it hides every building) and the car presses the grass flat where it stands
 const wsh = await ev(() => { const r = window.__rr; r.render(0.05); const gl = r.renderer.getContext(), m = r.world.mats.building, pr = r.renderer.properties.get(m), gp = r.renderer.properties.get(r.grass.mesh.material);
-  return { built: !!(pr.currentProgram && gl.getProgramParameter(pr.currentProgram.program, gl.LINK_STATUS)), carX: gp.uniforms && gp.uniforms.uCarX ? Math.abs(gp.uniforms.uCarX.value - r.car.x) < 1 : null }; });
-check(wsh.built && wsh.carX !== false, 'the building wall shader builds, and the grass knows where the car stands', JSON.stringify(wsh));
+  const src = pr.currentProgram ? gl.getAttachedShaders(pr.currentProgram.program).map((x) => gl.getShaderSource(x)).join('') : ''; return { grey: /aband\(v, -40\.0/.test(src), built: !!(pr.currentProgram && gl.getProgramParameter(pr.currentProgram.program, gl.LINK_STATUS)), carX: gp.uniforms && gp.uniforms.uCarX ? Math.abs(gp.uniforms.uCarX.value - r.car.x) < 1 : null }; });
+check(wsh.built && wsh.carX !== false && !wsh.grey, 'the building wall shader builds (foundations in the walls\' own colour), and the grass knows where the car stands', JSON.stringify(wsh));
 const TAIL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'tailcheck.js'), 'utf8');
 const tl = await p.evaluate(`(${TAIL.slice(TAIL.indexOf('(async')).trim().replace(/;$/, '')})()`);
-check(Object.values(tl).length === 5 && Object.values(tl).every(([s, n]) => s >= 4 && n === 6), 'from the chase camera the rear tyres show below the tail on every car', JSON.stringify(tl));
+check(Object.values(tl).length === 5 && Object.values(tl).every(([s, n]) => s >= 18 && n === 24), 'from the chase camera the lower half of each rear tyre shows below the tail on every car', JSON.stringify(tl));
 // "glass walls": long off-road drives on Low and High; whatever stops the car is drawn right there
 const ORW = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'offroadwalls.js'), 'utf8');
 for (const q of ['low', 'high']) {
@@ -396,7 +404,7 @@ const wx = await p.evaluate(() => { const r = window.__rr, w = r.weather, c = r.
   w.setMode('storm'); w.snap(); w.flash = 1; w.snap(); out.flashAfterSnap = r.WEATHER && w.flash;
   w.setMode(was); w.snap(); return out; });
 const K6 = wx.kinds;
-check(Object.keys(K6).length === 6 && !K6.clear.drops && K6.rain.drops && K6.storm.rain > K6.rain.rain && K6.fog.fog > K6.clear.fog * 8 && K6.cloudy.cloud > K6.clear.cloud + 0.4 && K6.rain.wet > 0.5 && K6.clear.wet === 0, 'six weathers: clear, cloudy, drizzle, rain, storm and fog each set their sky, rain and haze', JSON.stringify(K6));
+check(Object.keys(K6).length === 7 && K6.snow.wet > 0.5 && !K6.snow.drops && K6.snow.cloud > 0.9 && !K6.clear.drops && K6.rain.drops && K6.storm.rain > K6.rain.rain && K6.fog.fog > K6.clear.fog * 8 && K6.cloudy.cloud > K6.clear.cloud + 0.4 && K6.rain.wet > 0.5 && K6.clear.wet === 0, 'seven weathers: clear, cloudy, drizzle, rain, storm, wet snow and fog each set their sky, rain and haze', JSON.stringify(K6));
 check(wx.wetAfter60 > 0.6 && wx.wetAfterDry === 0, 'roads get wet in a minute of rain and dry out after it stops', `wet ${wx.wetAfter60} after a minute of rain, ${wx.wetAfterDry} five minutes after`);
 check(wx.flashAfterSnap === 0, 'starting a run in a storm leaves no lightning flash from before', `flash ${wx.flashAfterSnap}`);
 check(wx.wetGrip < wx.dry * 0.92, 'a wet road holds less in a hard turn', `${wx.dry} m/s2 dry, ${wx.wetGrip} wet`);
@@ -437,10 +445,66 @@ await shot('01-menu');
 await ev(async () => { await window.__rr.startRun('rush'); });
 // (in this rush run)
 // the map: up to a fifth of the screen each way, tilted, turning with the car, sharp close up, quick to draw
+// tall foundations on steep ground carry lower floors with whole windows on the downhill side, clear of the ground
+const LOWC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'lowerfloors.js'), 'utf8');
+const lf = await p.evaluate(`(${LOWC.slice(LOWC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const lfSh = await p.evaluate(() => { const r = window.__rr, gl = r.renderer.getContext(), progs = r.renderer.info.programs || []; return progs.some((pr) => { const sh = gl.getAttachedShaders(pr.program) || []; return sh.some((x) => /gCell/.test(gl.getShaderSource(x) || '')); }); });
+check(lf.housesWithLowerFloors > 2000 && lf.belowWallOrGroundOverSill === 0 && lfSh, 'houses on steep ground have lower floors on the downhill side, every window 40 cm clear of the ground along its width', JSON.stringify({ ...lf, shader: lfSh }));
+// the place name under the street name is the place the car is in, at once after a jump, and blank where none is named
+const hd = await ev(() => { const r = window.__rr, g = r.game, W = r.world, out = [], keep = [g.time, r.car.x, r.car.z, r.car.yaw]; let none = null;   // the run clock and the car are put back after
+  for (let k = 0; k < 400 && !none; k++) { const x = -6000 + (k * 7919) % 12000, z = -5800 + (k * 104729) % 11600; const n = W.R.nearest(x, z, 60, (e) => e.code <= 6); if (n && !g.hoodAt(n.px, n.pz)) none = n; }
+  for (const [x, z] of [[3611 - 0.84, -779], none ? [none.px, none.pz] : null, [-2500, 200]].filter(Boolean)) { const n = W.R.nearest(x, z, 200, (e) => e.code <= 6); r.car.place(n.px, n.pz, 0); r.sim(0.1, {}); out.push([document.querySelector('#hood').textContent, g.hoodAt(n.px, n.pz) || '']); }
+  g.time = keep[0]; r.car.place(keep[1], keep[2], keep[3]); r.sim(0.001, {}); g.time = keep[0]; return { out, foundUnnamed: !!none }; });
+check(hd.out.every(([a, b]) => a === b), 'the place name is the place the car is in, at once after a jump, and blank where no place is named', JSON.stringify(hd));
+// needle trees full enough: the share of each conifer's crown outline that is foliage, and a small triangle cost
+const TFC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'treefill.js'), 'utf8');
+const tf = await p.evaluate(`(${TFC.slice(TFC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(tf.fill && tf.fill.fir >= 0.78 && tf.fill.cedar >= 0.72 && tf.fill.hemlock >= 0.69 && tf.fill.spruce >= 0.87 && tf.fill.pine >= 0.9 && Object.values(tf.tris).every(([a, b]) => a <= 3400 && b <= 700), 'needle trees are full, not thin or burned-looking, for few triangles', JSON.stringify(tf));
+// slush on the road is broken up (no painted-looking lines) and the door is drawn only right at the door
+const rsh = await ev(() => { const r = window.__rr, gl = r.renderer.getContext(); let slush = false, door = false; for (const pr of r.renderer.info.programs || []) for (const x of gl.getAttachedShaders(pr.program) || []) { const t = gl.getShaderSource(x) || ''; if (/clump/.test(t) && /uSlushR/.test(t)) slush = true; if (/step\(abs\(du\), hw \+ fr/.test(t)) door = true; } return { slush, door }; });
+check(rsh.slush, 'slush on the road is broken and uneven, never a clean painted-looking line', JSON.stringify(rsh));
+// every house has a roof (pitched, hipped, or a low edge round a flat top where the footprint allows no clean rim)
+const RFC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'roofchecks.js'), 'utf8');
+const rfc = await p.evaluate(`(${RFC.slice(RFC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(rfc.houses > 30000 && rfc.flat < rfc.houses * 0.005 && rfc.flatNoEdge === 0, 'every house has a roof: pitched or hipped, or a low edge round a flat top', JSON.stringify(rfc));
+check(rfc.tallHouses === 0 && rfc.fixedH > 500, 'no house stands taller than about four storeys (heights no house has are not used)', JSON.stringify({ tall: rfc.tallHouses, fixed: rfc.fixedH }));
+// business signs from the map's places: never on a house, never two overlapping on a wall, never across a door or past
+// the roof edge; and the ones within reach are drawn
+const SGC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'signchecks.js'), 'utf8');
+const sgc = await p.evaluate(`(${SGC.slice(SGC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(sgc.total > 300 && sgc.byCity.Redmond > 150 && sgc.byCity.Bellevue > 50 && sgc.onHouse === 0 && sgc.overlap === 0 && sgc.overDoor === 0 && sgc.overRoof === 0 && sgc.tooSmall === 0 && sgc.oldDoor === 0 && sgc.doorOverlap === 0, 'business signs on shops and offices, never on a house, overlapping, across a door or past the roof; every signed shop with glass doors, none overlapping', JSON.stringify(sgc));
+// doors on the street-facing wall of houses, flats, shops, offices and civic buildings: clear of corners and windows,
+// at a floor's level, steps where the floor stands above the ground
+const DRC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'doorchecks.js'), 'utf8');
+const dc = await p.evaluate(`(${DRC.slice(DRC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(dc.houses > 30000 && (dc.byKind[1] || 0) > 500 && (dc.byKind[2] || 0) > 1000 && dc.cornerClash === 0 && dc.windowClash === 0 && dc.tooHigh === 0 && dc.steps > 20000 && dc.lower > 300 && dc.faceAway < dc.houses * 0.01 && dc.shopHighDoor === 0 && dc.shopNoDoor < dc.shops * 0.1 && rsh.door, 'front doors on the street side of houses, flats, shops and offices, clear of corners and windows, with steps up to raised floors; a shop entrance at the ground in front', JSON.stringify(dc));
+// shops on a slope: the shopfront down at the ground bay by bay, the window rows above level along the whole wall
+const SRC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'shoprows.js'), 'utf8');
+const src = await p.evaluate(`(${SRC.slice(SRC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(src.slopeWalls > 1000 && src.mismatch <= src.slopeWalls * 0.001 && src.rowsAbove > src.slopeWalls * 0.5, 'shops on a slope: shopfront at the ground, window rows above level along the whole wall', JSON.stringify(src));
+// rain and wet snow: much less grip, longer stops, spin-outs from hard braking (ours and traffic), and no stuck cars
+const WETC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'wetgrip.js'), 'utf8');
+const wg = await p.evaluate(`(${WETC.slice(WETC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(wg.stop.rain > wg.stop.dry * 1.4 && wg.stop.snow > wg.stop.rain * 1.4 && wg.stop.snowNoAids > wg.stop.snow && wg.corner.rain < wg.corner.dry * 0.75 && wg.corner.snow < wg.corner.rain * 0.75 && wg.corner.snowNoAids < wg.corner.dryNoAids * 0.5, 'rain and wet snow: longer stops and less cornering grip, with the aids on and off', JSON.stringify({ stop: wg.stop, corner: wg.corner }));
+check(wg.spins.dry === 0 && wg.spins.rain > 0.02 && wg.spins.snow > wg.spins.rain * 2 && wg.catch.caught >= 18 && wg.full.turned === 10 && wg.full.stopped === 10 && wg.full.drove === 10 && wg.full.helpStepsDuringSpin === 0, 'hard braking spins the car out: never dry, now and then in rain, often in snow; caught when steered against, otherwise it spins to a stop and drives on, and the steering help never undoes it', JSON.stringify({ spins: wg.spins, catch: wg.catch, full: wg.full }));
+check(wg.trafficSpin.spun && wg.trafficSpin.backInLane && wg.snowRun.stuckCarSteps === 0 && wg.snowRun.mostLooseAtOnce <= 8, 'traffic spins when it must brake hard in snow, turns back into its lane, and a long run in snow leaves no car stuck', JSON.stringify({ trafficSpin: wg.trafficSpin, snowRun: wg.snowRun }));
+// changing the graphics level never rebuilds the screen buffer when its size stays the same (drawing in software that
+// alone took many seconds)
+const qs = await ev(() => { const r = window.__rr, out = []; for (const lv of ['med', 'low', 'high', 'auto']) { const t = performance.now(); r.applyQuality(lv); out.push(+(performance.now() - t).toFixed(1)); } return out; });
+check(Math.max(...qs) < 60, 'changing the graphics level takes no time in itself (the screen buffer is not rebuilt)', `${qs.join(', ')} ms`);
+// every key but the arrows on screen with its state; each key changes its own label and cycles back
+const KEYC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'keychecks.js'), 'utf8');
+const kc = await p.evaluate(`(${KEYC.slice(KEYC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(kc.panels && kc.wasd && ['Space', 'ShiftLeft', 'KeyH', 'KeyR', 'KeyC', 'KeyZ', 'KeyT', 'KeyE', 'KeyL', 'KeyM', 'KeyG', 'KeyV', 'KeyU', 'KeyX', 'KeyI', 'KeyP'].every((k) => kc.listed.includes(k)), 'every key but the arrows is shown on screen with a word beside it (W A S D as the arrows\' stand-ins)', JSON.stringify({ listed: kc.listed, wasd: kc.wasd }));
+check(Object.values(kc.changed).every(([a, b]) => a && b && a !== b) && Object.values(kc.back).every(Boolean), 'each key with a state changes its label when pressed, and cycles back to where it started', JSON.stringify({ changed: kc.changed, back: kc.back }));
+// (software drawing only: the first frames after going up a level stall while it builds the new level's pictures; the
+// same build measured 9 to 12 s on one machine and 26 s on the online one, so the bar is 35 s: it guards against the
+// minute-long stalls there were before)
+check(kc.graphicsWorstMs < 35000, 'a full turn of the graphics levels mid-drive holds the game under 35 s in software drawing (the worst level change is measured)', `longest frame ${kc.graphicsWorstMs} ms`);
 const MAPC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'mapchecks.js'), 'utf8');
 const mp = await p.evaluate(`(${MAPC.slice(MAPC.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(mp.size[0] <= Math.max(200, mp.size[2] * 0.2) + 1 && mp.size[1] <= Math.max(130, mp.size[3] * 0.2) + 1 && mp.size[0] >= 200, 'the map is larger, and no more than a fifth of the screen each way', `${mp.size[0]} x ${mp.size[1]} px on ${mp.size[2]} x ${mp.size[3]}`);
-check(mp.tiles >= 4 && mp.stepMax < 10, 'the close view gets sharp tiles, each built in short steps', `${mp.tiles} tiles, longest step ${mp.stepMax} ms (this machine runs about 4 times slower than a laptop)`);
+check(mp.tiles >= 4 && mp.stepMax < 10, 'the close view gets sharp tiles, each built in short steps', `${mp.tiles} tiles, longest step ${mp.stepMax} ms, the one longest of all ${mp.stepWorst} ms (this machine runs about 4 times slower than a laptop)`);
 check(Math.max(...mp.ms) < 2.5, 'drawing the map takes little time, at every zoom, day and night', `${mp.ms.join(', ')} ms (close by day, close by night, wide by day, wide by night, whole city)`);
 check(mp.heading < 0.03 && mp.restart < 0.001 && mp.arrow === 0, 'the map turns with the car, so the car always points up: in bends, sliding, reversing and after a restart', JSON.stringify({ heading: mp.heading, restart: mp.restart, arrow: mp.arrow }));
 check(mp.marks === mp.want && mp.want > 0 && mp.badPin === 0 && mp.overlap === 0, 'every place to go has a beacon on the map or a pointer on its frame, and pointers never sit on top of each other', JSON.stringify({ marks: mp.marks, want: mp.want, badPin: mp.badPin, overlap: mp.overlap }));
@@ -448,13 +512,13 @@ check(mp.names[0] + mp.names[1] > 0 && mp.names[2] >= 2 && mp.zooms.join() === '
 
 // the 3D picture at no more than 1080p (stretched to a larger window), and the graphics chip on the pause screen
 await p.setViewportSize({ width: 2560, height: 1440 }); await p.waitForTimeout(300);
-const rs = await ev(() => { const r = window.__rr, c = r.renderer.domElement; r.applyQuality('high'); return { px: c.width * c.height, css: [innerWidth, innerHeight], res: r.resName }; });
+const rs = await ev(() => { const r = window.__rr, c = r.renderer.domElement; r.applyQuality('high'); return { px: c.width * c.height, css: [innerWidth, innerHeight], res: r.resName, soft: r.probe.soft }; });
 await p.setViewportSize({ width: 960, height: 540 }); await p.waitForTimeout(300);
-check(rs.res === 'auto' && rs.px <= 1920 * 1080 * 1.01 && rs.px > 1920 * 1080 * 0.9, 'in a 1440p window the 3D picture is drawn at 1080p', `${rs.px} pixels in a ${rs.css.join(' x ')} window`);
+{ const cap = rs.soft ? 480 * 270 : 1920 * 1080; check(rs.res === 'auto' && rs.px <= cap * 1.01 && rs.px > cap * 0.9, 'in a 1440p window the 3D picture is drawn at 1080p (480 by 270 when drawing in software)', `${rs.px} pixels in a ${rs.css.join(' x ')} window${rs.soft ? ', software drawing' : ''}`); }
 const gp = await ev(() => { const r = window.__rr; r.applyQuality('auto'); document.querySelector('#gpu').textContent = ''; r.showGpu(); return { t: document.querySelector('#gpu').textContent, soft: r.softGL, name: r.glName }; });   // what the pause screen shows
 check(gp.t.includes('Drawing with:') && gp.t.includes(gp.name) && (!gp.soft || gp.t.includes('graphics acceleration')), 'the pause screen names the graphics chip, with a hint when the browser draws without one', gp.t.slice(0, 160));
 let s = await ev(() => { const g = window.__rr.game; return { st: window.__rr.state, t: g.time, offers: g.offers.length, onRoad: window.__rr.world.ground(window.__rr.car.x, window.__rr.car.z, window.__rr.car.y).onRoad }; });
-check(s.st === 'play' && s.t === 120 && s.offers >= 1 && s.onRoad, 'a Rush hour run starts on a street with a 2:00 clock and order offers');
+check(s.st === 'play' && s.t === 120 && s.offers >= 1 && s.onRoad, 'a Rush hour run starts on a street with a 2:00 clock and order offers', JSON.stringify(s));
 const life = await ev(() => { const r = window.__rr, k = r.world.SW.kinds; let sw = 0; for (const v of k) if (v === 0) sw++; return { sw, paths: k.length - sw, cars: r.traffic.cars.length }; });
 check(life.sw > 1000 && life.paths > 1000 && life.cars > 5, 'sidewalks, paths and traffic are in the city', `${life.sw} sidewalk lines, ${life.paths} paths, ${life.cars} cars`);
 
@@ -472,7 +536,9 @@ await shot('02-driving');
 s = await ev(() => { const r = window.__rr, c = r.car, R = r.world.R;
   // on a long straight road at 50 mph, so nothing in the way decides the result
   const straight = (e) => e.code >= 2 && e.code <= 4 && e.len > 200 && !(e.fl & 3) && Math.hypot(e.pts[0] - e.pts[e.pts.length - 2], e.pts[1] - e.pts[e.pts.length - 1]) > e.len * 0.98;
-  const n = R.nearest(c.x, c.z, 1500, straight) || R.nearest(-2500, 200, 4000, straight); c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); c.vx = n.dirx * 22; c.vz = n.dirz * 22;
+  // (always the same road, on a dry clear day, with no traffic near: the result must not hang on where earlier checks left the car)
+  r.weather.setMode('clear'); r.weather.snap(); c.wet = 0; c.snow = 0; r.traffic.clear();
+  const n = R.nearest(-2500, 200, 4000, straight); c.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); c.vx = n.dirx * 22; c.vz = n.dirz * 22;
   const y0 = c.yaw; r.sim(0.6, { throttle: 1, steer: 1, handbrake: true }); return { dyaw: c.yaw - y0, slip: c.slip }; });
 check(Math.abs(s.dyaw) > 0.3 && s.slip > 2, 'handbrake turn makes the car slide', `turned ${s.dyaw.toFixed(2)} rad, slip ${s.slip.toFixed(1)} m/s`);
 
@@ -773,8 +839,28 @@ s = await ev(async () => { const r = window.__rr, c = r.car, R = r.world.R; awai
   c.place(gx, gz, 0); c.vx = 9; c.vz = 0; r.render(0.05);
   return { onRoad, off: (c.wheel || []).map((w) => [w.surf, Math.round(w.slip)]) }; });
 check(s.onRoad.length === 4 && s.onRoad.every((x) => x === 'road') && s.off.every((w) => w[0] === 'grass' || w[0] === 'dirt') && s.off.some((w) => w[1] > 3), 'each wheel knows its surface and slide (road, then sliding on grass or dirt)', JSON.stringify(s));
+// traffic round the player: about four times as many cars near as before (34 cars gave 3.2 within 150 m on High),
+// none appearing in view, hardly ever touching, all moving
+const TDC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'trafficdense.js'), 'utf8');
+const tdc = await p.evaluate(`(${TDC.slice(TDC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(tdc.within150 >= 10 && tdc.appearedInView <= 1 && tdc.overlaps <= 3 && tdc.movingShare >= 0.97, 'busy traffic round the player: about four times the cars near, none appearing in view, cars (almost) never touching, all flowing', JSON.stringify(tdc));
+// many of those cars where the player sees them: on the player's own road ahead, main road and side street
+const TAC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'trafficahead.js'), 'utf8');
+const tac = await p.evaluate(`(${TAC.slice(TAC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(tac.arterial.onOwnRoadAhead200 >= 7 && tac.residential.onOwnRoadAhead200 >= 3, 'traffic where the player sees it: many cars on the player\'s own road ahead, main road and side street', JSON.stringify(tac));
+// traffic sliding over a bridge's end in rain and wet snow never dips into the road
+const BEC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'bridgeend.js'), 'utf8');
+const bec = await p.evaluate(`(${BEC.slice(BEC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(bec.frames > 100000 && bec.sink === 0, 'traffic sliding over a bridge end in rain and wet snow never dips into the road', JSON.stringify(bec));
 check(foreign.length === 0, 'no requests leave the site (all data is bundled)', foreign.slice(0, 3).join(' '));
 check(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
+// starting without a graphics chip: a clear page with steps when there is no 3D at all, never a blank screen; the
+// game still starts when the browser refuses the fast chip, and on software drawing it starts light
+{ const { noGpuChecks } = await import(new URL('./nogpu.mjs', import.meta.url).href);
+  const ng = await noGpuChecks(chromium, `http://127.0.0.1:${port}/index.html`, process.env.CHROME_PATH);
+  check(ng.off.shown && ng.off.steps >= 4 && ng.off.loadingGone && ng.off.retry && ng.off.errors.length === 0 && ng.off.dataRequests === 0 && /enable-unsafe-swiftshader/.test(ng.off.text), 'with WebGL off, a page explains why and lists exact steps (no blank screen, no map download)', JSON.stringify({ ...ng.off, text: ng.off.text.slice(0, 120) }));
+  check(ng.picky.started && !ng.picky.nogl && ng.picky.errors.length === 0, 'a browser that refuses the fast-chip and smoothed-edge requests still starts the game', JSON.stringify(ng.picky));
+  check(ng.soft.soft && ng.soft.level === 'lite' && ng.soft.px[0] * ng.soft.px[1] <= 480 * 270 + 1000 && ng.soft.errors.length === 0, 'drawing in software, the game starts on Lite with the 3D picture at 480 by 270', JSON.stringify(ng.soft)); }
 await browser.close(); server.close();
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

@@ -68,6 +68,9 @@ export class Car {
     // abs/tc/esc say how hard each one is working this step, for the dashboard lights. A trail of recent safe spots on
     // the road lets a car that is stuck (pinned against something, or in a spot it can't drive out of) go back.
     this.aids = 1; this.abs = 0; this.tc = 0; this.esc = 0; this.spinR = 0;
+    // slippery roads: wet (rain, 0..1) and snow (wet snow and slush on the road, 0..1), set from the weather; a hard stop
+    // on them can lock the rear and spin the car (spin: null, or { t, dir, catch, full }); rand is swapped in tests
+    this.wet = 0; this.snow = 0; this.spin = null; this.brakeT = 0; this.spins = 0; this.rand = Math.random;
     this.safe = []; this.safeT = 0; this.stuckT = 0;
   }
   // Keys are only on or off, so steering builds up: a press from straight turns a little, holding or pressing
@@ -94,7 +97,7 @@ export class Car {
     const info = this.assistInfo; info.on = 0; info.slow = 0;
     if (Math.abs(inp.steer) > 0.08) { this.freeT = 0; return [steerIn, 1]; }               // the player is steering
     this.freeT += dt;
-    if (!this.assist || !onRoad || inp.handbrake || vf < 3 || !this.grounded) return [steerIn, 1];
+    if (!this.assist || !onRoad || inp.handbrake || vf < 3 || !this.grounded || this.spin) return [steerIn, 1];
     // aim further ahead at speed, so the turn-in lag never makes it weave; nearer when the car points well off
     // the road, so it turns back firmly before it runs off the edge
     const look = (7 + vf * 0.85) * (1 - 0.55 * Math.min(1, (this.lastAng || 0) / 0.5));
@@ -113,7 +116,9 @@ export class Car {
     const s = Math.max(-1, Math.min(1, -Math.atan(kappa * 2.6) / ang));
     info.on = k;
     // a bend ahead taken too fast for the help to follow: lift off, then brake gently (never a hard stop)
-    const vb = this.W.R.bendSpeed(t.ei, t.s, t.sign, Math.min(140, 12 + vf * vf / 8), 7 + 3 * (1 - this.assist), 4, this.assistPrefer);
+    // on a slippery road it looks further ahead and wants the bend slower, so it eases off earlier
+    const muW = this.surfaceGrip();
+    const vb = this.W.R.bendSpeed(t.ei, t.s, t.sign, Math.min(200, 12 + vf * vf / (8 * muW)), (7 + 3 * (1 - this.assist)) * muW, 4 * muW, this.assistPrefer);
     const over = vf - vb;
     info.slow = over > 0 ? Math.min(6, over * 1.5) * k : 0;
     return [steerIn * (1 - k) + s * k, over > -1 ? Math.max(0, -over) * k + (1 - k) : 1];
@@ -145,7 +150,7 @@ export class Car {
     const onDeck = sf.onRoad && sf.n && (sf.n.e.fl & 2) && Math.hypot(sf.n.px - x, sf.n.pz - z) < sf.n.e.w / 2 + 0.5 && !(lowRoad && Math.hypot(lowRoad.px - x, lowRoad.pz - z) < lowRoad.e.w / 2 + 0.5);   // a road under the deck wins
     const g = this.W.T.H(x, z), low = R.drawnY(x, z, g + 4, 0);   // a road on a low embankment counts; a deck high overhead does not
     const hint = onDeck ? R.edgeY(sf.n.e, sf.n.s) + 1 : Math.max(g, low === null ? g : low) + 0.5;
-    this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.offK = 0; this.offCap = V75; this.y = this.wheels(hint); this.hPrev = null; this.yPrev = this.y; this.comp.fill(0); this.compV.fill(0); this.ax = this.ay = 0; this.pitch = this.pitchT; this.roll = this.rollT; this.grounded = true; this.air = 0; this.inWater = 0; }
+    this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.offK = 0; this.offCap = V75; this.spin = null; this.brakeT = 0; this.y = this.wheels(hint); this.hPrev = null; this.yPrev = this.y; this.comp.fill(0); this.compV.fill(0); this.ax = this.ay = 0; this.pitch = this.pitchT; this.roll = this.rollT; this.grounded = true; this.air = 0; this.inWater = 0; }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwd() { return -(this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw)); }
   // forward push from the engine at speed v (m/s). Up to 55 mph each car pulls as its own curve gives; from 55 mph
@@ -180,6 +185,40 @@ export class Car {
   }
   // no car ever goes faster than 75 mph: downhill, in the air or knocked by a hit, the speed is held at 75
   capSpeed() { const sp = Math.hypot(this.vx, this.vz), cap = Math.min(V75, this.offCap); if (sp > cap) { const k = cap / sp; this.vx *= k; this.vz *= k; } }
+  // how much grip the weather leaves the tyres (1 dry; about 0.6 fully wet; about 0.35 in wet snow)
+  surfaceGrip() { return 1 - 0.4 * (this.wet || 0) - 0.25 * (this.snow || 0); }
+  // A hard stop on a slippery road can lock the rear and start a spin. How likely depends on how slippery it is
+  // (never when dry, now and then in rain, often in wet snow), the speed, how hard and how long the brakes are held,
+  // and steering at the same time. A spin starts catchable: steer against it and come off the brakes within about
+  // a second and the tail comes back. Otherwise the car swings round, slides to a stop, and can then drive on.
+  spinCheck(dt, inp, vf, muW, off) {
+    if (this.spin || !this.grounded) return;
+    const slick = Math.max(0, 0.85 - muW) / 0.85; if (slick <= 0 || vf < 9 || inp.brake < 0.55 || inp.handbrake) return;
+    const held = Math.min(1, this.brakeT / 0.45), sp = Math.min(1.6, vf / 20), br = (inp.brake - 0.5) / 0.5;
+    const hazard = 3.2 * slick * slick * sp * sp * br * br * held * (1 + 2.2 * Math.min(1, Math.abs(this.steer) / 0.4)) * (off ? 0.6 : 1);
+    if (this.rand() < hazard * dt) {
+      const dir = Math.abs(this.steer) > 0.12 ? Math.sign(this.steer) : this.rand() < 0.5 ? -1 : 1;
+      this.spin = { t: 0, dir, catch: 0, full: false, v0: vf }; this.spins++;
+    }
+  }
+  // the yaw rate while spinning: the tail swings out faster and faster; catching it needs steering against the swing
+  // with the brakes off; past that the car turns round and round as it slides, slowing to a stop
+  spinYaw(dt, wt, vf, vl, inp) {
+    const P = this.spin, sp = Math.hypot(vf, vl); P.t += dt;
+    if (!P.full) {
+      // steering against the swing (opposite to the way the car turns) with the brakes off catches it quickly; just
+      // coming off the brakes lets the wheels turn again and catches it more slowly
+      const off = inp.brake < 0.35, against = this.steer * P.dir < -0.12;
+      P.catch = off ? P.catch + dt / (against ? 0.3 : 0.75) : Math.max(0, P.catch - dt);
+      if (P.catch >= 1) { this.spin = null; return this.w * 0.4; }      // caught: the tail comes back into line
+      if (P.t > 1.1) P.full = true;
+      const ws = P.dir * (0.8 + 2.4 * Math.min(1, P.t / 1.1)) * Math.min(1, sp / 8) * (1 - 0.6 * P.catch);
+      return this.w + (ws + 0.25 * wt - this.w) * Math.min(1, dt * 6);
+    }
+    if (sp < 1.2) { this.spin = null; this.vx *= 0.2; this.vz *= 0.2; return 0; }   // stopped: free to drive on
+    const ws = P.dir * Math.min(2.8, 0.6 + sp * 0.16);
+    return this.w + (ws - this.w) * Math.min(1, dt * 4);
+  }
   step(dt, inp) {
     this.capSpeed();
     const S = this.spec; const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
@@ -207,7 +246,8 @@ export class Car {
         if (vf < -0.5) a += 22 * inp.throttle;
         else { const aR = g.water ? this.drive(vf, true, true, boost) : this.drive(vf, false, false, boost), aT = g.water ? aR : this.driveOff(vf, boost); a += (aR + (aT - aR) * this.offK) * inp.throttle * thrScale; }
       }
-      if (inp.brake > 0) {
+      if (inp.brake > 0 && this.spin) a -= Math.sign(vf) * Math.min(Math.abs(vf) / dt, 26 * inp.brake);   // spinning: the brakes only slow it, whichever way it faces
+      else if (inp.brake > 0) {
         if (vf > 0.8) a -= 26 * inp.brake;
         else a -= 9 * inp.brake * Math.max(0, 1 - (-vf / 14) ** 2);
       }
@@ -215,12 +255,18 @@ export class Car {
       if (inp.handbrake) a -= Math.sign(vf) * 4.5;
       if (this.assistInfo.slow > 0 && vf > 8 && !inp.brake) a -= this.assistInfo.slow;
       // the tyres' grip: what decides how hard they can brake, drive and turn
-      const mu = (off ? 0.62 : 1) * (g.water ? 0.4 : 1) * (1 - 0.2 * (this.wet || 0)), aPeak = 2.6 * S.grip * mu;   // wet roads hold a fifth less
+      // wet roads hold two fifths less, wet snow and slush about two thirds less (grass and dirt too)
+      const muW = this.surfaceGrip(), mu = (off ? 0.62 : 1) * (g.water ? 0.4 : 1) * muW, aPeak = 2.6 * S.grip * mu;
       const lf = this.load[0] + this.load[1], lr = this.load[2] + this.load[3];
       // anti-lock brakes: hard braking while steering would use up the front tyres and they would stop steering;
       // the aid eases the brakes off just enough that they keep about two thirds of their sideways grip
       this.abs = 0;
       if (this.aids && a < 0 && vf > 3 && Math.abs(this.steer) > 0.08) { const lim = -0.72 * aPeak * 1.15; if (a < lim) { this.abs = Math.min(1, (lim - a) / 8); a = lim; } }
+      // on a slippery surface the brakes can stop the car only as hard as the tyres hold: longer stops in rain and
+      // snow (a little shorter with anti-lock, which keeps the wheels turning)
+      if (muW < 0.999 && a * Math.sign(vf) < 0 && Math.abs(vf) > 0.8) { const lim = 26 * Math.pow(muW, 0.9) * (this.aids ? 1 : 0.85); if (Math.abs(a) > lim && (vf > 0.8 || this.spin)) a = Math.sign(a) * lim; }
+      this.brakeT = inp.brake > 0.55 && vf > 4 ? this.brakeT + dt : Math.max(0, this.brakeT - dt * 3);
+      this.spinCheck(dt, inp, vf, muW, off);
       // the driven rear tyres spin when asked for more than they can push (loose ground, wet grass, nitro);
       // traction control cuts the power back to the edge of grip, without it the tyres spin and drive less
       const pushR = aPeak * 1.15 * Math.pow(2 * lr, 0.85); this.tc = 0; this.spinR = 0;
@@ -257,6 +303,7 @@ export class Car {
         if (this.aids) { this.esc = Math.min(1, uR - 1); grip *= 1 + 0.6 * this.esc; this.sliding = Math.max(0, this.sliding - dt * 3); }
         else { this.sliding = Math.min(1, this.sliding + dt * 2); wt *= 1 + 0.35 * Math.min(1, uR - 1); }
       } else this.sliding = Math.max(0, this.sliding - dt * 3);
+      if (this.spin) { grip = this.spin.full ? 0.9 : Math.min(grip, 1.6); this.esc = 0; }   // a locked, swinging tail barely holds sideways
       const k = Math.exp(-grip * dt);
       const lost = vl * (1 - k); vl *= k;
       vf += Math.abs(lost) * 0.22 * Math.sign(vf);   // drifting keeps some momentum
@@ -264,7 +311,8 @@ export class Car {
       wt = Math.max(-cap, Math.min(cap, wt));
       if (inp.handbrake && Math.abs(vf) > 5) wt *= 1.55;
       if (this.drift > 0.3) wt *= 1.25;
-      this.w += (wt - this.w) * Math.min(1, dt * 9);
+      if (this.spin) this.w = this.spinYaw(dt, wt, vf, vl, inp);   // the spin turns the car, not the steering (no help undoes it)
+      else this.w += (wt - this.w) * Math.min(1, dt * 9);
       if (boost) this.nitro = Math.max(0, this.nitro - dt * 22);
       this.lastAf = a; this.lastAl = vl;
     } else {

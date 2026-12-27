@@ -75,6 +75,22 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
 #gpu { font-size: 12px; opacity: .75; margin-top: 12px; max-width: 340px; line-height: 1.35; } #gpu .hint { margin-top: 4px; color: #ffd27a; opacity: 1; }
 #minimap { position: absolute; left: 16px; bottom: 16px; width: max(220px, 20vw); height: max(140px, 20vh); max-width: 20vw; max-height: 20vh; min-width: 200px; min-height: 130px; border-radius: 12px; pointer-events: auto; cursor: pointer; }
 #br { position: absolute; right: 22px; bottom: 18px; text-align: right; }
+/* every key but the arrows, always on screen with what it does and its state now: driving and view on the left above
+   the map, world and settings on the right above the speed */
+.keys-hud { position: absolute; display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; line-height: 1; color: #eef3f8; text-shadow: 0 1px 3px #000c; }
+#keysl { left: 12px; bottom: calc(max(130px, min(20vh, max(140px, 20vh))) + 26px); }
+#keysr { right: 12px; bottom: 108px; align-items: flex-end; }
+.kg { background: #0b1118a0; backdrop-filter: blur(3px); border: 1px solid #ffffff12; border-radius: 8px; padding: 5px 7px 4px; display: flex; flex-direction: column; gap: 3px; }
+.kg h6 { margin: 0; font-size: 8.5px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; opacity: .45; }
+.kg.quiet { opacity: .78; }
+.kr { display: flex; align-items: center; gap: 3px; white-space: nowrap; transition: background .25s; border-radius: 4px; padding: 0 2px; }
+.kr.hit { background: #7cd8ff38; }
+.kr .k { display: inline-flex; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; align-items: center; justify-content: center; border-radius: 3px; background: #ffffff22; border: 1px solid #ffffff38; border-bottom-width: 2px; font-size: 9.5px; font-weight: 700; }
+.kr .l { opacity: .85; margin-left: 3px; }
+.kr .v { margin-left: auto; padding-left: 7px; font-weight: 800; color: #9fe0ff; font-variant-numeric: tabular-nums; }
+.kn { font-size: 9.5px; opacity: .5; padding: 0 2px; }
+@media (max-height: 640px), (max-width: 1000px) { .keys-hud { font-size: 10px; gap: 3px; } .kg { padding: 3px 5px; gap: 2px; } .kr .k { height: 13px; min-width: 13px; font-size: 8.5px; } .kg h6 { display: none; } .kn { font-size: 8.5px; } }
+@media (pointer: coarse) { .keys-hud { display: none; } }
 #speed { font-size: 56px; font-weight: 900; font-style: italic; line-height: .9; font-variant-numeric: tabular-nums; text-shadow: 0 3px 12px #000a; }
 #unit { font-size: 14px; opacity: .8; margin-left: 4px; }
 #nitrow { width: 170px; height: 10px; border-radius: 6px; background: #0007; margin-top: 8px; margin-left: auto; overflow: hidden; border: 1px solid #ffffff2a; }
@@ -114,6 +130,17 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
 .t-steer { left: 14px; bottom: 14px; width: 42vw; height: 110px; } .t-gas { right: 14px; bottom: 14px; width: 90px; height: 110px; } .t-brake { right: 112px; bottom: 14px; width: 70px; height: 70px; }
 .t-drift { right: 112px; bottom: 92px; width: 70px; height: 50px; } .t-boost { right: 14px; bottom: 132px; width: 90px; height: 50px; }
 .t-pause { right: 14px; top: 14px; width: 52px; height: 52px; font-size: 16px; } .t-road { right: 76px; top: 14px; width: 70px; height: 52px; }
+#nogl { position: fixed; inset: 0; overflow: auto; background: radial-gradient(ellipse at 50% 0%, #1b2a3a, #0b0f14 70%); color: #e8eef4; font: 16px/1.5 system-ui, sans-serif; z-index: 100; display: flex; justify-content: center; padding: 6vh 20px; }
+#nogl .ng { max-width: 680px; }
+#nogl h1 { font-size: 34px; margin: 0 0 14px; letter-spacing: 0.5px; } #nogl h1 span { color: #ff9a3c; }
+#nogl h2 { font-size: 18px; margin: 22px 0 8px; color: #9fe0ff; }
+#nogl .why { font-size: 18px; margin: 0; }
+#nogl ol { padding-left: 22px; margin: 0; } #nogl li { margin: 0 0 12px; }
+#nogl .cp { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0; max-width: 100%; }
+#nogl code { background: #ffffff14; border: 1px solid #ffffff22; border-radius: 6px; padding: 2px 7px; font: 14px ui-monospace, monospace; user-select: all; word-break: break-all; }
+#nogl button { font: 600 13px system-ui; color: #0b0f14; background: #9fe0ff; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+#nogl #ngretry { font-size: 16px; padding: 9px 22px; background: #ff9a3c; }
+#nogl .act { margin: 22px 0 10px; } #nogl .fine { color: #9aa7b4; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -124,7 +151,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
   <p class="sub">Grab takeout from real Redmond restaurants and race it across town before the clock runs out. Drift, jump and near-miss for combo points.</p>
   <button id="play" class="big primary">Rush hour<small>Beat the clock. Every delivery buys more time.</small></button>
   <button id="daily" class="big">Daily route</button>
-  <button id="free" class="big">Free roam<small>No timer. Explore Redmond. Press T to change the time of day.</small></button>
+  <button id="free" class="big">Free roam<small>No timer. Explore Redmond at any time of day and in any weather.</small></button>
   <div class="carsel">
     <div class="row"><button class="arrowb" id="prev" aria-label="previous car">‹</button><b id="carname"></b><button class="arrowb" id="next" aria-label="next car">›</button></div>
     <div id="carblurb"></div><div id="carstats"></div><div id="paints"></div>
@@ -132,7 +159,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
   <div class="small"><button id="qbtn"></button><button id="resbtn"></button><button id="sbtn"></button><button id="ubtn"></button><button id="abtn"></button><button id="aidbtn"></button><button id="wbtn"></button><button id="achbtn">Achievements</button></div>
   <div id="achs"></div>
   <div id="career"></div>
-  <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive · <kbd>Space</kbd> drift · <kbd>Shift</kbd> nitro · <kbd>C</kbd> camera · <kbd>Z</kbd> map zoom · <kbd>R</kbd> back to road · <kbd>H</kbd> horn · <kbd>Esc</kbd> pause · gamepad works too</div>
+  <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive · <kbd>Space</kbd> drift · <kbd>Shift</kbd> nitro · <kbd>C</kbd> camera · <kbd>Z</kbd> map · <kbd>R</kbd> back to road · <kbd>H</kbd> horn · <kbd>T</kbd> time · <kbd>E</kbd> weather · <kbd>L</kbd> lights · <kbd>M</kbd> sound · <kbd>Esc</kbd> pause · every key is shown on screen while you drive · gamepad works too</div>
   <a class="star" href="https://github.com/Karavayki/redmond-roads-run" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>Enjoying it? Star Redmond Roads Run on GitHub</a>
   <div class="credits">Map data: Overture Maps Foundation (release 2026-12-16), including © OpenStreetMap contributors (ODbL), Esri Community Maps, Microsoft ML Buildings, ESA WorldCover (CC BY 4.0), Meta, Microsoft, Foursquare and other places sources (CDLA Permissive 2.0). Terrain: USGS 3D Elevation Program lidar (public domain). <a href="https://github.com/Karavayki/redmond-roads-run#data-and-credits" target="_blank" rel="noopener">Full credits</a></div>
 </div></div>
@@ -145,6 +172,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
   <canvas id="minimap" width="380" height="380"></canvas>
   <div id="bc"><div id="street"></div><div id="hood"></div></div>
   <div id="br"><div><span id="speed">0</span><span id="unit">mph</span></div><div id="nitrow"><i></i></div></div>
+  <div id="keysl" class="keys-hud"></div><div id="keysr" class="keys-hud"></div>
 </div>
 <div id="touch" class="on"><div class="t-steer">◀ steer ▶</div><div class="t-gas">GAS</div><div class="t-brake">BRAKE</div><div class="t-drift">DRIFT</div><div class="t-boost">NITRO</div><div class="t-pause" aria-label="pause">II</div><div class="t-road">ROAD</div></div>
 

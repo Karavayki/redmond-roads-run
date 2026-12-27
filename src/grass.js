@@ -40,8 +40,10 @@ export class Grass {
         transformed.xz += vec2(0.05, 0.035) * sw * uv.y * uv.y;
         // fewer and shorter towards the edge of the patch, so there is no line where the grass starts
         float dc = distance(ip.xz, cameraPosition.xz); transformed *= 1.0 - smoothstep(26.0, 44.0, dc);
-        transformed.y *= mix(0.2, 1.0, smoothstep(1.8, 3.4, distance(ip.xz, vec2(uCarX, uCarZ)))); }`,   // pressed flat under and right around the car, so its wheels show
-      colorFrag: 'diffuseColor.rgb *= mix(0.93, 1.03, vUv.y);',   // the ground colour at the root, a little lighter at the tip
+        transformed.y *= mix(0.2, 1.0, smoothstep(1.8, 3.4, distance(ip.xz, vec2(uCarX, uCarZ)))) * (1.0 - 0.5 * uSlush); }`,   // wet snow weighs the blades down   // pressed flat under and right around the car, so its wheels show
+      colorFrag: `diffuseColor.rgb *= mix(0.93, 1.03, vUv.y);   // the ground colour at the root, a little lighter at the tip
+        if (uSlush > 0.004) { float nzS = fbm(vWP.xz * 0.45 + 3.0) * 0.75 + vnoise(vWP.xz * 3.1) * 0.25, cS = uSlush;   // slush on the lawn under it (as in SNOW_GLSL): white low down, green tips poking through
+          float covS = smoothstep(1.02 - cS, 1.14 - cS, nzS + 0.3 * cS); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.8, 0.84), covS * (0.9 - 0.6 * vUv.y)); }`,
       // street lamps light the blades like the ground; a little of their own colour so tufts in deep shade still read
       emissive: 'totalEmissiveRadiance += lampLight(vWP) * diffuseColor.rgb * 2.4 + diffuseColor.rgb * 0.07 * vUv.y;' });
     m.onBeforeCompile = ((old) => (sh) => { old(sh); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvUv = uv;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv;')
