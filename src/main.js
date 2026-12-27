@@ -133,7 +133,7 @@ async function boot() {
   const audio = new Audio(); const input = new Input(); input.bindTouch(document);
   const traffic = new Traffic(scene, world.R, world.T, q.traffic); traffic.B = world.B;
   const game = new Game({ world, scene, audio, hud, save, sky }); hud.mapLabels(game.hoods);
-  const signs = new Signs(scene, world.D.places.places, world.B, world.D.places.hoods); signs.renderer = renderer;   // business names on storefronts
+  const signs = new Signs(scene, world.D.signs, world.B, world.D.places.hoods); signs.renderer = renderer;   // business names on storefronts
 
   // ---------------- player car
   let spec = CARS.find((c) => c.id === save.car && c.unlock <= save.cash) || CARS[0];

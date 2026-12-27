@@ -26,7 +26,7 @@ export class Signs {
     for (const p of places) {
       const [name, cat, x, z] = p; if (SKIP.has(cat) || !name) { this.skipped.category++; continue; }
       let b = B.insideAny(x, z, null);
-      for (let rr = 4; !b && rr <= 39; rr += 5) for (let a = 0; a < 8 && !b; a++) b = B.insideAny(x + Math.cos(a * 0.785) * rr, z + Math.sin(a * 0.785) * rr, null);   // else the nearest building within about 40 m (strip-mall places often stand in the parking lot)
+      for (let rr = 4; !b && rr <= 24; rr += 5) for (let a = 0; a < 8 && !b; a++) b = B.insideAny(x + Math.cos(a * 0.785) * rr, z + Math.sin(a * 0.785) * rr, null);   // else the nearest building within about 40 m (strip-mall places often stand in the parking lot)
       if (!b) { this.skipped.noBuilding++; continue; }
       if (b.kind === 0 || b.kind === 5 || b.kind === 6) { this.skipped.house++; continue; }   // never on a house: a home business is someone's home
       let a = byB.get(b); if (!a) byB.set(b, a = []); a.push({ name, cat, x, z });
@@ -47,8 +47,9 @@ export class Signs {
         .replace('#include <project_vertex>', '#include <project_vertex>\n vFade = 1.0 - smoothstep(260.0, 380.0, -mvPosition.z);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight; varying float vFade;')
         .replace('#include <alphatest_fragment>', 'diffuseColor.a *= vFade;\n#include <alphatest_fragment>')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.9;');   // soft lighting at night
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * uNight * 2.2;');   // lit at night (bright enough to show on wet asphalt)
     };
+    this.fronts(scene);
     this.mesh = new THREE.InstancedMesh(g, m, 160); this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; scene.add(this.mesh);
     this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
     this.lastX = 1e9; this.lastZ = 1e9;
@@ -58,30 +59,76 @@ export class Signs {
   // floor's windows and the next row up), clear of the corners, the door and the roof edge
   placeOnWall(b, tenants, city) {
     const B = this.B, door = B.doorFor(b); if (!b.rings.length) { this.skipped.noWall += tenants.length; return; }
-    const R0 = b.rings[0], m = R0.length / 2; let k = door ? door.k : -1, best = null;
+    const R0 = b.rings[0], m = R0.length / 2;
     const walls = []; let per = 0;
     for (let q = 0; q < m; q++) { const ax = R0[2 * q], az = R0[2 * q + 1], bx = R0[(2 * q + 2) % (2 * m)], bz = R0[(2 * q + 3) % (2 * m)], L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
       let nx = (bz - az) / L, nz = -(bx - ax) / L; if (B.pointIn(b, (ax + bx) / 2 + nx * 0.4, (az + bz) / 2 + nz * 0.4)) { nx = -nx; nz = -nz; } walls.push({ q, ax, az, bx, bz, L, nx, nz, per }); per += L; }
-    if (k >= 0) best = walls.find((w) => w.q === k);
-    if (!best) best = walls.reduce((a, w) => (!a || w.L > a.L ? w : a), null);   // no entrance found: the longest wall
-    const kind = b.kind === 7 ? 2 : b.kind, fh = kind === 1 ? 3.0 : 3.8;
-    const sh = b.shop ? 0.66 : kind === 1 ? 0.5 : 0.78, y0 = b.shop ? 3.46 : kind === 1 ? 2.66 : 3.56;   // between window rows (or in the shop band)
-    if (!best || best.L < 3.2 || y0 + sh > b.h - 0.6) { this.skipped.noWall += tenants.length; return; }
-    const maxN = b.h > 14 ? 3 : Math.max(1, Math.floor(best.L / 7));   // towers: a few; otherwise one to each 7 m of wall, so each reads
-    const use = tenants.slice(0, maxN); this.skipped.full += tenants.length - use.length;
-    const span = (best.L - 1.0) / use.length;
-    use.forEach((t, i) => {
-      let u0 = best.per + 0.5 + i * span, u1 = u0 + span;
-      if (door && door.k === best.q) { const d0 = door.u - door.w / 2 - 0.3, d1 = door.u + door.w / 2 + 0.3; if (!b.shop && u0 < d1 && u1 > d0) { if (door.u - u0 > u1 - door.u) u1 = Math.min(u1, d0); else u0 = Math.max(u0, d1); } }   // not over the door (off a shopfront band)
-      // the lettering's own proportions (as drawn in the atlas), so the sign is never stretched: it shrinks to fit
-      const aspect = this.measure(t.name, Math.floor(hashInt(t.name.length * 131 + t.name.charCodeAt(0), 17) * STYLES));
-      let hh = sh, want = Math.min(u1 - u0 - 0.4, hh * aspect, 9); if (want < hh * aspect) hh = Math.max(0.28, want / aspect); want = hh * aspect;
-      if (want > u1 - u0 - 0.2 || want < 0.8) { this.skipped.noWall++; return; }
-      const uc = (u0 + u1) / 2, tt = (uc - best.per) / best.L, x = best.ax + (best.bx - best.ax) * tt + best.nx * 0.06, z = best.az + (best.bz - best.az) * tt + best.nz * 0.06;
-      const style = Math.floor(hashInt(t.name.length * 131 + t.name.charCodeAt(0), 17) * STYLES);
-      const s = { name: t.name, b, uc, x, z, y: b.base + y0 + sh / 2, w: want, h: hh, nx: best.nx, nz: best.nz, style, ink: INK[Math.floor(hashInt(t.name.charCodeAt(t.name.length - 1), t.name.length) * INK.length)], panel: PANEL[Math.floor(hashInt(t.name.length, 3) * PANEL.length)], city: city(t.x, t.z), cat: t.cat };
-      this.list.push(s); this.byCity[s.city] = (this.byCity[s.city] || 0) + 1;
-    });
+    // the entrance wall first, then the longest other wall that faces a street (a corner unit, the side of a strip mall)
+    const first = (door && walls.find((w) => w.q === door.k)) || walls.reduce((a, w) => (!a || w.L > a.L ? w : a), null);
+    const R = B.R, faces = (w) => { const mx = (w.ax + w.bx) / 2, mz = (w.az + w.bz) / 2, nr = R && R.nearest(mx + w.nx * 3, mz + w.nz * 3, 60, (e) => e.code <= 8); return nr && ((nr.px - mx) * w.nx + (nr.pz - mz) * w.nz) > 0; };
+    const order = [first, ...walls.filter((w) => w !== first && w.L >= 7 && faces(w)).sort((p, q) => q.L - p.L).slice(0, 1)].filter(Boolean);
+    const kind = b.kind === 7 ? 2 : b.kind, rs = b._rs || { roofH: 0 }, wallTop = b.h - rs.roofH + (b.par || 0);
+    let left = tenants.slice();
+    for (const w of order) {
+      if (!left.length) break;
+      // the floor that meets the street on this wall (a shop on a slope has its shopfront there), and the stretch of
+      // plain wall the lettering may fill: over a shopfront, from the shop band up to the next row of windows (or the
+      // roof edge on a one-storey shop); elsewhere between the ground floor's windows and the next row up
+      // (a shop's shopfront on a slope is drawn at the ground, bay by bay: the sign goes with the bay under its middle)
+      const T = this.B.T, hA = T.H(w.ax, w.az), hB = T.H(w.bx, w.bz), ns = Math.max(1, Math.ceil(w.L)); let bump = 0;
+      for (let j = 1; j < ns; j++) bump = Math.max(bump, T.H(w.ax + (w.bx - w.ax) * j / ns, w.az + (w.bz - w.az) * j / ns) - (hA + (hB - hA) * j / ns));   // as the walls are drawn
+      const gAt = (u) => { const bay = Math.floor(u / 3.2) * 3.2 + 1.6; return hA + (hB - hA) * (bay - w.per) / w.L + bump - b.base; };
+      const flAt = (u) => { if (!b.shop) return 0; const g = gAt(u); return g < -0.4 ? g + 0.05 : 0; };
+      const fl = 0, top = wallTop;
+      let y0, hMax;
+      if (b.shop) { y0 = 3.48; hMax = (top < 8.5 ? top - 0.45 : 5.3) - y0; }
+      else if (kind === 1) { y0 = 2.62; hMax = 0.85; } else { y0 = 3.3; hMax = 1.25; }
+      hMax = Math.min(hMax, 1.7, top - 0.4 - y0);
+      if (w.L < 3.2 || hMax < 0.45) { continue; }
+      const maxN = b.h > 14 && !b.shop ? 3 : Math.max(1, Math.floor(w.L / 6));   // towers: a few; otherwise one to each 6 m of wall
+      const use = left.slice(0, maxN); left = left.slice(use.length);
+      const span = (w.L - 1.0) / use.length;
+      use.forEach((t, i) => {
+        let u0 = w.per + 0.5 + i * span, u1 = u0 + span;
+        if (door && door.k === w.q) { const d0 = door.u - door.w / 2 - 0.3, d1 = door.u + door.w / 2 + 0.3; if (!b.shop && u0 < d1 && u1 > d0) { if (door.u - u0 > u1 - door.u) u1 = Math.min(u1, d0); else u0 = Math.max(u0, d1); } }   // not over the door (off a shopfront band)
+        // the lettering's own proportions (as drawn in the atlas), so the sign is never stretched: it shrinks to fit
+        const style = Math.floor(hashInt(t.name.length * 131 + t.name.charCodeAt(0), 17) * STYLES), aspect = this.measure(t.name, style);
+        let hh = hMax, want = Math.min(u1 - u0 - 0.4, hh * aspect, 14); if (want < hh * aspect) hh = Math.max(0.3, want / aspect); want = hh * aspect;
+        if (want > u1 - u0 - 0.2 || want < 0.8) { this.skipped.noWall++; return; }
+        const uc = (u0 + u1) / 2, tt = (uc - w.per) / w.L, x = w.ax + (w.bx - w.ax) * tt + w.nx * 0.06, z = w.az + (w.bz - w.az) * tt + w.nz * 0.06;
+        const f2 = flAt(uc), sg = { name: t.name, b, uc, u0, u1, x, z, y: b.base + f2 + y0 + hh / 2, base: b.base + f2, w: want, h: hh, nx: w.nx, nz: w.nz, tx: (w.bx - w.ax) / w.L, tz: (w.bz - w.az) / w.L, style, ink: INK[Math.floor(hashInt(t.name.charCodeAt(t.name.length - 1), t.name.length) * INK.length)], panel: PANEL[Math.floor(hashInt(t.name.length, 3) * PANEL.length)], city: city(t.x, t.z), cat: t.cat, shop: b.shop, mainDoor: door && door.k === w.q && Math.abs(door.u - uc) < 2.6 };
+        this.list.push(sg); this.byCity[sg.city] = (this.byCity[sg.city] || 0) + 1;
+      });
+    }
+    this.skipped.full += left.length;
+  }
+  // each shop's own entrance under its sign (glass double doors, lit from inside at night), and an awning over some
+  // shopfronts in one of a few colours: two instanced draws for the whole map (two triangles each)
+  fronts(scene) {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const c = cv.getContext('2d');
+    // top half: the door (frame, two glass leaves, push bars); bottom half: four awning stripes, one colour pair each
+    c.fillStyle = '#26292c'; c.fillRect(0, 0, 256, 128); const g = c.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, '#9fb3bf'); g.addColorStop(1, '#5d6e78');
+    c.fillStyle = g; c.fillRect(14, 12, 110, 112); c.fillRect(132, 12, 110, 112); c.fillStyle = '#c8ccd0'; c.fillRect(30, 66, 80, 5); c.fillRect(146, 66, 80, 5);
+    const AW = [['#7a2a24', '#e9e1d0'], ['#1f3f5e', '#e6e3da'], ['#2f5a3a', '#e8e4d6'], ['#6b5a2a', '#efe8d2']];
+    AW.forEach(([a, b2], k) => { for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? b2 : a; c.fillRect(i * 16, 128 + k * 32, 16, 32); } c.fillStyle = a; c.fillRect(0, 128 + k * 32 + 26, 256, 6); });
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const doors = [], awns = [];
+    for (const sg of this.list) { if (!sg.shop) continue; const hz = hashInt(sg.name.length * 7 + sg.name.charCodeAt(0), 29);
+      if (!sg.mainDoor) doors.push(sg);
+      if (hz < 0.45) awns.push([sg, Math.floor(hz / 0.45 * 4) % 4]); }
+    const mk = (n, uvs, glow) => { const geo = new THREE.PlaneGeometry(1, 1), at = new THREE.InstancedBufferAttribute(new Float32Array(4 * Math.max(1, n)), 4); geo.setAttribute('aSlot', at);
+      const mat = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+      mat.onBeforeCompile = (sh) => { sh.uniforms.uNight = U.uNight; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSlot;').replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv = aSlot.xy + uv * aSlot.zw;\n#endif');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * uNight * ' + glow + ';'); };
+      const im = new THREE.InstancedMesh(geo, mat, Math.max(1, n)); im.count = n; im.frustumCulled = false; scene.add(im); return [im, at]; };
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qa = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3();
+    const [dm, da] = mk(doors.length, null, '2.4');
+    doors.forEach((sg, i) => { q.setFromAxisAngle(up, Math.atan2(sg.nx, sg.nz)); m4.compose(v.set(sg.x + sg.nx * 0.02, sg.base + 1.2, sg.z + sg.nz * 0.02), q, sc.set(1.9, 2.4, 1)); dm.setMatrixAt(i, m4); da.setXYZW(i, 0, 0.5, 1, 0.5); });
+    const [am, aa] = mk(awns.length, null, '0.25');
+    awns.forEach(([sg, k], i) => { const wA = Math.min(sg.w + 1.2, sg.u1 - sg.u0 - 0.4), d = 1.1, yTop = sg.base + 3.42, tilt = 0.45;
+      q.setFromAxisAngle(up, Math.atan2(sg.nx, sg.nz)); ax.set(1, 0, 0); qa.setFromAxisAngle(ax, -(Math.PI / 2 - tilt)); q.multiply(qa);
+      m4.compose(v.set(sg.x + sg.nx * (d / 2) * Math.cos(tilt), yTop - (d / 2) * Math.sin(tilt), sg.z + sg.nz * (d / 2) * Math.cos(tilt)), q, sc.set(wA, d, 1)); am.setMatrixAt(i, m4); aa.setXYZW(i, 0, 0.375 - k * 0.125, 1, 0.125); });
+    this.nDoors = doors.length; this.nAwnings = awns.length;
   }
   // width over height of a sign's drawn panel (the slot is 512 x 56 usable pixels)
   measure(name, style) {
