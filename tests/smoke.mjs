@@ -106,6 +106,16 @@ const bk = await ev(() => { const R = window.__rr.world.R, E = R.edges, pick = [
   const a = run(true), b = run(false); return { same: a.h === b.h, banks: b.banks, roads: pick.length, plainMs: Math.round(a.ms), fastMs: Math.round(b.ms) }; });
 check(bk.same && bk.banks > 500 && bk.fastMs < bk.plainMs, 'road banks come out the same when only points by another road are tested, in less time', JSON.stringify(bk));
 
+// door seams and handles lie on the body's skin where it curves in towards the windows (a straight bar at the widest
+// point stood up to 8 cm off the side, and read as bits floating beside the car)
+const sp = await ev(() => { const r = window.__rr, T = r.THREE, out = {}, rc = new T.Raycaster();
+  for (const spec of r.CARS) { const m = r.buildCarModel(spec, spec.color, r.PROFILES[spec.shape]); m.updateMatrixWorld(true); const skin = []; let n = 0, worst = 0;
+    m.userData.body.traverse((o) => { if (o.isMesh && o.material === m.userData.bodyMat && !o.userData.sidePart && o.geometry.attributes.position.count > 400) skin.push(o); });
+    m.traverse((o) => { if (!o.isMesh || !o.userData.sidePart) return; n++; const bb = new T.Box3().setFromObject(o), c = bb.getCenter(new T.Vector3()), sg = Math.sign(c.x), inner = sg > 0 ? bb.min.x : bb.max.x;
+      rc.set(new T.Vector3(c.x + sg * 0.3, c.y, c.z), new T.Vector3(-sg, 0, 0)); const h = rc.intersectObjects(skin, false)[0]; worst = Math.max(worst, h ? Math.abs(inner) - Math.abs(h.point.x) : 9); });
+    out[spec.id] = { n, worstCm: +(worst * 100).toFixed(1) }; m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  return out; });
+check(Object.values(sp).every((c) => c.n >= 20 && c.worstCm < 3.5), 'door seams and handles lie on the body, none standing off it', JSON.stringify(sp));
 // sidewalks beside a road stay whole: a sidewalk drawn a little too close to the road moves out past its edge rather
 // than losing those pieces (some 24,000 pieces of 3 m were missing, the sidewalk broken into short slabs)
 const swg = await ev(() => { const w = window.__rr.world, SW = w.SW, R = w.R; let hidden = 0, beside = 0;

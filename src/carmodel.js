@@ -233,10 +233,12 @@ export function buildCarModel(spec, paint, P, opts = {}) {
     const mir = add(plate(0.17, 0.11, 0.04, 0.09), bodyMat, sx * (cabHW(mz) + 0.16), my + 0.03, mz - 0.04); mir.rotation.y = sx * 0.12;
     add(new THREE.BoxGeometry(0.004, 0.08, 0.13), glass, sx * (cabHW(mz) + 0.16), my + 0.03, mz + 0.06);
     // door seams and handles on the sides
-    const sideX = sx * (W + 0.002);
     const doorZ = spec.shape === 'van' ? [cz0 + 0.05, (cz0 + cz1) / 2 + 0.3] : [cz0 + 0.05, cz0 + (cz1 - cz0) * 0.52, Math.min(cz1 - 0.05, L - 0.9)];
-    for (const dz of doorZ) add(new THREE.BoxGeometry(0.006, lineAt(top, dz) - base - 0.14, 0.012), seam, sideX, (lineAt(top, dz) + base) / 2 + 0.02, dz);
-    for (let k = 0; k < doorZ.length - 1; k++) { const hz = doorZ[k + 1] - 0.22; add(new THREE.BoxGeometry(0.02, 0.025, 0.12), chrome, sx * (W + 0.008), lineAt(top, hz) - 0.12, hz); }
+    // each seam is a column of short pieces that follow the skin as the side curves in towards the windows (one straight
+    // bar at the widest point stood off the body where it narrows), and each handle sits on the skin at its own height
+    for (const dz of doorZ) { const y0 = base + 0.09, y1 = lineAt(top, dz) - 0.12, m = Math.max(1, Math.round((y1 - y0) / 0.05)), h = (y1 - y0) / m;
+      for (let q = 0; q < m; q++) { const y = y0 + (q + 0.5) * h, hx = half(dz, y); if (!(hx > 0)) continue; add(new THREE.BoxGeometry(0.006, h + 0.002, 0.012), seam, sx * (hx + 0.002), y, dz).userData.sidePart = 1; } }
+    for (let k = 0; k < doorZ.length - 1; k++) { const hz = doorZ[k + 1] - 0.22, hy = lineAt(top, hz) - 0.12; add(new THREE.BoxGeometry(0.02, 0.025, 0.12), chrome, sx * (half(hz, hy) + 0.008), hy, hz).userData.sidePart = 1; }
     // side sill in dark trim, its outer face just proud of the skin at that height
     { const sy = base + 0.07, sxw = half(0, sy); add(new THREE.BoxGeometry(0.03, 0.1, 2 * wz - 2 * AR - 0.08), trim, sx * (sxw - 0.012), sy, 0); }
   }
