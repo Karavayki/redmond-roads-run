@@ -380,7 +380,7 @@ const wx = await p.evaluate(() => { const r = window.__rr, w = r.weather, c = r.
   w.setMode('storm'); w.snap(); w.flash = 1; w.snap(); out.flashAfterSnap = r.WEATHER && w.flash;
   w.setMode(was); w.snap(); return out; });
 const K6 = wx.kinds;
-check(Object.keys(K6).length === 6 && !K6.clear.drops && K6.rain.drops && K6.storm.rain > K6.rain.rain && K6.fog.fog > K6.clear.fog * 8 && K6.cloudy.cloud > K6.clear.cloud + 0.4 && K6.rain.wet > 0.5 && K6.clear.wet === 0, 'six weathers: clear, cloudy, drizzle, rain, storm and fog each set their sky, rain and haze', JSON.stringify(K6));
+check(Object.keys(K6).length === 7 && K6.snow.wet > 0.5 && !K6.snow.drops && K6.snow.cloud > 0.9 && !K6.clear.drops && K6.rain.drops && K6.storm.rain > K6.rain.rain && K6.fog.fog > K6.clear.fog * 8 && K6.cloudy.cloud > K6.clear.cloud + 0.4 && K6.rain.wet > 0.5 && K6.clear.wet === 0, 'seven weathers: clear, cloudy, drizzle, rain, storm, wet snow and fog each set their sky, rain and haze', JSON.stringify(K6));
 check(wx.wetAfter60 > 0.6 && wx.wetAfterDry === 0, 'roads get wet in a minute of rain and dry out after it stops', `wet ${wx.wetAfter60} after a minute of rain, ${wx.wetAfterDry} five minutes after`);
 check(wx.flashAfterSnap === 0, 'starting a run in a storm leaves no lightning flash from before', `flash ${wx.flashAfterSnap}`);
 check(wx.wetGrip < wx.dry * 0.92, 'a wet road holds less in a hard turn', `${wx.dry} m/s2 dry, ${wx.wetGrip} wet`);
