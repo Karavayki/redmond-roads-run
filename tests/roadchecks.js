@@ -116,7 +116,7 @@
     // traffic around a few places
     let tc = 0, tSunk = 0, tFloat = 0, tw2 = 0; const tbad = [];
     for (const [x, z] of [[-2620, 330], [-4349, 608], [-1199, -725], [-3553, 3738], [-856, 1398]]) {
-      car.place(x, z, 0); r.traffic.clear(); r.traffic.fill(car.x, car.z); r.sim(1.5, {});
+      car.place(x, z, 0); r.traffic.clear(); r.traffic.exact = true; r.traffic.fill(car.x, car.z); r.sim(1.5, {}); r.traffic.exact = false;   // every car settled this frame (far ones otherwise every fourth)
       for (const c of r.traffic.cars) {
         if (c.knock > 0) continue; tc++;
         for (const [lx, lz] of [[-0.8, -1.4], [0.8, -1.4], [-0.8, 1.4], [0.8, 1.4]]) {

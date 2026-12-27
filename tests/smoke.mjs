@@ -638,6 +638,19 @@ s = await ev(() => { const W = window.__rr.world, R = W.R, TR = window.__rr.traf
       if (ts > 0.15) { bad++; if (ex.length < 3) ex.push([Math.round(c.x), Math.round(c.z), +ts.toFixed(2)]); } } });
   return { n, bad, ex }; });
 check(s.n > 500 && s.bad === 0, 'traffic on bridge decks: no tyre drops through where two decks meet', JSON.stringify(s));
+// cars far from the player (over 300 m) settle on their wheels every fourth frame and follow their slope in
+// between: they stay within a few centimetres of where a full settle puts them, cars nearer settle every frame, and
+// the settling is done less often
+s = await ev(() => { const r = window.__rr, TR = r.traffic, car = r.car; const sit0 = TR.sit; let sits = 0, frames = 0, far = 0, near = 0, worstFar = 0, worstNear = 0;
+  TR.sit = function (...a) { sits++; return sit0.apply(this, a); };
+  const run = (exact) => { car.place(-2620, 330, 0); car.vx = car.vz = 0; TR.clear(); TR.exact = true; TR.fill(car.x, car.z); r.sim(0.5, {}); TR.exact = exact; sits = 0; frames = 0;
+    for (let i = 0; i < 180; i++) { r.sim(1 / 60, {}); frames++;
+      if (!exact && i % 7 === 3) for (const c of TR.cars) { if (c.free) continue; const t = Object.assign({}, c, { h: [0, 0, 0, 0], sx: undefined }); const n0 = sits; TR.exact = true; TR.place(t, false, false); TR.exact = false; sits = n0;
+        const d = Math.abs(t.y - c.y), dp = Math.hypot(c.x - car.x, c.z - car.z); if (dp > 305) { far++; worstFar = Math.max(worstFar, d); } else if (dp < 295) { near++; worstNear = Math.max(worstNear, d); } } }
+    return sits / frames; };
+  const every = run(true), fewer = run(false); TR.sit = sit0; TR.exact = false;
+  return { cars: TR.cars.length, every: +every.toFixed(1), fewer: +fewer.toFixed(1), far, near, worstFar: +worstFar.toFixed(3), worstNear: +worstNear.toFixed(3) }; });
+check(s.far > 100 && s.near > 20 && s.worstFar < 0.12 && s.worstNear < 0.02 && s.fewer < s.every * 0.85, 'far traffic settles on its wheels less often and stays on the road; near traffic settles every frame', JSON.stringify(s));
 // the inside-a-building test (asked for every grass blade near a building) looks at each building once, by a call
 // number in place of a new set, and at its outline box first: it answers exactly as the plain test over the same grid
 // cells does, for points in, near and around buildings at several heights
