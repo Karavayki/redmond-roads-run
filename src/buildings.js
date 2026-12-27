@@ -244,7 +244,7 @@ export class Buildings {
       let nx = (bz - az) / L, nz = -(bx - ax) / L; const mx = (ax + bx) / 2, mz = (az + bz) / 2;
       if (this.pointIn(b, mx + nx * 0.4, mz + nz * 0.4)) { nx = -nx; nz = -nz; }   // outward
       const dx = nr.px - mx, dz = nr.pz - mz, d = Math.hypot(dx, dz) || 1, face = (dx * nx + dz * nz) / d;
-      if (L >= w + 2.4 && face > 0.3) { const sc = face * Math.min(1, L / 8) - d / 400; if (!best || sc > best.sc) best = { sc, k, per, L, ax, az, bx, bz }; }
+      if (L >= w + 2.4 && face > 0.3) { const sc = face * Math.min(1, L / (house ? 8 : 20)) - d / 400;   /* (a shop or office: its long front, not a short end) */ if (!best || sc > best.sc) best = { sc, k, per, L, ax, az, bx, bz }; }
       per += L;
     }
     if (!best) return null;
@@ -252,12 +252,15 @@ export class Buildings {
     // has a clear stretch of wall each side); the one nearest the wall's middle that stays 1.2 m clear of both corners
     const mid = best.per + best.L / 2, off = 0.5; let u = (Math.round(mid / ws - off) + off) * ws;
     for (let t = 0; t < 4 && (u - w / 2 < best.per + 1.2 || u + w / 2 > best.per + best.L - 1.2); t++) u += (u < mid ? 1 : -1) * ws;
+    if (!house && (u - w / 2 < best.per + 1.2 || u + w / 2 > best.per + best.L - 1.2)) u = mid;   // no window column fits: the middle of the wall
     if (u - w / 2 < best.per + 1.2 || u + w / 2 > best.per + best.L - 1.2) return null;
     const t = (u - best.per) / best.L, gx = best.ax + (best.bx - best.ax) * t, gz = best.az + (best.bz - best.az) * t;
     const gnd = Math.max(this.T.H(gx, gz), this.T.H(gx - (best.bx - best.ax) / best.L * w / 2, gz - (best.bz - best.az) / best.L * w / 2), this.T.H(gx + (best.bx - best.ax) / best.L * w / 2, gz + (best.bz - best.az) / best.L * w / 2)) - b.base;
     const fh = house ? 2.9 : kind === 1 ? 3.0 : 3.8;
-    // a door at a lower floor's level when the ground in front is about a storey or more below the main floor
+    // a door at a lower floor's level when the ground in front is about a storey or more below the main floor (a house's
+    // daylight basement, or a shop whose shopfront is drawn on the floor that meets the street)
     let v = 0; if (house && gnd < -fh + 0.6) v = Math.ceil((gnd + 0.15) / fh) * fh;
+    else if (b.shop && gnd < -0.4) v = gnd + 0.1;   // a shop: its shopfront and entrance at the street's own level
     if (v - gnd > 2.6) return null;   // more than about nine steps up: no front door on this side
     const style = Math.floor(hashInt(b.id !== undefined ? b.id : Math.round(cx * 7 + cz * 13), 41) * 3), col = Math.floor(hashInt(Math.round(cx * 3), Math.round(cz * 3)) * 8);
     b.door = { k: best.k, u, v, w, style: house ? style + col * 4 : kind === 1 ? 32 : b.shop ? 33 : 34, rise: Math.max(0, v - gnd), gnd };
@@ -470,6 +473,9 @@ export function buildingMaterial() {
         ${SNOW_GLSL(1.15)}
       } else {
         float u = vBUv.x, v = vBUv.y;
+        // a shop on a slope has its shopfront on the floor that meets the ground: bay by bay (3.2 m) where the ground
+        // (its highest along the wall over the straight line between the corners) lies over 40 cm below its floor, everything there is drawn as if the floor stood at the ground
+        float gBay = vG.x + vG.y * (floor(u / 3.2) * 3.2 + 1.6) + vG.z, vS = (isRoof < -0.5 && gBay < -0.4) ? -gBay - 0.05 : 0.0, dY = vD.y + vS; v += vS; wallH += vS;
         float fu = fwidth(u), fv = fwidth(v);
         float far = smoothstep(0.06, 0.3, max(fu, fv));           // metres per pixel: blend detail away
         vec3 base = diffuseColor.rgb * (0.92 + 0.12 * vnoise(vec2(u * 0.35, v * 0.35) + hs * 40.0));
@@ -500,10 +506,10 @@ export function buildingMaterial() {
         // lower floors below the main floor where the ground falls away (a daylight basement): whole rows only, each
         // window at least 40 cm clear of the highest ground along that wall
         float wsL = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4, cu0 = floor(u / wsL) * wsL;
-        float gCell = max(vG.x + vG.y * cu0, vG.x + vG.y * (cu0 + wsL)) + vG.z;   // the highest ground under this window's width
+        float gCell = max(vG.x + vG.y * cu0, vG.x + vG.y * (cu0 + wsL)) + vG.z + vS;   // the highest ground under this window's width
         float lowRow = floor(v / fh); bool lower = v < 0.0 && lowRow * fh + 0.3 * fh >= gCell + 0.4;
         bool upper = v > g0 + 0.2 && v < top && v < g0 + rowsN * fh;
-        bool inDoor = vD.x > -1e3 && abs(u - vD.x) < (vD.z < 31.5 ? 1.1 : vD.w * 0.5 + 0.45) && v > vD.y - 0.3 && v < vD.y + 2.75;   // no window where the door is (on a house: that window and its trim, whole)
+        bool inDoor = vD.x > -1e3 && abs(u - vD.x) < (vD.z < 31.5 ? 1.1 : vD.w * 0.5 + 0.45) && v > dY - 0.3 && v < dY + 2.75;   // no window where the door is (on a house: that window and its trim, whole)
         if (kind < 4.5 && kind != 3.0 && (upper || lower) && !inDoor) {
           float ws = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4;
           float curtain = (kind > 1.5 && kind < 2.5 && mat < 0.55) ? 1.0 : 0.0;
@@ -557,7 +563,7 @@ export function buildingMaterial() {
           gShop = glass; gWin = glass * 0.6;
         }
         if (vD.x > -1e3) {                                            // the front door
-          float du = u - vD.x, dv = v - vD.y, hw = vD.w * 0.5, st = floor(vD.z + 0.5),   /* (rounded: the style comes in as an interpolated float, and 23.9999 picked another door every few pixels) */ isH = step(st, 31.5), H = mix(2.5, 2.1, isH), fr = mix(0.07, 0.09, isH);
+          float du = u - vD.x, dv = v - dY, hw = vD.w * 0.5, st = floor(vD.z + 0.5),   /* (rounded: the style comes in as an interpolated float, and 23.9999 picked another door every few pixels) */ isH = step(st, 31.5), H = mix(2.5, 2.1, isH), fr = mix(0.07, 0.09, isH);
           // (aband, not apulse: apulse repeats every metre, which cut the door in two) only right at the door (a wide filter would smear it along the whole wall seen at a slant), fading out with distance
           float outer = step(abs(du), hw + fr + 2.0 * fu) * aband(du, -hw - fr, hw + fr, fu) * aband(dv, 0.0, H + fr, fv) * (1.0 - smoothstep(0.04, 0.2, max(fu, fv)));
           if (outer > 0.0) {

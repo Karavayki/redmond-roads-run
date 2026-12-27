@@ -455,7 +455,7 @@ check(sgc.total > 300 && sgc.byCity.Redmond > 150 && sgc.byCity.Bellevue > 50 &&
 // at a floor's level, steps where the floor stands above the ground
 const DRC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'doorchecks.js'), 'utf8');
 const dc = await p.evaluate(`(${DRC.slice(DRC.indexOf('(async')).trim().replace(/;$/, '')})()`);
-check(dc.houses > 30000 && (dc.byKind[1] || 0) > 500 && (dc.byKind[2] || 0) > 1000 && dc.cornerClash === 0 && dc.windowClash === 0 && dc.tooHigh === 0 && dc.steps > 20000 && dc.lower > 300 && dc.faceAway < dc.houses * 0.01 && rsh.door, 'front doors on the street side of houses, flats, shops and offices, clear of corners and windows, with steps up to raised floors', JSON.stringify(dc));
+check(dc.houses > 30000 && (dc.byKind[1] || 0) > 500 && (dc.byKind[2] || 0) > 1000 && dc.cornerClash === 0 && dc.windowClash === 0 && dc.tooHigh === 0 && dc.steps > 20000 && dc.lower > 300 && dc.faceAway < dc.houses * 0.01 && dc.shopHighDoor === 0 && dc.shopNoDoor < dc.shops * 0.1 && rsh.door, 'front doors on the street side of houses, flats, shops and offices, clear of corners and windows, with steps up to raised floors; a shop entrance at the ground in front', JSON.stringify(dc));
 // rain and wet snow: much less grip, longer stops, spin-outs from hard braking (ours and traffic), and no stuck cars
 const WETC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'wetgrip.js'), 'utf8');
 const wg = await p.evaluate(`(${WETC.slice(WETC.indexOf('(async')).trim().replace(/;$/, '')})()`);
