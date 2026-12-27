@@ -386,7 +386,6 @@ export function buildingMaterial() {
         if (kind < 0.5) {                                          // lap siding
           float lap = apulse(v / 0.24, 0.0, 0.12, fv / 0.24 * 0.8);
           base *= 1.0 - 0.07 * lap * (1.0 - far);
-          base = mix(base, vec3(0.42, 0.42, 0.4), aband(v, -40.0, 0.25, fv));     // foundation
         } else if ((kind < 1.5 && mat < 0.5) || (kind > 3.5 && kind < 4.5)) {      // brick
           float course = floor(v / 0.09); float bx = (u + mod(course, 2.0) * 0.11) / 0.22;
           float mortar = max(apulse(v / 0.09, 0.0, 0.14, fv / 0.09), apulse(bx, 0.0, 0.07, fu / 0.22));
@@ -397,7 +396,7 @@ export function buildingMaterial() {
           float rib = 0.5 + 0.5 * sin(u / 0.32 * 6.2832);
           base *= 1.0 - 0.12 * rib * (1.0 - smoothstep(0.02, 0.1, fu));
         }
-        if (kind > 0.5) base = mix(base, vec3(0.44, 0.44, 0.42), aband(v, -40.0, 0.05, fv));   // plain grey foundation below the floor
+        // (below the floor the wall carries on in the building's own colour: the foundation matches the walls)
         // floors and windows
         float fh = kind < 0.5 ? 2.9 : kind < 1.5 ? 3.0 : 3.8;
         float g0 = kind < 0.5 ? 0.0 : 4.3;                         // ground floor height (shops) for non-houses

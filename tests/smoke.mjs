@@ -255,8 +255,8 @@ check(bl.housePairs > 1000 && bl.sameColour < bl.housePairs * 0.01, 'next-door h
 check(bl.maxSat > 0 && bl.maxSat <= 0.17, 'house colours stay subdued (no wall stronger than a soft tint)', JSON.stringify({ maxSat: bl.maxSat }));
 // the wall shader builds (a slip in it hides every building) and the car presses the grass flat where it stands
 const wsh = await ev(() => { const r = window.__rr; r.render(0.05); const gl = r.renderer.getContext(), m = r.world.mats.building, pr = r.renderer.properties.get(m), gp = r.renderer.properties.get(r.grass.mesh.material);
-  return { built: !!(pr.currentProgram && gl.getProgramParameter(pr.currentProgram.program, gl.LINK_STATUS)), carX: gp.uniforms && gp.uniforms.uCarX ? Math.abs(gp.uniforms.uCarX.value - r.car.x) < 1 : null }; });
-check(wsh.built && wsh.carX !== false, 'the building wall shader builds, and the grass knows where the car stands', JSON.stringify(wsh));
+  const src = pr.currentProgram ? gl.getAttachedShaders(pr.currentProgram.program).map((x) => gl.getShaderSource(x)).join('') : ''; return { grey: /aband\(v, -40\.0/.test(src), built: !!(pr.currentProgram && gl.getProgramParameter(pr.currentProgram.program, gl.LINK_STATUS)), carX: gp.uniforms && gp.uniforms.uCarX ? Math.abs(gp.uniforms.uCarX.value - r.car.x) < 1 : null }; });
+check(wsh.built && wsh.carX !== false && !wsh.grey, 'the building wall shader builds (foundations in the walls\' own colour), and the grass knows where the car stands', JSON.stringify(wsh));
 const TAIL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'tailcheck.js'), 'utf8');
 const tl = await p.evaluate(`(${TAIL.slice(TAIL.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(Object.values(tl).length === 5 && Object.values(tl).every(([s, n]) => s >= 4 && n === 6), 'from the chase camera the rear tyres show below the tail on every car', JSON.stringify(tl));
