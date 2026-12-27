@@ -208,7 +208,7 @@ export function buildCarModel(spec, paint, P, opts = {}) {
     for (let k = 0; k < 5; k++) { const sp = new THREE.Mesh(spokeGeo, rimMat); sp.rotation.x = (k / 5) * Math.PI * 2; sp.position.x = x * ww * 0.06; face.add(sp); }
     const cap = new THREE.Mesh(capGeo, chrome); cap.position.x = x * ww * 0.08; face.add(cap);
     const disc = new THREE.Mesh(discGeo, discMat); disc.position.x = -x * 0.02; spin.add(disc);
-    const back = new THREE.Mesh(backGeo, tireMat); back.position.x = -x * ww * 0.42; back.rotation.y = -x * Math.PI / 2; spin.add(back);
+    const back = new THREE.Mesh(backGeo, linerMat);   /* dark from both sides: through the spokes only darkness, never the body behind */ back.position.x = -x * ww * 0.42; back.rotation.y = -x * Math.PI / 2; spin.add(back);
     piv.add(spin);
     const cal = new THREE.Mesh(caliperGeo, caliperMat); cal.position.set(x * 0.02, wr * 0.28, front ? wr * 0.25 : -wr * 0.25); piv.add(cal);   // the caliper turns with the steering, not with the wheel
     root.add(piv); wheels.push({ piv, spin, front });

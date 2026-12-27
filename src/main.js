@@ -334,7 +334,8 @@ async function boot() {
   };
   // with no shadows drawn (Low, Lite), a soft dark patch under the player's car keeps it on the ground: from the chase camera
   // the wheels are hidden behind the body, and without any shadow the car seemed to hover
-  function groundPatch() { if (carModel && carModel.userData.groundPatch) carModel.userData.groundPatch.visible = !q.shadow; }
+  // the soft dark patch under the car: full where no shadows are drawn, lighter with shadows (the dark contact right under the car that a low sun's shadow leaves out)
+  function groundPatch() { const gp = carModel && carModel.userData.groundPatch; if (gp) { gp.visible = true; gp.material.opacity = q.shadow ? 0.55 : 1; } }
   const applyQuality = (name) => {
     qName = name; store.set('rrr.quality', name); setLevel(QUALITY[name === 'auto' ? startName : name]);
     aq.reset(name === 'auto' ? startName : name);

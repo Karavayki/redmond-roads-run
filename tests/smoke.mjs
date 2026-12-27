@@ -130,10 +130,14 @@ const sp = await ev(() => { const r = window.__rr, T = r.THREE, out = {}, rc = n
     out[spec.id] = { n, worstCm: +(worst * 100).toFixed(1), overArch, linerOut }; m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
   return out; });
 check(Object.values(sp).every((c) => c.n >= 6 && c.worstCm < 3.5 && c.overArch === 0 && c.linerOut === 0), 'door seams and handles lie on the body, none standing off it or over a wheel arch; the wheelhouse liner inside the body', JSON.stringify(sp));
-// with no shadows drawn (Low) a soft dark patch under the player's car keeps it on the ground; with shadows it is off
+// a soft dark patch under the player's car keeps it on the ground: full with no shadows drawn (Low), lighter with
+// shadows (a low sun throws the car's shadow off to one side, and the car looked as if it hovered); the wheels show only
+// darkness through their spokes (no body colour from behind)
 const gpatch = await ev(() => { const r = window.__rr, was = r.qName || null; let cm = null; r.scene.traverse((o) => { if (o.userData && o.userData.wheels && o.userData.groundPatch && o.parent === r.scene) cm = o; }); if (!cm) return { found: false };
-  r.applyQuality('low'); const low = cm.userData.groundPatch.visible; r.applyQuality('high'); const high = cm.userData.groundPatch.visible; r.applyQuality(was || 'auto'); return { found: true, low, high }; });
-check(gpatch.found && gpatch.low && !gpatch.high, 'a soft dark patch under the car where no shadows are drawn (Low), none where they are', JSON.stringify(gpatch));
+  const gp = cm.userData.groundPatch; r.applyQuality('low'); const low = gp.visible && gp.material.opacity; r.applyQuality('high'); const high = gp.visible && gp.material.opacity; r.applyQuality(was || 'auto');
+  let backs = 0, darkBacks = 0; for (const w of cm.userData.wheels) w.spin.traverse((o) => { if (o.isMesh && o.geometry.type === 'CircleGeometry') { backs++; if (o.material.side === r.THREE.DoubleSide && o.material.color.getHex() < 0x202020) darkBacks++; } });
+  return { found: true, low, high, backs, darkBacks }; });
+check(gpatch.found && gpatch.low === 1 && gpatch.high > 0.3 && gpatch.high < 0.8 && gpatch.backs === 4 && gpatch.darkBacks === 4, 'a soft dark patch under the car (lighter where shadows are drawn); only darkness through the wheel spokes', JSON.stringify(gpatch));
 // sidewalks beside a road stay whole: a sidewalk drawn a little too close to the road moves out past its edge rather
 // than losing those pieces (some 24,000 pieces of 3 m were missing, the sidewalk broken into short slabs)
 const swg = await ev(() => { const w = window.__rr.world, SW = w.SW, R = w.R; let hidden = 0, beside = 0;
