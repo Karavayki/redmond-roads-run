@@ -101,8 +101,11 @@ export function buildCarModel(spec, paint, P, opts = {}) {
   const base = ({ hatch: 0.17, gt: 0.13, van: 0.24, pickup: 0.27 })[spec.shape] ?? 0.17;
   const plainAt = (z) => {
     const u = Math.abs(z) / L, end = Math.max(0, (u - 0.72) / 0.28);
-    const hw = W * (1 - 0.06 * end * end);                                  // a little narrower into the nose and tail
-    return { hwB: hw, hwT: hw * sh.tumble, y0: base + 0.2 * end * end, y1: lineAt(top, z) };   // the nose and tail lift underneath, so the tyres show from behind
+    const hw = W * (1 - (z > 0 ? 0.1 : 0.06) * end * end);                  // a little narrower into the nose and the tail
+    // the nose lifts underneath towards its end; the tail lifts right from behind the rear arch, so from the chase
+    // camera the lower half of each rear tyre shows under the bumper
+    const tl = z > 0 ? Math.max(0, Math.min(1, (z - (wz + AR * 0.2)) / Math.max(0.1, L - wz - AR * 0.2))) : 0;
+    return { hwB: hw, hwT: hw * sh.tumble, y0: base + (z > 0 ? 0.38 * Math.sqrt(tl) + 0.04 * end * end : 0.2 * end * end), y1: lineAt(top, z) };
   };
   // the arches: over each axle the underside follows a circle round the wheel, so from the side the body has a
   // proper wheel opening with the tyre inside it
@@ -251,15 +254,15 @@ export function buildCarModel(spec, paint, P, opts = {}) {
   add(onSkin(0.46, 0.11, 0.015, 0, base + 0.27, -1, 0.008), plateMat, 0, 0, 0);   // in the bumper, over the intake
   // rear: light bar, plate, diffuser, exhaust tips
   add(onSkin(W * 0.62, 0.035, 0.015, 0, ty + 0.02, 1, 0.005), tailMat, 0, 0, 0);
-  add(onSkin(0.5, 0.145, 0.02, 0, base + 0.3, 1, 0.004), dark, 0, 0, 0);
-  add(onSkin(0.46, 0.11, 0.015, 0, base + 0.3, 1, 0.007), plateMat, 0, 0, 0);
-  add(skinLip(base + 0.19, 1, 0.8, 0.015, 0.16, 0.07), dark, 0, 0, 0);                                       // diffuser, following the tail
+  add(onSkin(0.5, 0.145, 0.02, 0, base + 0.53, 1, 0.004), dark, 0, 0, 0);       // (up on the tail, which lifts underneath so the tyres show)
+  add(onSkin(0.46, 0.11, 0.015, 0, base + 0.53, 1, 0.007), plateMat, 0, 0, 0);
+  add(skinLip(base + 0.43, 1, 0.8, 0.015, 0.16, 0.07), dark, 0, 0, 0);                                       // diffuser, following the tail
   // tail pipes tucked up under the bumper: the centre just above the body's lowest edge there, so only the lower half
   // shows below it, with a dark bore (an open chrome tube seen end-on read as a white blob hanging under the car)
   // in dark brushed steel: polished chrome mirrored the bright sky and read as a white mark under the bumper
   const pipeMat = new THREE.MeshStandardMaterial({ color: 0x4a4c50, roughness: 0.45, metalness: 0.7, side: THREE.DoubleSide });
   for (const sx of spec.shape === 'gt' ? [-1, 1] : [1]) {
-    const px = sx * W * 0.55; let yb = base; while (yb < base + 0.4 && surfZ(px, yb, 1) == null) yb += 0.01;
+    const px = sx * W * 0.55; let yb = base; while (yb < base + 0.55 && surfZ(px, yb, 1) == null) yb += 0.01;
     const ey = yb + 0.035, ez = surfZ(px, ey, 1) ?? L - 0.2;
     const pipe = add(new THREE.CylinderGeometry(0.04, 0.04, 0.14, 14, 1, true).rotateX(Math.PI / 2), pipeMat, px, ey, ez - 0.05); pipe.userData.tailPipe = 0.04;
     add(new THREE.CircleGeometry(0.034, 14), dark, px, ey, ez);   // the bore, 2 cm inside the tip

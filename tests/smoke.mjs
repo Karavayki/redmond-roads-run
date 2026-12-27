@@ -259,7 +259,7 @@ const wsh = await ev(() => { const r = window.__rr; r.render(0.05); const gl = r
 check(wsh.built && wsh.carX !== false && !wsh.grey, 'the building wall shader builds (foundations in the walls\' own colour), and the grass knows where the car stands', JSON.stringify(wsh));
 const TAIL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'tailcheck.js'), 'utf8');
 const tl = await p.evaluate(`(${TAIL.slice(TAIL.indexOf('(async')).trim().replace(/;$/, '')})()`);
-check(Object.values(tl).length === 5 && Object.values(tl).every(([s, n]) => s >= 4 && n === 6), 'from the chase camera the rear tyres show below the tail on every car', JSON.stringify(tl));
+check(Object.values(tl).length === 5 && Object.values(tl).every(([s, n]) => s >= 18 && n === 24), 'from the chase camera the lower half of each rear tyre shows below the tail on every car', JSON.stringify(tl));
 // "glass walls": long off-road drives on Low and High; whatever stops the car is drawn right there
 const ORW = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'offroadwalls.js'), 'utf8');
 for (const q of ['low', 'high']) {
