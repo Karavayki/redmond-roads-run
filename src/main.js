@@ -22,9 +22,9 @@ const QUALITY = {
   high: { pr: Math.min(devicePixelRatio, 1.5), shadow: 2048, view: 2600, treeNear: 520, density: 1, traffic: 34, fog: 0.00036 },
   med: { pr: 1, shadow: 1024, view: 1800, treeNear: 360, density: 0.75, traffic: 24, fog: 0.00048 },
   low: { pr: 0.7, shadow: 0, view: 1150, treeNear: 220, density: 0.45, traffic: 14, fog: 0.0007 },
-  // for a browser drawing without a graphics chip: a small picture (at most 960 x 540, stretched to the window), a
+  // for a browser drawing without a graphics chip: a small picture (at most 480 x 270, stretched to the window), a
   // short view into thicker haze, sparse trees, no grass, few cars
-  lite: { pr: 0.5, shadow: 0, view: 700, treeNear: 110, treeFull: 0, density: 0.25, traffic: 8, fog: 0.0012, maxPx: 960 * 540, ground: 320 },
+  lite: { pr: 0.5, shadow: 0, view: 700, treeNear: 110, treeFull: 0, density: 0.25, traffic: 8, fog: 0.0012, maxPx: 480 * 270, ground: 320 },
 };
 
 function guessQuality() {

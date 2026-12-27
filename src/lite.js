@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { patch } from './shared.js';
+import { patch, U } from './shared.js';
 
 // The Lite level, for a browser drawing without a graphics chip. There the processor works out every pixel, and
 // the game's usual surfaces (asphalt grain, puddles and reflections, lit windows, grass detail, a painted sky) cost
@@ -41,12 +41,42 @@ function liteGround(landTex) {
   });
 }
 
+// buildings on Lite: plain lit colour, with the same whole window rows and shopfronts as the full walls (dark glass,
+// some lit at night), but none of the glass reflections, siding, brick or noise
+function liteBuilding() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = U.uNight;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; varying vec4 vB; varying vec2 vBUv;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n vB = aB; vBUv = uv;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vB; varying vec2 vBUv; uniform float uNight; float gLiteLit;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      gLiteLit = 0.0;
+      if (vB.z < 0.5) {
+        float kind = vB.x > 6.5 ? 2.0 : vB.x, hs = floor(vB.y * 65536.0 + 0.5) / 65536.0, u = vBUv.x, v = vBUv.y, wallH = vB.w;
+        float fh = kind < 0.5 ? 2.9 : kind < 1.5 ? 3.0 : 3.8, g0 = vB.z < -0.5 ? 4.3 : 0.0, top = wallH - ((kind > 0.5 && kind < 4.5) ? 1.0 : 0.2);
+        if (v < (kind < 0.5 ? 0.25 : 0.05)) diffuseColor.rgb = vec3(0.42, 0.42, 0.4);           // foundation
+        float rowsN = floor((top - g0) / fh + 0.08);
+        if (kind < 4.5 && kind != 3.0 && v > g0 + 0.2 && v < top && v < g0 + rowsN * fh) {
+          float ws = kind < 0.5 ? 3.4 : kind < 1.5 ? 3.1 : 2.4, wx0 = kind < 0.5 ? 0.27 : 0.22; vec2 c = vec2(u / ws, (v - g0) / fh), f = fract(c), id = floor(c);
+          float win = step(wx0, f.x) * step(f.x, 1.0 - wx0) * step(0.3, f.y) * step(f.y, 0.82);
+          float r = fract(sin(dot(id + hs * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.19, 0.23), win); gLiteLit = win * step(0.45, r);
+        }
+        if (g0 > 0.0 && v > 0.0 && v < g0) { float gl = step(0.45, v) * step(v, 3.25); diffuseColor.rgb = mix(diffuseColor.rgb * 0.6, vec3(0.2, 0.24, 0.28), gl); gLiteLit = gl * 0.8; }
+      }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.0, 0.75, 0.42) * gLiteLit * uNight * 0.7;');
+  };
+  m.customProgramCacheKey = () => 'lite-building';
+  return m;
+}
+
 export class Lite {
   constructor(world, landTex) {
     const m = world.mats, poly = (c, f, u) => new THREE.MeshLambertMaterial({ color: c, polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: u });
     this.fixed = new Map([
       [m.ground, liteGround(landTex)], [m.road, liteRoad()], [m.junction, poly(0x15161a, -2, -16)], [m.sidewalk, poly(0xb9b6ad, -2, -16)],
-      [m.building, new THREE.MeshLambertMaterial({ vertexColors: true })], [m.water, new THREE.MeshLambertMaterial({ color: 0x2c5a78 })],
+      [m.building, liteBuilding()], [m.water, new THREE.MeshLambertMaterial({ color: 0x2c5a78 })],
     ]);
     this.cache = new Map(); this.on = false;
   }
