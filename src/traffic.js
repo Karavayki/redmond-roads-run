@@ -41,6 +41,8 @@ const TL = 2.25, TW = 0.92, V75 = 75 * 0.44704;   // a traffic car's half length
 const COLS = [0xd8d8d8, 0x1c1c20, 0x8a9098, 0x6a1a1a, 0x1e3a6a, 0xf0f0f0, 0x405040, 0xb0a080, 0x2a2a2a, 0xc0c4c8, 0x7a3424, 0x34506e, 0x5c6a4c, 0x9c8c6c, 0x3c4048, 0x8c2a2a, 0x4a5a6a, 0xe0dccc];
 // body shapes: length and height against the sedan (a hatchback, the sedan, an estate, a crossover, a tall SUV)
 const SHAPES = [[0.9, 1], [1, 1], [1.08, 1], [1, 1.1], [1.04, 1.18]];
+const AHEAD = 0.8;   // share of new cars put on the road ahead of the player (on main roads and side streets alike)
+const CULL = 360;   // a car out of sight is taken away past this distance, making room for cars where the player sees them
 
 export class Traffic {
   constructor(scene, roads, terrain, max) {
@@ -62,7 +64,8 @@ export class Traffic {
   clear() { this.cars.length = 0; this.mesh.count = 0; if (this.far) this.far.count = 0; }
   sy(x, z, hint, above = 0.6, noDecks = false) { const g = this.T.H(x, z), r = this.R.drawnY(x, z, hint, above, noDecks); return r !== null && r > g - 0.5 ? Math.max(r, g) : g; }
   // at the start of a run the screen is new, so cars may appear anywhere around the player
-  fill(px, pz) { this.anyView = true; for (let i = 0; i < this.max * 4 && this.cars.length < this.max * 0.8; i++) this.trySpawn(px, pz, i % 4 !== 0); this.anyView = false; }
+  fill(px, pz, fx, fz) { this.anyView = true; if (fx !== undefined) for (let i = 0; i < this.max && this.cars.length < this.max * 0.25; i++) this.spawnAhead(px, pz, fx, fz, 30 + Math.random() * 400);
+    for (let i = 0; i < this.max * 4 && this.cars.length < this.max * 0.8; i++) this.trySpawn(px, pz, i % 4 !== 0); this.anyView = false; }
   // would a point be on screen? (the chase camera looks along the player's heading; about 50 degrees either side)
   inView(x, z) { const V = this.view; if (!V) return true; const dx = x - V.x, dz = z - V.z, d = Math.hypot(dx, dz) || 1; return (dx * V.fx + dz * V.fz) / d > 0.45 && d < 700; }
   // most cars are put near the player (60 to 230 m), never where the player can see them appear: behind, to the side,
@@ -78,6 +81,42 @@ export class Traffic {
     const sh = SHAPES[Math.floor(Math.random() * SHAPES.length)], car = { lane: Math.random(), len: sh[0], tall: sh[1], ei: n.ei, dir, s: dir > 0 ? n.s : n.e.len - n.s, v: 0, vt: 0, x: n.px, z: n.pz, y: 0, yaw: 0, color: COLS[Math.floor(Math.random() * COLS.length)], free: false, ft: 0, rest: 0, kvx: 0, kvz: 0, kw: 0, prevD: 999, near: false, hitCool: 0 };
     car.vt = Math.max(9, n.e.mph * 0.447 * (0.85 + Math.random() * 0.25)); car.v = car.vt * 0.8;
     this.place(car, true); this.cars.push(car); return true;
+  }
+  // the point D metres on along the road the player is on, in the way the player faces, keeping straight on at joins
+  // (the most nearly straight road of a similar size): { ei, sa (from the piece's start), fwd (1: start to end) }
+  along(px, pz, fx, fz, D) {
+    const R = this.R, n = R.nearest(px, pz, 14, (e) => e.code <= 6); if (!n) return null;
+    let ei = n.ei, e = n.e, fwd = n.dirx * fx + n.dirz * fz >= 0 ? 1 : -1, sa = n.s, rem = D;
+    for (let k = 0; k < 14; k++) {
+      const left = fwd > 0 ? e.len - sa : sa; if (rem <= left) return { ei, e, sa: fwd > 0 ? sa + rem : sa - rem, fwd };
+      rem -= left; const node = fwd > 0 ? e.b : e.a, p = e.pts, m = p.length;
+      let dx = fwd > 0 ? p[m - 2] - p[m - 4] : p[0] - p[2], dz = fwd > 0 ? p[m - 1] - p[m - 3] : p[1] - p[3]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      let best = -1, bd = 0.7;
+      for (const oi of R.adj[node]) { if (oi === ei) continue; const E = R.edges[oi]; if (E.code > 6 || Math.abs(E.code - e.code) > 1) continue; const q = E.pts, Q = q.length, st = E.a === node;
+        let ex = st ? q[2] - q[0] : q[Q - 4] - q[Q - 2], ez = st ? q[3] - q[1] : q[Q - 3] - q[Q - 1]; const el = Math.hypot(ex, ez) || 1, dt = (ex * dx + ez * dz) / el; if (dt > bd) { bd = dt; best = oi; } }
+      if (best < 0) return { ei, e, sa: fwd > 0 ? Math.max(0, e.len - 5) : Math.min(e.len, 5), fwd, short: D - rem };   // the road ends (or turns off): as far as it goes
+      ei = best; e = R.edges[ei]; fwd = e.a === node ? 1 : -1; sa = fwd > 0 ? 0 : e.len;
+    }
+    return null;
+  }
+  // a car on the player's own road, ahead: mostly coming the other way (they pass in view), some going the same way
+  // (caught up with); out of sight when it appears (over 330 m on), but in view at the start of a run
+  spawnAhead(px, pz, fx, fz, D) {
+    for (const k of [1, 0.7, 0.45]) if (this.spawnAt(px, pz, fx, fz, D * k)) return true;   // nearer where the road bends out of sight
+    return false;
+  }
+  spawnAt(px, pz, fx, fz, D) {
+    const a = this.along(px, pz, fx, fz, D); if (!a || (a.short !== undefined && a.short < 40)) return false; if (a.e.code >= 5 && Math.random() > 0.3) return false; /* fewer on small streets */ let e = a.e, ei = a.ei, sa = a.sa;
+    let dir = e.oneway ? 1 : Math.random() < 0.65 ? -a.fwd : a.fwd; if (e.oneway && a.fwd < 0) return false;
+    if (e.oneway && Math.random() < 0.65) {   // a divided road: mostly on the other carriageway, coming towards the player
+      const p = e.pts, cum = e.cum; let k = 0; while (k < cum.length - 2 && cum[k + 1] < sa) k++; const t = Math.min(1, (sa - cum[k]) / (cum[k + 1] - cum[k] || 1)), x = p[2 * k] + (p[2 * k + 2] - p[2 * k]) * t, z = p[2 * k + 1] + (p[2 * k + 3] - p[2 * k + 1]) * t;
+      const o = this.R.nearest(x + fz * 14, z - fx * 14, 16, (E) => E !== e && E.oneway && E.code <= 6);   /* looked for to the left of it */ if (!o || o.dirx * fx + o.dirz * fz > -0.7) return false;
+      e = o.e; ei = o.ei; sa = o.s; dir = 1; }
+    const sh = SHAPES[Math.floor(Math.random() * SHAPES.length)], car = { lane: Math.random(), len: sh[0], tall: sh[1], ei, dir, s: dir > 0 ? sa : e.len - sa, v: 0, vt: 0, x: 0, z: 0, y: 0, yaw: 0, color: COLS[Math.floor(Math.random() * COLS.length)], free: false, ft: 0, rest: 0, kvx: 0, kvz: 0, kw: 0, prevD: 999, near: false, hitCool: 0 };
+    this.place(car, true);
+    if (!this.anyView && this.inView(car.x, car.z) && Math.hypot(car.x - px, car.z - pz) < 330) return false;
+    if (this.near(car.x, car.z, 18)) return false;
+    car.vt = Math.max(9, e.mph * 0.447 * (0.85 + Math.random() * 0.25)); car.v = car.vt * 0.8; this.place(car, true); this.cars.push(car); return true;
   }
   // which lane of its road piece a car keeps to
   slot(c, e) { const lane = c.lane === undefined ? 0.5 : c.lane; return Math.floor(lane * this.nLanes(e)); }
@@ -290,7 +329,7 @@ export class Traffic {
     this.spawnTimer -= dt;
     const pfx = -Math.sin(player.yaw), pfz = -Math.cos(player.yaw);
     const V = this.view || (this.view = {}); V.x = px - pfx * 8; V.z = pz - pfz * 8; V.fx = pfx; V.fz = pfz;   // the camera sits a little behind the car
-    if (this.cars.length < this.max && this.spawnTimer <= 0) { for (let t = 0; t < 4 && this.cars.length < this.max; t++) this.trySpawn(px, pz, Math.random() < 0.8); this.spawnTimer = 0.1; }
+    if (this.cars.length < this.max && this.spawnTimer <= 0) { for (let t = 0; t < 4 && this.cars.length < this.max; t++) { if (Math.random() < AHEAD) this.spawnAhead(px, pz, pfx, pfz, 335 + Math.random() * 130); else this.trySpawn(px, pz, Math.random() < 0.8); } this.spawnTimer = 0.1; }   // some on the player's own road ahead, where they are seen
     const G = this.grid();
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
@@ -298,7 +337,7 @@ export class Traffic {
       // a knocked car that has come to rest goes only where nobody sees it go: far away, or behind the player
       const hidden = dP > 260 || (dP > 90 && (c.x - px) * pfx + (c.z - pz) * pfz < 0);
       // cars drift away from the player and are taken away once out of sight, so the traffic stays around the player
-      if (dP > 750 || (dP > 470 && !this.inView(c.x, c.z)) || (c.free && hidden && (c.rest > 1.5 || dP > 260))) { this.cars.splice(i, 1); continue; }
+      if (dP > 750 || (dP > CULL && !this.inView(c.x, c.z)) || (c.free && hidden && (c.rest > 1.5 || dP > 260))) { this.cars.splice(i, 1); continue; }
       c.hitCool -= dt;
       if (c.free) {
         // knocked loose: the contact steps move it; here it comes to rest on its four wheels and, if it stopped

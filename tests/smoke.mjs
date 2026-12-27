@@ -818,6 +818,10 @@ check(s.onRoad.length === 4 && s.onRoad.every((x) => x === 'road') && s.off.ever
 const TDC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'trafficdense.js'), 'utf8');
 const tdc = await p.evaluate(`(${TDC.slice(TDC.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(tdc.within150 >= 10 && tdc.appearedInView <= 1 && tdc.overlaps <= 3 && tdc.movingShare >= 0.97, 'busy traffic round the player: about four times the cars near, none appearing in view, cars (almost) never touching, all flowing', JSON.stringify(tdc));
+// many of those cars where the player sees them: on the player's own road ahead, main road and side street
+const TAC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'trafficahead.js'), 'utf8');
+const tac = await p.evaluate(`(${TAC.slice(TAC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(tac.arterial.onOwnRoadAhead200 >= 7 && tac.residential.onOwnRoadAhead200 >= 3, 'traffic where the player sees it: many cars on the player\'s own road ahead, main road and side street', JSON.stringify(tac));
 // traffic sliding over a bridge's end in rain and wet snow never dips into the road
 const BEC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'bridgeend.js'), 'utf8');
 const bec = await p.evaluate(`(${BEC.slice(BEC.indexOf('(async')).trim().replace(/;$/, '')})()`);
