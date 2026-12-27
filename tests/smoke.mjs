@@ -444,6 +444,11 @@ const RFC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).path
 const rfc = await p.evaluate(`(${RFC.slice(RFC.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(rfc.houses > 30000 && rfc.flat < rfc.houses * 0.005 && rfc.flatNoEdge === 0, 'every house has a roof: pitched or hipped, or a low edge round a flat top', JSON.stringify(rfc));
 check(rfc.tallHouses === 0 && rfc.fixedH > 500, 'no house stands taller than about four storeys (heights no house has are not used)', JSON.stringify({ tall: rfc.tallHouses, fixed: rfc.fixedH }));
+// business signs from the map's places: never on a house, never two overlapping on a wall, never across a door or past
+// the roof edge; and the ones within reach are drawn
+const SGC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'signchecks.js'), 'utf8');
+const sgc = await p.evaluate(`(${SGC.slice(SGC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(sgc.total > 300 && sgc.byCity.Redmond > 150 && sgc.byCity.Bellevue > 50 && sgc.onHouse === 0 && sgc.overlap === 0 && sgc.overDoor === 0 && sgc.overRoof === 0 && sgc.tooSmall === 0, 'business signs on shops and offices, never on a house, overlapping, across a door or past the roof', JSON.stringify(sgc));
 // doors on the street-facing wall of houses, flats, shops, offices and civic buildings: clear of corners and windows,
 // at a floor's level, steps where the floor stands above the ground
 const DRC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'doorchecks.js'), 'utf8');

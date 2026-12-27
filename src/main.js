@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadAll } from './data.js';
 import { World } from './world.js';
+import { Signs } from './signs.js';
 import { Sky } from './sky.js';
 import { Car, CARS, PAINTS, PROFILES } from './car.js';
 import { buildCarModel } from './carmodel.js';
@@ -132,6 +133,7 @@ async function boot() {
   const audio = new Audio(); const input = new Input(); input.bindTouch(document);
   const traffic = new Traffic(scene, world.R, world.T, q.traffic); traffic.B = world.B;
   const game = new Game({ world, scene, audio, hud, save, sky }); hud.mapLabels(game.hoods);
+  const signs = new Signs(scene, world.D.places.places, world.B, world.D.places.hoods); signs.renderer = renderer;   // business names on storefronts
 
   // ---------------- player car
   let spec = CARS.find((c) => c.id === save.car && c.unlock <= save.cash) || CARS[0];
@@ -537,7 +539,7 @@ async function boot() {
     updateCamera(dt, state === 'menu');
     weather.update(dt, camera, sky, audio, state === 'play'); car.wet = traffic.wet = weather.wet; car.snow = traffic.snow = weather.slushR; weather.funi.uPx.value = renderer.domElement.height;
     env();
-    world.update(camera.position.x, camera.position.z, 5);
+    world.update(camera.position.x, camera.position.z, 5); signs.update(camera.position.x, camera.position.z);
     grass.update(camera.position.x, camera.position.z);
     renderer.render(scene, camera);
     input.endFrame();
@@ -553,7 +555,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { signs, probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { car.step(STEP, I); traffic.step(STEP, car); } const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };
