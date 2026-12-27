@@ -68,7 +68,9 @@ export class Sky {
     this.hemi = new THREE.HemisphereLight(0xbcd4ff, 0x4a5a3a, 0.8); scene.add(this.hemi);
     scene.fog = new THREE.FogExp2(0xb8d4ea, 0.00042);
   }
-  setShadowSize(n) { if (!n) { this.sun.castShadow = false; return; } this.sun.castShadow = true; this.sun.shadow.mapSize.set(n, n); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
+  // a tighter shadow box on the better settings: the same map spread over less ground gives crisper shadows near the car
+  setShadowSize(n, half = 110) { if (!n) { this.sun.castShadow = false; return; } this.sun.castShadow = true; this.sun.shadow.mapSize.set(n, n);
+    const sc = this.sun.shadow.camera; sc.left = sc.bottom = -half; sc.right = sc.top = half; sc.updateProjectionMatrix(); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
   update(center, fogDensity) {
     const h = ((this.hour % 24) + 24) % 24;
     let i = 0; while (KEYS[i + 1][0] < h) i++;

@@ -5,6 +5,7 @@ import { Sky } from './sky.js';
 import { Car, CARS, PAINTS, PROFILES } from './car.js';
 import { buildCarModel } from './carmodel.js';
 import { Weather, WEATHER, WEATHER_ORDER } from './weather.js';
+import { Post } from './post.js';
 import { Traffic } from './traffic.js';
 import { Game, ACHIEVEMENTS, RANKS, dayKey } from './game.js';
 import { Hud } from './hud.js';
@@ -18,8 +19,8 @@ import { AutoQuality, startLevel, lostCount } from './autoquality.js';
 
 const $ = (s) => document.querySelector(s);
 const QUALITY = {
-  high: { pr: Math.min(devicePixelRatio, 1.5), shadow: 2048, view: 2600, treeNear: 520, density: 1, traffic: 34, fog: 0.00036 },
-  med: { pr: 1, shadow: 1024, view: 1800, treeNear: 360, density: 0.75, traffic: 24, fog: 0.00048 },
+  high: { pr: Math.min(devicePixelRatio, 1.5), shadow: 2048, shadowHalf: 75, view: 2600, treeNear: 520, density: 1, traffic: 34, fog: 0.00036 },
+  med: { pr: 1, shadow: 1024, shadowHalf: 65, view: 1800, treeNear: 360, density: 0.75, traffic: 24, fog: 0.00048 },
   low: { pr: 0.7, shadow: 0, view: 1150, treeNear: 220, density: 0.45, traffic: 14, fog: 0.0007 },
 };
 
@@ -63,7 +64,9 @@ async function boot() {
   });
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 12000);
-  addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+  // bloom and speed blur after the scene is drawn (off on Low quality); the blur has its own setting
+  const post = new Post(renderer, scene, camera); post.on = q !== QUALITY.low; post.blurOn = store.get('rrr.blur', 'on') !== 'off';
+  addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); post.setSize(innerWidth, innerHeight, renderer.getPixelRatio()); });
 
   const world = new World(D, scene, landTex);
   const grass = new Grass(scene, world, landTex.image);   // tufts near the camera
@@ -244,7 +247,7 @@ async function boot() {
   let pxScale = 1;
   const setLevel = (lv, scale = 1) => {
     q = lv; pxScale = scale;
-    renderer.setPixelRatio(q.pr * scale); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow);
+    renderer.setPixelRatio(q.pr * scale); renderer.setSize(innerWidth, innerHeight); sky.setShadowSize(q.shadow, q.shadowHalf); post.on = q !== QUALITY.low; post.setSize(innerWidth, innerHeight, q.pr * scale);
     world.viewDist = q.view; world.treeNear = q.treeNear; const td = q === QUALITY.low ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
     traffic.max = q.traffic; camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
     U.uSkyAmt.value = U.uBumpAmt.value = q === QUALITY.low ? 0 : 1;   // Low keeps the plain light and flat surfaces
@@ -291,6 +294,9 @@ async function boot() {
   const showWeather = () => { for (const id of ['#wbtn', '#pwbtn']) $(id).textContent = `Weather: ${weatherName === 'changing' ? 'Changing' : WEATHER[weatherName].name}`; };
   const cycleWeather = () => { weatherName = WEATHER_ORDER[(WEATHER_ORDER.indexOf(weatherName) + 1) % WEATHER_ORDER.length]; store.set('rrr.weather', weatherName); weather.setMode(weatherName); showWeather(); };
   $('#wbtn').onclick = cycleWeather; $('#pwbtn').onclick = cycleWeather; showWeather();
+  const showBlur = () => { for (const id of ['#mbbtn', '#pmbbtn']) $(id).textContent = `Motion blur: ${post.blurOn ? 'On' : 'Off'}`; };
+  const toggleBlur = () => { post.blurOn = !post.blurOn; store.set('rrr.blur', post.blurOn ? 'on' : 'off'); showBlur(); };
+  $('#mbbtn').onclick = toggleBlur; $('#pmbbtn').onclick = toggleBlur; showBlur();
   const showAids = () => { for (const id of ['#aidbtn', '#paidbtn']) $(id).textContent = `Driving aids: ${aidsOn ? 'On' : 'Off'}`; };
   const toggleAids = () => { aidsOn = !aidsOn; car.aids = aidsOn ? 1 : 0; store.set('rrr.aids', aidsOn ? 'on' : 'off'); showAids(); };
   $('#aidbtn').onclick = toggleAids; $('#paidbtn').onclick = toggleAids; showAids();
@@ -375,7 +381,8 @@ async function boot() {
     env();
     world.update(camera.position.x, camera.position.z, 5);
     grass.update(camera.position.x, camera.position.z);
-    renderer.render(scene, camera);
+    const turn = Math.atan2(Math.sin(camYaw - (frame.yaw0 ?? camYaw)), Math.cos(camYaw - (frame.yaw0 ?? camYaw))) / Math.max(dt, 1e-3); frame.yaw0 = camYaw;
+    post.frame(dt, state === 'play' ? car.fwd : 0, state === 'play' ? turn : 0, U.uNight.value, U.uWet.value); post.draw(scene, camera);
     input.endFrame();
     if (qName === 'auto') {
       const step = aq.tick(rawDt, state === 'play' && !document.hidden, now / 1000);
@@ -389,10 +396,10 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { post, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) car.step(STEP, I); const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
-    render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };
+    render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); post.frame(1, 0, 0, U.uNight.value, U.uWet.value); post.draw(scene, camera); } };
 }
 
 boot().catch((e) => { console.error(e); const t = document.querySelector('#loadtxt'); if (t) t.textContent = 'Sorry, the game could not start: ' + e.message; });

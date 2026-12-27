@@ -209,6 +209,11 @@ export function buildCarModel(spec, paint, P) {
     for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.03, 0.12, 0.08), trim, sx * W * 0.6, sy + 0.05, sz - 0.02);
     add(new THREE.BoxGeometry(W * 1.5, 0.035, 0.26), trim, 0, sy + 0.12, sz - 0.02).rotation.x = 0.1;
   }
+  // a soft dark patch on the road under the car, so it sits on the ground in any light (it tilts with the car)
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), gr = cx.createRadialGradient(32, 32, 4, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,0.75)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(spec.wid + 0.7, spec.len + 0.9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -40 }));
+  blob.position.y = 0.03; blob.renderOrder = 1; root.add(blob);
   bodyG.traverse((o) => { if (o.isMesh) o.receiveShadow = false; });
   root.userData = { wheels, tailMat, headMat, wr, bodyMat, body: bodyG };
   return root;
