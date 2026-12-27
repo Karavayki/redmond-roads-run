@@ -811,6 +811,11 @@ s = await ev(async () => { const r = window.__rr, c = r.car, R = r.world.R; awai
   c.place(gx, gz, 0); c.vx = 9; c.vz = 0; r.render(0.05);
   return { onRoad, off: (c.wheel || []).map((w) => [w.surf, Math.round(w.slip)]) }; });
 check(s.onRoad.length === 4 && s.onRoad.every((x) => x === 'road') && s.off.every((w) => w[0] === 'grass' || w[0] === 'dirt') && s.off.some((w) => w[1] > 3), 'each wheel knows its surface and slide (road, then sliding on grass or dirt)', JSON.stringify(s));
+// traffic round the player: about four times as many cars near as before (34 cars gave 3.2 within 150 m on High),
+// none appearing in view, hardly ever touching, all moving
+const TDC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'trafficdense.js'), 'utf8');
+const tdc = await p.evaluate(`(${TDC.slice(TDC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(tdc.within150 >= 10 && tdc.appearedInView <= 1 && tdc.overlaps <= 3 && tdc.movingShare >= 0.97, 'busy traffic round the player: about four times the cars near, none appearing in view, cars (almost) never touching, all flowing', JSON.stringify(tdc));
 check(foreign.length === 0, 'no requests leave the site (all data is bundled)', foreign.slice(0, 3).join(' '));
 check(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
 // starting without a graphics chip: a clear page with steps when there is no 3D at all, never a blank screen; the

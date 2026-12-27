@@ -19,9 +19,9 @@ import { AutoQuality, startLevel, lostCount } from './autoquality.js';
 
 const $ = (s) => document.querySelector(s);
 const QUALITY = {
-  high: { pr: Math.min(devicePixelRatio, 1.5), shadow: 2048, view: 2600, treeNear: 520, density: 1, traffic: 34, fog: 0.00036 },
-  med: { pr: 1, shadow: 1024, view: 1800, treeNear: 360, density: 0.75, traffic: 24, fog: 0.00048 },
-  low: { pr: 0.7, shadow: 0, view: 1150, treeNear: 220, density: 0.45, traffic: 14, fog: 0.0007 },
+  high: { pr: Math.min(devicePixelRatio, 1.5), shadow: 2048, view: 2600, treeNear: 520, density: 1, traffic: 56, fog: 0.00036 },
+  med: { pr: 1, shadow: 1024, view: 1800, treeNear: 360, density: 0.75, traffic: 48, fog: 0.00048 },
+  low: { pr: 0.7, shadow: 0, view: 1150, treeNear: 220, density: 0.45, traffic: 32, fog: 0.0007 },
 };
 
 // Can this browser draw 3D at all? Asks for WebGL 2 the way the game will, then more modestly. Chrome on Linux and
