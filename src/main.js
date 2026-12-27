@@ -24,7 +24,7 @@ const QUALITY = {
   low: { pr: 0.7, shadow: 0, view: 1150, treeNear: 220, density: 0.45, traffic: 14, fog: 0.0007 },
   // for a browser drawing without a graphics chip: a small picture (at most 960 x 540, stretched to the window), a
   // short view into thicker haze, sparse trees, no grass, few cars
-  lite: { pr: 0.5, shadow: 0, view: 700, treeNear: 220, density: 0.25, traffic: 8, fog: 0.0012, maxPx: 960 * 540, ground: 320 },
+  lite: { pr: 0.5, shadow: 0, view: 700, treeNear: 110, treeFull: 0, density: 0.25, traffic: 8, fog: 0.0012, maxPx: 960 * 540, ground: 320 },
 };
 
 function guessQuality() {
@@ -259,7 +259,7 @@ async function boot() {
   const setLevel = (lv, scale = 1) => {
     q = lv; pxScale = scale;
     fitRes(); sky.setShadowSize(q.shadow);
-    world.viewDist = q.view; world.treeNear = q.treeNear; world.groundNear = q.ground || 1100; const plain = q === QUALITY.low || q === QUALITY.lite, td = plain ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
+    world.viewDist = q.view; world.treeNear = q.treeNear; world.treeFull = q.treeFull ?? 210; world.groundNear = q.ground || 1100; const plain = q === QUALITY.low || q === QUALITY.lite, td = plain ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
     traffic.max = q.traffic; camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
     U.uSkyAmt.value = U.uBumpAmt.value = plain ? 0 : 1;   // Low and Lite keep the plain light and flat surfaces
     grass.on = !plain; grass.density = q === QUALITY.med ? 0.55 : 1;

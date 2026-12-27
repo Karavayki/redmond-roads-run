@@ -24,6 +24,8 @@ function staticGroup(world = null) {
   return g;
 }
 
+const FAR_LOD = 8;   // the outermost ground ring, drawn joined in 4 x 4 blocks (see farGround)
+
 export class World {
   constructor(D, scene, landTex) {
     this.D = D; this.scene = scene;
@@ -99,7 +101,8 @@ export class World {
     const t0 = performance.now(), vd = this.viewDist, gn = this.groundNear || 1100, NEAR = Math.min(1100, gn);
     const ring = (d) => (d < gn ? 1 : d < gn * 2 ? 2 : d < gn * 3.3 ? 4 : 8);
     const treeFar = this.treeFar || vd * 0.8 + 260;   // past this, no trees (Lite keeps them close: each tree batch is a piece to draw)
-    const treeRing = (d) => (d < 210 ? Math.max(0, this.treeDetail) : d < this.treeNear ? 1 : d < treeFar ? 2 : 3);
+    const treeFull = this.treeFull ?? 210;   // nearest ring at the level's own detail (Lite uses none: its near trees are the plainer mid ones)
+    const treeRing = (d) => (d < treeFull ? Math.max(0, this.treeDetail) : d < this.treeNear ? 1 : d < treeFar ? 2 : 3);
     const slack = (fn, d, cur) => { const a = fn(d - 60), b = fn(d + 60); return cur === a || cur === b ? cur : fn(d); };
     const jobs = this.jobs || (this.jobs = []); jobs.length = 0;
     for (const c of this.chunks) {
@@ -121,6 +124,10 @@ export class World {
       } else if (c.built || c.steps) this.unbuild(c);
     }
     for (let k = 0; k < 24 && this.trash && this.trash.length; k++) this.trash.pop().dispose();   // old meshes go a few at a time, every frame
+    // far ground blocks lost in the haze (under 0.3% of their colour left) are not drawn at all; the sky behind is the haze colour
+    const fd = this.scene.fog && this.scene.fog.density, cut = fd > 0 ? 2.4 / fd : Infinity;
+    if (this.far) for (const b of this.far.values()) if (b.mesh) { const bb = b.mesh.geometry.boundingBox; b.mesh.visible = Math.hypot(Math.max(bb.min.x - cx, 0, cx - bb.max.x), Math.max(bb.min.z - cz, 0, cz - bb.max.z)) < cut; }
+    if (this.farDirty && this.farDirty.size) jobs.push([0, 'far']);   // cheap (a join of small shapes), so first: until it runs, those blocks draw one by one
     if (this.trash && this.trash.length) jobs.push([1e9, 'trash']);
     jobs.sort((a, b) => a[0] - b[0]);
     let done = 0;
@@ -131,7 +138,8 @@ export class World {
       if (j[1] === 'lod') {
         const ts = performance.now(); const g = this.T.chunkGeometry(c.ci * CH, c.cj * CH, CH, j[3]); this.stat('lod' + j[3], performance.now() - ts);
         if (c.terrain) { this.trashGeo(c.terrain.geometry); c.terrain.geometry = g; } else { c.terrain = new THREE.Mesh(g, this.mats.ground); c.terrain.receiveShadow = true; this.terrainGroup.add(c.terrain); }
-        c.lod = j[3]; done++;
+        const was = c.lod; c.lod = j[3]; this.farGround(c, was); done++;
+      } else if (j[1] === 'far') { const ts = performance.now(); for (const b of this.farDirty) { this.farRebuild(b); this.farDirty.delete(b); done++; if (!left()) break; } this.stat('far', performance.now() - ts);
 
       } else if (j[1] === 'trees') { const ts = performance.now(); this.buildTreesStep(c, j[3], t0 + budgetMs); this.stat('trees' + j[3], performance.now() - ts); done++; }
       else if (j[1] === 'trash') { while (this.trash.length && left()) { this.trash.pop().dispose(); done++; } }
@@ -148,6 +156,24 @@ export class World {
   // how long each kind of step takes (max and total ms), for the speed tests
   stat(k, ms) { const S = this.stats || (this.stats = {}); const e = S[k] || (S[k] = [0, 0, 0]); e[0]++; e[1] += ms; if (ms > e[2]) e[2] = ms; }
   trashGeo(g) { (this.trash || (this.trash = [])).push(g); }
+  // The far ground: the blocks in the outermost ring (the plainest ground, a few hundred triangles each) are drawn as
+  // one mesh per 4 x 4 blocks instead of one each. Each such block hides its own ground mesh and lends its shape to
+  // the joined one, which is rebuilt (a quick join of small shapes) when a block joins or leaves the ring.
+  farGround(c, was) {
+    const key = Math.floor(c.ci / 4) * 1000 + Math.floor(c.cj / 4);
+    if (!this.far) { this.far = new Map(); this.farDirty = new Set(); }
+    let b = this.far.get(key); if (!b) this.far.set(key, b = { key, members: new Set(), mesh: null });
+    // a block keeps showing its own mesh until the joined one holds it, and shows it again at once when it leaves
+    if (c.lod === FAR_LOD) { b.members.add(c); this.farDirty.add(b); }
+    else if (was === FAR_LOD || b.members.has(c)) { b.members.delete(c); c.terrain.visible = true; this.farDirty.add(b); }
+  }
+  farRebuild(b) {
+    if (b.mesh) { this.terrainGroup.remove(b.mesh); this.trashGeo(b.mesh.geometry); b.mesh = null; }
+    const list = [...b.members].filter((c) => c.terrain && c.lod === FAR_LOD); if (!list.length) return;
+    const g = list.length === 1 ? list[0].terrain.geometry.clone() : mergeGeometries(list.map((c) => c.terrain.geometry)); if (!g) return;
+    g.computeBoundingSphere(); g.computeBoundingBox(); b.mesh = new THREE.Mesh(g, this.mats.ground); b.mesh.receiveShadow = true; this.terrainGroup.add(b.mesh);
+    for (const c of list) c.terrain.visible = false;
+  }
 
   // the steps that build a chunk's roads, junctions, banks, bridges, buildings and small water; buildings come in
   // slices of 30 that are joined into one mesh at the end (one draw call)

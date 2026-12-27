@@ -142,6 +142,16 @@ const bend = await ev(() => { const R = window.__rr.world.R; let inner = 0, shar
   return { inner, sharp, worstDeg: +(worst * 57.3).toFixed(0) }; });
 check(bend.inner > 100000 && bend.sharp < bend.inner * 0.02 && bend.worstDeg < 20, 'every bend is rounded, gentle ones too (few turns over 7 degrees, none over 20)', JSON.stringify(bend));
 
+// the farthest ground is drawn joined, one piece per 4 x 4 blocks: every block of ground is drawn exactly once, by
+// its own piece or by its joined piece, with no gaps (also after the car has moved on)
+const farG = await ev(() => { const r = window.__rr, w = r.world, out = [];
+  for (const [x, z] of [[-3399, 876], [1200, 1800], [-3399, 876]]) { for (let i = 0; i < 30; i++) w.update(x, z, 60);
+    const inBlock = new Map(); for (const b of (w.far || new Map()).values()) if (b.mesh) for (const c of b.members) if (c.lod === 8) inBlock.set(c, (inBlock.get(c) || 0) + 1);
+    let missing = 0, twice = 0, joined = 0; for (const c of w.chunks) { if (!c.terrain) continue; const n = (c.terrain.visible ? 1 : 0) + (inBlock.get(c) || 0); if (n === 0) missing++; if (n > 1) twice++; if (!c.terrain.visible) joined++; }
+    out.push({ missing, twice, joined, pieces: w.terrainGroup.children.filter((m) => m.visible).length, blocks: w.chunks.filter((c) => c.terrain).length }); }
+  return out; });
+check(farG.every((q) => q.missing === 0 && q.twice === 0 && q.joined > 100 && q.pieces < q.blocks / 2), 'the far ground is drawn in joined pieces, every block once, with no gaps', JSON.stringify(farG));
+
 // tree shadows: only the trees that can fall in the sun's shadow square are drawn into the shadow map, from batches
 // that the player's camera never draws; every tree whose crown can reach into that square must be among them
 const ts = await ev(() => { const r = window.__rr, w = r.world, sun = r.sky.sun, T = r.THREE, x = -3399, z = 876;   // in the woods, with their blocks built
