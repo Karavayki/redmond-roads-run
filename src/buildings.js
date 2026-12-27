@@ -426,14 +426,18 @@ export function buildingMaterial() {
           vec2 cellId = vec2(floor(xx), floor(yy));
           float wx0 = curtain > 0.5 ? 0.03 : ribbon > 0.5 ? 0.0 : kind < 0.5 ? 0.27 : 0.22;
           float wy0 = curtain > 0.5 ? 0.26 : kind < 0.5 ? 0.3 : 0.3, wy1 = curtain > 0.5 ? 0.98 : 0.82;
-          float win = (ribbon > 0.5 ? 1.0 : apulse(xx, wx0, 1.0 - wx0, wx)) * apulse(yy, wy0, wy1, wy);
+          // across and up the wall fade apart: on a wall seen at a slant (across squeezed into few pixels) the window
+          // rows stay as rows instead of washing out into a pale wall
+          float farU = smoothstep(0.06, 0.3, fu), farV = smoothstep(0.06, 0.3, fv);
+          float pxW = ribbon > 0.5 ? 1.0 : mix(apulse(xx, wx0, 1.0 - wx0, wx), 1.0 - 2.0 * wx0, farU), pyW = mix(apulse(yy, wy0, wy1, wy), wy1 - wy0, farV);
+          float win = pxW * pyW;
           float shut = kind < 0.5 ? win * (1.0 - step(0.32, hash12(cellId + hs * 91.0))) : 0.0;   // some house windows have their blinds down
           win -= shut;
           float trimW = kind < 0.5 ? 0.06 : 0.035;                  // window frame / trim
           float frame = (ribbon > 0.5 ? 1.0 : apulse(xx, wx0 - trimW, 1.0 - wx0 + trimW, wx)) * apulse(yy, wy0 - trimW * 1.4, wy1 + trimW, wy) - win - shut;
           float sill = (ribbon > 0.5 ? 0.0 : 1.0) * apulse(xx, wx0 - 0.04, 1.0 - wx0 + 0.04, wx) * apulse(yy, wy0 - 0.07, wy0 - 0.02, wy);
           float avg = curtain > 0.5 ? 0.7 : ribbon > 0.5 ? 0.45 : kind < 0.5 ? 0.2 : 0.28;
-          win = mix(win, avg, far); frame = mix(clamp(frame, 0.0, 1.0), 0.0, far);
+          frame = clamp(frame, 0.0, 1.0) * (1.0 - far * 0.85) + far * 0.1 * (1.0 - farV); sill *= 1.0 - farV;
           vec3 trimCol = kind < 0.5 ? vec3(0.92, 0.91, 0.87) : curtain > 0.5 ? vec3(0.32, 0.36, 0.4) : base * 0.72;
           col = mix(col, trimCol, max(frame, sill) * 0.9);
           float tint = hash12(cellId * 0.37 + hs);
