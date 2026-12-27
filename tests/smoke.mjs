@@ -106,6 +106,15 @@ const bk = await ev(() => { const R = window.__rr.world.R, E = R.edges, pick = [
   const a = run(true), b = run(false); return { same: a.h === b.h, banks: b.banks, roads: pick.length, plainMs: Math.round(a.ms), fastMs: Math.round(b.ms) }; });
 check(bk.same && bk.banks > 500 && bk.fastMs < bk.plainMs, 'road banks come out the same when only points by another road are tested, in less time', JSON.stringify(bk));
 
+// sidewalks beside a road stay whole: a sidewalk drawn a little too close to the road moves out past its edge rather
+// than losing those pieces (some 24,000 pieces of 3 m were missing, the sidewalk broken into short slabs)
+const swg = await ev(() => { const w = window.__rr.world, SW = w.SW, R = w.R; let hidden = 0, beside = 0;
+  for (let id = 0; id < SW.list.length; id++) { const V = SW.verts(id); for (let j = 0; j < V.length / 9; j++) { if (V[9 * j + 4]) continue; hidden++;
+    const x = V[9 * j], z = V[9 * j + 1], r = R.nearest(x, z, 12, (e) => e.code <= 7 && !(e.fl & 3)); if (!r || Math.abs(V[9 * j + 5] * r.dirx + V[9 * j + 6] * r.dirz) < 0.8) continue;
+    if ([r.e.a, r.e.b].some((ni) => Math.hypot(x - R.nodes[2 * ni], z - R.nodes[2 * ni + 1]) < R.junctionR(ni) + 3)) continue; beside++; } }
+  return { moved: SW.nudged, hidden, beside }; });
+check(swg.moved > 10000 && swg.beside < 2500, 'sidewalks beside a road stay whole (moved out past the road edge, not left out)', JSON.stringify(swg));
+
 // tree shadows: only the trees that can fall in the sun's shadow square are drawn into the shadow map, from batches
 // that the player's camera never draws; every tree whose crown can reach into that square must be among them
 const ts = await ev(() => { const r = window.__rr, w = r.world, sun = r.sky.sun, T = r.THREE, x = -3399, z = 876;   // in the woods, with their blocks built
