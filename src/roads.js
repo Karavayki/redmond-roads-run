@@ -834,10 +834,13 @@ export function roadMaterial() {
       diffuseColor.rgb = col;
       // slush in wet snow: along the edges and in a ridge between each lane's wheel tracks, which stay dark and wet;
       // the lane lines stay clear (traffic keeps them swept), so the markings stay readable
-      if (uSlushR > 0.004) { float lpS = fract(abs(across) / 3.5), nS = fbm(vWP.xz * 0.5 + 9.0);
-        float ridge = smoothstep(0.12, 0.03, abs(lpS - 0.5)) * 0.75, edgeS = smoothstep(0.8, 1.0, rel) * (1.0 - smoothstep(0.93, 0.99, rel) * 0.5);
-        float slS = clamp((ridge + edgeS) * uSlushR * (0.55 + 0.9 * nS) - 0.15, 0.0, 0.85);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.52, 0.55), slS); }`,
+      // the slush is broken and uneven (clumps, gaps, a wandering soft edge), so it never reads as a painted line
+      if (uSlushR > 0.004) { float wob = (vnoise(vec2(along * 0.11, 3.0)) - 0.5) * 0.5 + (vnoise(vec2(along * 0.6, 7.0)) - 0.5) * 0.2;
+        float lpS = fract((abs(across) + wob) / 3.5), nS = fbm(vWP.xz * 0.5 + 9.0), clump = smoothstep(0.32, 0.62, vnoise(vec2(along * 0.18, across * 0.7)) * 0.7 + vnoise(vWP.xz * 1.7) * 0.3);
+        float ridge = smoothstep(0.2, 0.02, abs(lpS - 0.5) * (0.8 + 0.6 * vnoise(vec2(along * 0.4, 1.0)))) * 0.8 * clump;
+        float edgeS = smoothstep(0.72 + 0.12 * vnoise(vec2(along * 0.2, 5.0)), 1.0, rel) * (0.5 + 0.5 * clump);
+        float slS = clamp((ridge + edgeS) * uSlushR * (0.5 + 0.9 * nS) - 0.12, 0.0, 0.8);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.52, 0.54, 0.57) * (0.85 + 0.3 * vnoise(vWP.xz * 4.0)), slS); }`,
     emissive: 'totalEmissiveRadiance += lampLight(vWP) * (diffuseColor.rgb * 3.0 + 0.3);',
   });
 }
