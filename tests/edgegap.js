@@ -9,9 +9,9 @@
     for (const e of R.edges) {
       if (e.code > 7 || (e.fl & 3)) continue;
       const { L, Rr, D } = R.ribbon(e);
-      for (let j = 0; j < L.length; j += 1) {
-        for (const [V, sg] of [[L[j], -1], [Rr[j], 1]]) {
-          const dx = D[j][1], dz = D[j][2], rx = -dz * sg, rz = dx * sg;
+      for (let j = 0; j < L.length / 3; j += 1) {
+        for (const [V, sg] of [[L.subarray(3 * j, 3 * j + 3), -1], [Rr.subarray(3 * j, 3 * j + 3), 1]]) {   // the ribbon keeps flat [x, y, z, ...] lists
+          const dx = D[3 * j + 1], dz = D[3 * j + 2], rx = -dz * sg, rz = dx * sg;
           // only where nothing else is drawn beside the edge (another road, a junction disc, a sidewalk)
           const ox = V[0] + rx * 0.6, oz = V[2] + rz * 0.6; if (R.blocks(ox, oz, 0) || (W.SW.near && W.SW.near(ox, oz, 0.1, true))) continue;
           if (!T.inside(ox, oz, 20)) continue;

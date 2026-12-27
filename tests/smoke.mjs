@@ -101,7 +101,7 @@ check(gt.same && gt.blades > 10000 && gt.fastMs < gt.plainMs, 'grass tiles give 
 // the banks must come out exactly as testing every point gives
 const bk = await ev(() => { const R = window.__rr.world.R, E = R.edges, pick = []; for (let i = 0; i < E.length; i += 9) pick.push(E[i]);
   const run = (plain) => { R.plainBanks = plain; let h = 0, banks = 0; const t0 = performance.now(); for (const e of pick) { const keep = e._sk; delete e._sk; delete e._skS; const sk = R.skirt(e); if (sk) { banks++;
-      for (const a of [sk.needL, sk.needR]) for (const v of a) h = (h * 31 + (v ? 1 : 2)) | 0; for (const a of [sk.Lo, sk.Ro]) for (const v of a) h = (h * 31 + (v ? Math.round(v[0] * 100) + Math.round(v[1] * 100) : 3)) | 0; } else h = (h * 31 + 7) | 0; if (keep !== undefined && !plain) e._sk = keep; }
+      for (const a of [sk.needL, sk.needR]) for (const v of a) h = (h * 31 + (v ? 1 : 2)) | 0; for (const a of [sk.Lo, sk.Ro]) for (let j = 0; j < a.length; j += 3) h = (h * 31 + (a[j] === a[j] ? Math.round(a[j] * 100) + Math.round(a[j + 1] * 100) : 3)) | 0; } else h = (h * 31 + 7) | 0; if (keep !== undefined && !plain) e._sk = keep; }
     R.plainBanks = false; return { h, banks, ms: performance.now() - t0 }; };
   const a = run(true), b = run(false); return { same: a.h === b.h, banks: b.banks, roads: pick.length, plainMs: Math.round(a.ms), fastMs: Math.round(b.ms) }; });
 check(bk.same && bk.banks > 500 && bk.fastMs < bk.plainMs, 'road banks come out the same when only points by another road are tested, in less time', JSON.stringify(bk));
@@ -316,6 +316,14 @@ check(wx.wetAfter60 > 0.6 && wx.wetAfterDry === 0, 'roads get wet in a minute of
 check(wx.flashAfterSnap === 0, 'starting a run in a storm leaves no lightning flash from before', `flash ${wx.flashAfterSnap}`);
 check(wx.wetGrip < wx.dry * 0.92, 'a wet road holds less in a hard turn', `${wx.dry} m/s2 dry, ${wx.wetGrip} wet`);
 
+// road surfaces and sidewalks keep their many samples in flat number lists, not one small list per sample: memory
+// clean-up pauses grow with the number of objects the page holds (3 million small lists made 50 to 130 ms pauses)
+const mem = await ev(() => { const w = window.__rr.world; let ribs = 0, flat = 0, walks = 0, wflat = 0, objs = 0;
+  for (const e of w.R.edges) { const rb = e._rib; if (!rb) continue; ribs++; if (['P', 'L', 'Rr', 'D', 'S'].every((k) => ArrayBuffer.isView(rb[k]))) flat++; }
+  for (const V of (w.SW._v || new Map()).values()) { walks++; if (ArrayBuffer.isView(V)) wflat++; }
+  const seen = new Set(), st = [w.D.roads, w.SW._v]; while (st.length) { const o = st.pop(); if (!o || typeof o !== 'object' || seen.has(o) || ArrayBuffer.isView(o)) continue; seen.add(o); objs++; for (const v of (o instanceof Map ? o.values() : Array.isArray(o) ? o : Object.values(o))) if (v && typeof v === 'object') st.push(v); }
+  return { ribs, flat, walks, wflat, objs }; });
+check(mem.ribs > 30000 && mem.flat === mem.ribs && mem.walks > 10000 && mem.wflat === mem.walks && mem.objs < 300000, 'road surfaces and sidewalks keep their samples in flat number lists (few objects for memory clean-up)', JSON.stringify(mem));
 
 // streaming without stalls: a 4 km drive at 70 mph through town and woods, one simulated frame at a time, with the
 // usual per-frame budget; no frame's map work may stall the game, nothing may be left half built, and no shader may

@@ -5,14 +5,14 @@
   for (const e of R.edges) { if (e.code > 7) continue;
     const [cA, cB] = R.crossings(e), rb = R.ribbon(e), S = rb.S, P = rb.P;
     for (const [has, node, atA] of [[cA, e.a, true], [cB, e.b, false]]) {
-      if (!has) { if (R.deg[node] >= 3 && e.code <= 4 && (S[0][0] - S[0][1] > 1 || S[0][2] - S[0][3] > 1)) out.divided++; continue; }
+      if (!has) { if (R.deg[node] >= 3 && e.code <= 4 && (S[0] - S[1] > 1 || S[2] - S[3] > 1)) out.divided++; continue; }
       out.crossings++;
       const jr = R.crossR(e, node);
       // every sample of the road where the stripes lie: no median on either side, so the stripes reach both kerbs
       // on a plain road: no median where the stripes lie; on one half of a divided road: the median opens there,
       // so the stripes run on through the opening, and the other half has a crossing of its own across the street
       const op = R.openings(e)[atA ? 0 : 1];
-      for (let j = 0; j < P.length; j++) { const d = atA ? P[j][2] : e.len - P[j][2]; if (d < jr + 0.5 || d > jr + 4.5) continue; const sd = S[j]; if ((sd[0] - sd[1] >= 0.3 || sd[2] - sd[3] >= 0.3) && !(op >= jr + 4.5)) out.half++; }
+      for (let j = 0; j < P.length / 5; j++) { const d = atA ? P[5 * j + 2] : e.len - P[5 * j + 2]; if (d < jr + 0.5 || d > jr + 4.5) continue; const sd = S.subarray(4 * j, 4 * j + 4); if ((sd[0] - sd[1] >= 0.3 || sd[2] - sd[3] >= 0.3) && !(op >= jr + 4.5)) out.half++; }
       if (op > 0) { out.dividedCrossings++;
         let paired = false; for (const fi of R.adj[node]) { const f = R.edges[fi]; if (f === e || f.len > 80 || R.alongside(e, f, node)) continue; const m = f.a === node ? f.b : f.a;
           for (const gi of R.adj[m]) { const g = R.edges[gi]; if (g === f || g === e || !g.side) continue; const cw = R.crossings(g); if (g.a === m ? cw[0] : cw[1]) paired = true; } }

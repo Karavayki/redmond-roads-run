@@ -8,10 +8,10 @@
   const note = (d, x, z) => { if (res.worst.length < 6 || d > res.worst[res.worst.length - 1][0]) { res.worst.push([+d.toFixed(2), Math.round(x), Math.round(z)]); res.worst.sort((a, b) => b[0] - a[0]); res.worst.length = Math.min(res.worst.length, 6); } };
   for (let id = 0; id < SW.list.length; id++) {
     const hw = SW.kinds[id] === 0 ? 0.95 : SW.kinds[id] === 2 ? 1.2 : 0.8;
-    const V = SW.verts ? SW.verts(id) : null;
+    const V = SW.verts ? SW.verts(id) : null;   // flat, 9 numbers a vertex
     // pieces as [x, z, yCentre, yLeft, yRight, dx, dz]
     const P = [];
-    if (V) { for (let j = 0; j < V.length - 1; j++) if (V[j][4] && V[j + 1][4]) { const a = V[j], b = V[j + 1]; let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; P.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[3] + b[3]) / 2, (a[7] + b[7]) / 2, (a[8] + b[8]) / 2, dx / l, dz / l]); } }
+    if (V) { for (let j = 0; j < V.length / 9 - 1; j++) if (V[9 * j + 4] && V[9 * j + 13]) { const a = V.subarray(9 * j, 9 * j + 9), b = V.subarray(9 * j + 9, 9 * j + 18); let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; P.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[3] + b[3]) / 2, (a[7] + b[7]) / 2, (a[8] + b[8]) / 2, dx / l, dz / l]); } }
     else for (const [A, B] of SW.tops(id)) { let dx = B[0] - A[0], dz = B[2] - A[2]; const l = Math.hypot(dx, dz) || 1, y = (A[1] + B[1]) / 2; P.push([(A[0] + B[0]) / 2, (A[2] + B[2]) / 2, y, y, y, dx / l, dz / l]); }
     for (const [x, z, y, yl, yr, dx, dz] of P) {
       if (!T.inside(x, z, 20)) continue;
