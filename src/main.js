@@ -133,6 +133,7 @@ async function boot() {
     const tn = world.trees.near(c.x, c.z, 6);
     for (let ti = 0; ti < tn.length; ti += 3) {
       const tx = tn[ti], tz = tn[ti + 1], tr = tn[ti + 2];
+      if (!world.treeDrawn(tx, tz)) continue;   // a tree not drawn at this level or distance is no wall
       for (const off of [S.len * 0.3, -S.len * 0.3]) {
         const px = c.x + fx * off, pz = c.z + fz * off, dx = px - tx, dz = pz - tz, d = Math.hypot(dx, dz), R = r + tr;
         if (d < R && d > 1e-3) { const nx = dx / d, nz = dz / d; c.x += nx * (R - d); c.z += nz * (R - d); const vn = c.vx * nx + c.vz * nz; if (vn < 0) { c.vx -= 1.3 * vn * nx; c.vz -= 1.3 * vn * nz; c.vx *= 0.8; c.vz *= 0.8; if (-vn > 3) events.push({ type: 'crash', speed: -vn }); } }
@@ -399,7 +400,8 @@ async function boot() {
     if (state === 'play') { game.onEvents(ev); game.update(dt); if (game.state === 'over') state = 'over'; }
     return inp;
   }
-  function present(dt, inp) {
+  function present(dt, inp) { U.uCarX.value = car.x; U.uCarZ.value = car.z;   // grass under the car lies flat
+
       car.pose(dt);
       carModel.position.set(car.x, car.y, car.z); carModel.rotation.set(car.pitch, car.yaw, car.roll, 'YXZ'); if (carModel.userData.body) { carModel.userData.body.rotation.set(car.bodyPitch, 0, car.bodyRoll); carModel.userData.body.position.y = car.heave; }
       // a wheel rises over a bump only as far as the body leaves room above its tyre (less while its spring is squeezed),
@@ -469,7 +471,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, lite, glName, softGL, builtInGL, showGpu, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, lite, glName, softGL, builtInGL, showGpu, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { car.step(STEP, I); traffic.step(STEP, car); } const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); liteFrame(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); liteFrame(); renderer.render(scene, camera); } };

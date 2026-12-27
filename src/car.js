@@ -3,6 +3,10 @@ import * as THREE from 'three';
 const V45 = 45 * 0.44704, V55 = 55 * 0.44704, V65 = 65 * 0.44704, V75 = 75 * 0.44704;   // m/s
 // on level ground the speedometer goes from 65 to 75 (which it shows from 74.5) in about 19 s
 const C75 = 2 * (Math.sqrt(V75 - V65) - Math.sqrt(V75 - 74.5 * 0.44704)) / 19, A65 = C75 * Math.sqrt(V75 - V65);
+// off the road, on grass and dirt: the pull fades to nothing at 30 mph (the speedometer takes about 10 s from 15 to
+// 30, which it shows from 29.5), and the ground holds the car back harder the faster it goes over 30
+const V15 = 15 * 0.44704, V30 = 30 * 0.44704, C30 = 2 * (Math.sqrt(V30 - V15) - Math.sqrt(V30 - 29.5 * 0.44704)) / 10, A15 = C30 * Math.sqrt(V30 - V15);
+const offDrag = (v) => 1.5 + 0.35 * Math.max(0, v - V30);   // rolling on grass: about 0.15 g, and much more above 30 mph
 export const CARS = [
   { id: 'hatch', name: 'Courier Hatch', blurb: 'Nimble and forgiving. Fits down every alley.', unlock: 0, top: 46, accel: 13, grip: 9.5, mass: 1.0, color: 0xe8552c, len: 3.9, wid: 1.8, hgt: 1.45, shape: 'hatch', timeBonus: 0 },
   { id: 'van', name: 'Cascade Van', blurb: 'Slow, steady, and customers give it 20% more time.', unlock: 12000, top: 40, accel: 10.5, grip: 8.0, mass: 1.5, color: 0xf2f0ea, len: 4.9, wid: 2.0, hgt: 2.1, shape: 'van', timeBonus: 0.2 },
@@ -44,7 +48,7 @@ export class Car {
     this.spec = spec; this.W = world;
     this.x = 0; this.z = 0; this.y = 0; this.yaw = 0; this.vx = 0; this.vz = 0; this.vy = 0; this.w = 0;
     this.steer = 0; this.grounded = true; this.air = 0; this.nitro = 100; this.boosting = false;
-    this.slip = 0; this.drift = 0; this.surface = 'road'; this.inWater = 0;
+    this.slip = 0; this.drift = 0; this.surface = 'road'; this.inWater = 0; this.offK = 0; this.offCap = V75;
     this.pitch = 0; this.roll = 0; this.bodyPitch = 0; this.bodyRoll = 0; this.lastAl = 0; this.lastAf = 0;
     this.events = [];
     this.wheelSpin = 0;
@@ -141,7 +145,7 @@ export class Car {
     const onDeck = sf.onRoad && sf.n && (sf.n.e.fl & 2) && Math.hypot(sf.n.px - x, sf.n.pz - z) < sf.n.e.w / 2 + 0.5 && !(lowRoad && Math.hypot(lowRoad.px - x, lowRoad.pz - z) < lowRoad.e.w / 2 + 0.5);   // a road under the deck wins
     const g = this.W.T.H(x, z), low = R.drawnY(x, z, g + 4, 0);   // a road on a low embankment counts; a deck high overhead does not
     const hint = onDeck ? R.edgeY(sf.n.e, sf.n.s) + 1 : Math.max(g, low === null ? g : low) + 0.5;
-    this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.y = this.wheels(hint); this.hPrev = null; this.yPrev = this.y; this.comp.fill(0); this.compV.fill(0); this.ax = this.ay = 0; this.pitch = this.pitchT; this.roll = this.rollT; this.grounded = true; this.air = 0; this.inWater = 0; }
+    this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vz = this.vy = this.w = 0; this.offK = 0; this.offCap = V75; this.y = this.wheels(hint); this.hPrev = null; this.yPrev = this.y; this.comp.fill(0); this.compV.fill(0); this.ax = this.ay = 0; this.pitch = this.pitchT; this.roll = this.rollT; this.grounded = true; this.air = 0; this.inWater = 0; }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwd() { return -(this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw)); }
   // forward push from the engine at speed v (m/s). Up to 55 mph each car pulls as its own curve gives; from 55 mph
@@ -165,8 +169,17 @@ export class Car {
     }
     return a * Math.max(0, Math.min(1, (V75 - v) / 1.5));          // and off the road nothing pushes past 75 either
   }
+  // the pull on grass and dirt: the car's own (a bit less on loose ground) up to 15 mph, fading into a pull that
+  // shrinks with the square root of the speed still to gain to 30, and none past 30; nitro gets there sooner, no faster.
+  // It includes what the ground and the air take, so on the level the speed changes by the pull alone.
+  driveOff(v, boost) {
+    if (v >= V30) return 0;
+    const S = this.spec, t = Math.max(0, Math.min(1, v / V15)), a0 = Math.max(A15, S.accel * 0.55), ease = 1 - t * t * (3 - 2 * t);
+    const a = v < V15 ? A15 + (a0 - A15) * ease : C30 * Math.sqrt(V30 - v);
+    return 0.0009 * v * v + offDrag(v) + a * (boost ? 1.55 : 1) + (boost ? 11 * ease : 0);   // nitro's kick at a standstill fades out by 15 mph
+  }
   // no car ever goes faster than 75 mph: downhill, in the air or knocked by a hit, the speed is held at 75
-  capSpeed() { const sp = Math.hypot(this.vx, this.vz); if (sp > V75) { const k = V75 / sp; this.vx *= k; this.vz *= k; } }
+  capSpeed() { const sp = Math.hypot(this.vx, this.vz), cap = Math.min(V75, this.offCap); if (sp > cap) { const k = cap / sp; this.vx *= k; this.vz *= k; } }
   step(dt, inp) {
     this.capSpeed();
     const S = this.spec; const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
@@ -174,6 +187,14 @@ export class Car {
     let vf = this.vx * fx + this.vz * fz, vl = this.vx * rx + this.vz * rz;
     const g = this.W.ground(this.x, this.z, this.y);
     const off = !g.onRoad; this.surface = g.water ? 'water' : off ? 'grass' : 'road';
+    // how far the car is really on grass or dirt: it builds over about 0.6 s, so brushing a shoulder or crossing a
+    // pavement or a driveway (paved) hardly counts, and it goes again quickly back on the road
+    const terrain = off && !g.water && !(this.W.SW && this.W.SW.near(this.x, this.z, 0.4));
+    this.offK = terrain ? Math.min(1, this.offK + dt / 0.6) : Math.max(0, this.offK - dt / 0.25);
+    // the most the car may do on the grass: whatever it came off the road with, coming down as the grass slows it, to
+    // 30 mph; downhill or bumped it can't go faster than that either
+    if (this.offK > 0.5) { const sp0 = Math.hypot(this.vx, this.vz); this.offCap = Math.max(V30, Math.min(this.offCap, sp0) - offDrag(Math.min(this.offCap, sp0)) * dt * this.offK); }
+    else this.offCap = V75;
     // steering input smoothing (with the lane help when no steering key is pressed)
     const steerIn = this.keySteering(dt, inp, vf);
     const [target, thrScale] = this.laneAssist(dt, inp, steerIn, vf, fx, fz, rx, rz, g.onRoad);
@@ -184,13 +205,13 @@ export class Car {
       let a = 0;
       if (inp.throttle > 0) {
         if (vf < -0.5) a += 22 * inp.throttle;
-        else a += this.drive(vf, off, g.water, boost) * inp.throttle * thrScale;
+        else { const aR = g.water ? this.drive(vf, true, true, boost) : this.drive(vf, false, false, boost), aT = g.water ? aR : this.driveOff(vf, boost); a += (aR + (aT - aR) * this.offK) * inp.throttle * thrScale; }
       }
       if (inp.brake > 0) {
         if (vf > 0.8) a -= 26 * inp.brake;
         else a -= 9 * inp.brake * Math.max(0, 1 - (-vf / 14) ** 2);
       }
-      a -= 0.0009 * vf * Math.abs(vf) + Math.sign(vf) * (off ? 2.4 : 0.35) + (g.water ? vf * 1.6 : 0);
+      a -= 0.0009 * vf * Math.abs(vf) + Math.sign(vf) * (g.water ? 2.4 : 0.35 + (offDrag(Math.abs(vf)) - 0.35) * this.offK) + (g.water ? vf * 1.6 : 0);
       if (inp.handbrake) a -= Math.sign(vf) * 4.5;
       if (this.assistInfo.slow > 0 && vf > 8 && !inp.brake) a -= this.assistInfo.slow;
       // the tyres' grip: what decides how hard they can brake, drive and turn

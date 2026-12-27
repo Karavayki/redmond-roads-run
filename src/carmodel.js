@@ -103,7 +103,7 @@ export function buildCarModel(spec, paint, P, opts = {}) {
   const plainAt = (z) => {
     const u = Math.abs(z) / L, end = Math.max(0, (u - 0.72) / 0.28);
     const hw = W * (1 - 0.06 * end * end);                                  // a little narrower into the nose and tail
-    return { hwB: hw, hwT: hw * sh.tumble, y0: base + 0.08 * end * end, y1: lineAt(top, z) };
+    return { hwB: hw, hwT: hw * sh.tumble, y0: base + 0.2 * end * end, y1: lineAt(top, z) };   // the nose and tail lift underneath, so the tyres show from behind
   };
   // the arches: over each axle the underside follows a circle round the wheel, so from the side the body has a
   // proper wheel opening with the tyre inside it
@@ -245,16 +245,16 @@ export function buildCarModel(spec, paint, P, opts = {}) {
   }
   add(onSkin(W * 0.8, 0.15, 0.05, 0, hy - 0.03, -1, 0.003), dark, 0, 0, 0);                              // grille
   for (let k = 0; k < 3; k++) add(onSkin(W * 0.74, 0.012, 0.006, 0, hy - 0.075 + k * 0.045, -1, 0.007), chrome, 0, 0, 0);
-  add(onSkin(W * 1.1, 0.09, 0.04, 0, base + 0.14, -1, 0.003), dark, 0, 0, 0);                              // lower intake
-  add(skinLip(base + 0.05, -1, 0.92, 0.02, 0.12, 0.025), trim, 0, 0, 0);                                     // splitter lip, following the nose
+  add(onSkin(W * 1.1, 0.09, 0.04, 0, base + 0.2, -1, 0.003), dark, 0, 0, 0);                              // lower intake
+  add(skinLip(base + 0.11, -1, 0.92, 0.02, 0.12, 0.025), trim, 0, 0, 0);                                     // splitter lip, following the nose
   const plateMat = new THREE.MeshStandardMaterial({ color: 0xece9e0, roughness: 0.6 });
-  add(onSkin(0.5, 0.145, 0.02, 0, base + 0.2, -1, 0.005), dark, 0, 0, 0);    // plates sit in a dark frame, so they show on a white body too
-  add(onSkin(0.46, 0.11, 0.015, 0, base + 0.2, -1, 0.008), plateMat, 0, 0, 0);   // in the bumper, over the intake
+  add(onSkin(0.5, 0.145, 0.02, 0, base + 0.27, -1, 0.005), dark, 0, 0, 0);    // plates sit in a dark frame, so they show on a white body too
+  add(onSkin(0.46, 0.11, 0.015, 0, base + 0.27, -1, 0.008), plateMat, 0, 0, 0);   // in the bumper, over the intake
   // rear: light bar, plate, diffuser, exhaust tips
   add(onSkin(W * 0.62, 0.035, 0.015, 0, ty + 0.02, 1, 0.005), tailMat, 0, 0, 0);
-  add(onSkin(0.5, 0.145, 0.02, 0, base + 0.25, 1, 0.004), dark, 0, 0, 0);
-  add(onSkin(0.46, 0.11, 0.015, 0, base + 0.25, 1, 0.007), plateMat, 0, 0, 0);
-  add(skinLip(base + 0.13, 1, 0.8, 0.015, 0.16, 0.07), dark, 0, 0, 0);                                       // diffuser, following the tail
+  add(onSkin(0.5, 0.145, 0.02, 0, base + 0.3, 1, 0.004), dark, 0, 0, 0);
+  add(onSkin(0.46, 0.11, 0.015, 0, base + 0.3, 1, 0.007), plateMat, 0, 0, 0);
+  add(skinLip(base + 0.19, 1, 0.8, 0.015, 0.16, 0.07), dark, 0, 0, 0);                                       // diffuser, following the tail
   // tail pipes tucked up under the bumper: the centre just above the body's lowest edge there, so only the lower half
   // shows below it, with a dark bore (an open chrome tube seen end-on read as a white blob hanging under the car)
   // in dark brushed steel: polished chrome mirrored the bright sky and read as a white mark under the bumper

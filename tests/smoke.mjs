@@ -256,6 +256,38 @@ check(Math.abs(ai.air1.pitch) < 0.05 && Math.abs(ai.air1.roll) < 0.05 && ai.air0
 check(ai.stuck1.back && ai.stuck1.onRoad && ai.stuck1.moved > 5 && !ai.stuck0.back, 'a car pinned with the throttle down goes back to a recent spot on the road', JSON.stringify([ai.stuck1, ai.stuck0]));
 
 // car-to-car contacts: oriented boxes pushed fully apart on every physics step
+// buildings, map-wide, as drawn: clear of the ground near the car (raised on plain foundations), every one roofed with
+// its roof facing up, walls ending on whole storeys, and next-door houses in different colours
+const BLD = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'buildingchecks.js'), 'utf8');
+const bl = await p.evaluate(`(${BLD.slice(BLD.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(bl.n > 40000 && bl.floorUnder === 0 && bl.windowsUnder === 0 && bl.roofUnder === 0, 'no building has the ground as drawn above its floor, over a window row or over its roof', JSON.stringify({ n: bl.n, f: bl.floorUnder, w: bl.windowsUnder, r: bl.roofUnder, worst: bl.worstUnder, ex: bl.ex.floor }));
+check(bl.noRoof === 0 && !bl.roofFacesDown, 'every building has a roof, and every roof face faces up', JSON.stringify({ none: bl.noRoof, down: bl.roofFacesDown || 0, ex: bl.ex.roof }));
+check(!bl.roofGap && !bl.openEaves, 'every roof sits on its walls: no gap under it, and pitched roofs closed under the eaves', JSON.stringify({ gap: bl.roofGap || 0, open: bl.openEaves || 0, ex: [bl.ex.gap, bl.ex.eaves] }));
+check(bl.windowed > 30000 && bl.cutRow === 0, 'walls end on whole storeys: no window row cut short at the top', JSON.stringify({ windowed: bl.windowed, cut: bl.cutRow, ex: bl.ex.cut }));
+check(bl.housePairs > 1000 && bl.sameColour < bl.housePairs * 0.01, 'next-door houses differ in colour', JSON.stringify({ pairs: bl.housePairs, same: bl.sameColour }));
+check(bl.maxSat > 0 && bl.maxSat <= 0.17, 'house colours stay subdued (no wall stronger than a soft tint)', JSON.stringify({ maxSat: bl.maxSat }));
+// the wall shader builds (a slip in it hides every building) and the car presses the grass flat where it stands
+const wsh = await ev(() => { const r = window.__rr; r.render(0.05); const gl = r.renderer.getContext(), m = r.world.mats.building, pr = r.renderer.properties.get(m), gp = r.renderer.properties.get(r.grass.mesh.material);
+  return { built: !!(pr.currentProgram && gl.getProgramParameter(pr.currentProgram.program, gl.LINK_STATUS)), carX: gp.uniforms && gp.uniforms.uCarX ? Math.abs(gp.uniforms.uCarX.value - r.car.x) < 1 : null }; });
+check(wsh.built && wsh.carX !== false, 'the building wall shader builds, and the grass knows where the car stands', JSON.stringify(wsh));
+const TAIL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'tailcheck.js'), 'utf8');
+const tl = await p.evaluate(`(${TAIL.slice(TAIL.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(Object.values(tl).length === 5 && Object.values(tl).every(([s, n]) => s >= 4 && n === 6), 'from the chase camera the rear tyres show below the tail on every car', JSON.stringify(tl));
+// "glass walls": long off-road drives on Low and High; whatever stops the car is drawn right there
+const ORW = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'offroadwalls.js'), 'utf8');
+for (const q of ['low', 'high']) {
+  await p.evaluate((qq) => window.__rr.applyQuality(qq), q);
+  const ow = await p.evaluate(`(${ORW.slice(ORW.indexOf('(async')).trim().replace(/;$/, '')})()`);
+  check(ow.routes >= 30 && ow.hits > 100 && ow.ghostCount === 0, `off the road on ${q}, nothing stops the car where nothing is drawn`, JSON.stringify(ow));
+}
+await p.evaluate(() => window.__rr.applyQuality('auto'));
+// off the road: 30 mph at most on grass, about 10 s from 15 to 30, a smooth slowdown from 60 to 25 when coasting off
+// the road, nitro and slopes held to 30, and a moment on the verge costing little
+const ORS = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'offroadspeed.js'), 'utf8');
+const os2 = await p.evaluate(`(${ORS.slice(ORS.indexOf('(async')).trim().replace(/;$/, '')})()`);
+check(os2.t15to30.every((t) => t > 7 && t < 13) && os2.topHeld <= 30.05 && os2.topHeld > 29.4 && os2.topNitro <= 30.05 && os2.throttleFrom60 <= 30.05 && os2.throttleFrom60 > 28, 'on grass the car tops out at 30 mph (nitro too), taking about 10 s from 15 to 30', JSON.stringify(os2));
+check(os2.t60to25 > 3.5 && os2.t60to25 < 7.5 && os2.maxDecelG < 0.7 && os2.maxStepChange < 0.5 && os2.coastAfter4s < 24 && os2.coastAfter4s > 5, 'coasting off the road at 60 mph slows smoothly to 25 in a few seconds, then more gently', JSON.stringify(os2));
+check(os2.brushLoss < 2 && os2.realRoutes >= 20 && os2.realWorstMph <= 30.3 && os2.road0to60 < 4, 'a moment on the verge costs under 2 mph; on real grass, downhill or with nitro, never over 30', JSON.stringify(os2));
 const COL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'collisionchecks.js'), 'utf8');
 const co = await p.evaluate(`(${COL.slice(COL.indexOf('(async')).trim().replace(/;$/, '')})()`);
 check(co.worst <= 0.05 && co.cases.every((x) => x.hit > 0 || x.mph <= 10), 'head-on, rear-end, side and glancing hits from 10 to 90 mph: the cars never overlap by more than 5 cm', `worst ${(co.worst * 100).toFixed(1)} cm; ${co.cases.filter((x) => x.depth > 0.05).map((x) => x.k + ' ' + x.mph).join(', ') || 'none over'}`);

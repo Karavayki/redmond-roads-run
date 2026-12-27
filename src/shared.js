@@ -15,6 +15,7 @@ export const U = {
   uRain: { value: 0 },                                 // how hard it is raining
   uCloud: { value: 0 },                                // how overcast the sky is
   uFlash: { value: 0 },                                // a lightning flash
+  uCarX: { value: 0 }, uCarZ: { value: -1e6 },          // where the player's car stands (grass under it lies flat)
 };
 // the street lamps nearest the camera (x, y, z of the head, w = 1 when in use), for their mirror images in wet roads
 export const LAMPS = { value: Array.from({ length: 16 }, () => new THREE.Vector4(0, -1e4, 0, 0)) };
