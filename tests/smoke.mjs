@@ -27,15 +27,17 @@ p.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', 'localho
 let failed = 0;
 // privacy: the shipped place data names no private person and holds no house numbers
 {
-  const P = JSON.parse(fs.readFileSync(path.join(root, 'data/places.json'), 'utf8'));
+  const P0 = JSON.parse(fs.readFileSync(path.join(root, 'data/places.json'), 'utf8')), S = JSON.parse(fs.readFileSync(path.join(root, 'data/signs.json'), 'utf8'));
+  const P = Object.assign({}, P0, { places: [...P0.places, ...S] });   // the places, and the businesses that carry storefront signs
   const cred = /(^|[\s,.(])(MD|M\.D|DDS|DMD|DO|DC|ND|NP|PA-C|RN|ARNP|LMHC|LMFT|LICSW|LMT|LAc|PhD|PsyD|CPA|CFP|Esq|Mr|Mrs|Ms|Dr|Realtor)\.?([\s,.)]|$)/;
   const badNames = P.places.filter((p) => cred.test(p[0])).map((p) => p[0]);
   const streets = new Set(JSON.parse(fs.readFileSync(path.join(root, 'data/meta.json'), 'utf8')).roadNames);
   const numbered = (P.homes || []).filter((h) => !streets.has(h[0]));   // a home is labelled with a street name and nothing else
-  // the public category lists are the bake's own (tools/bake.py FOOD_CATS and DEST_CATS): every shipped place must be on one
-  const bakeSrc = fs.readFileSync(path.join(root, '..', 'tools', 'bake.py'), 'utf8');
+  // the public category lists are the bake's own (tools/placerules.py FOOD_CATS and DEST_CATS, and the storefront
+  // categories signs may also carry, tools/signbake.py EXTRA): every shipped place must be on one
+  const bakeSrc = fs.readFileSync(path.join(root, '..', 'tools', 'placerules.py'), 'utf8') + fs.readFileSync(path.join(root, '..', 'tools', 'signbake.py'), 'utf8');
   const catSet = (name) => { const m = bakeSrc.match(new RegExp(name + '\\s*=\\s*\\{([^}]*)\\}')); return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : []; };
-  const allowed = new Set([...catSet('FOOD_CATS'), ...catSet('DEST_CATS'), 'building']);   // 'building': named buildings, added on their own
+  const allowed = new Set([...catSet('FOOD_CATS'), ...catSet('DEST_CATS'), ...catSet('EXTRA'), 'building']);   // 'building': named buildings, added on their own
   const offList = P.places.filter((p) => !allowed.has(p[1])).map((p) => p[1]);
   const health = P.places.filter((p) => /health|clinic|medical|dental|therap|counsel|chiropract|massage|real_estate|attorney|legal|personal|beauty|home_service|professional_service|financial_service/.test(p[1]));
   console.log((badNames.length ? 'FAIL ' : 'ok   ') + 'no place name carries a personal title or credential' + (badNames.length ? `  (${badNames.slice(0, 3).join(', ')})` : ''));

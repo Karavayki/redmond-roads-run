@@ -1,5 +1,5 @@
 // Loads and parses the baked files in web/data. Everything here came from Overture Maps (terrain: USGS 3DEP lidar).
-const FILES = ['meta.json', 'terrain.bin', 'roads.bin', 'buildings.bin', 'water.bin', 'trees.bin', 'treemask.bin', 'props.bin', 'sidewalks.bin', 'places.json'];
+const FILES = ['meta.json', 'terrain.bin', 'roads.bin', 'buildings.bin', 'water.bin', 'trees.bin', 'treemask.bin', 'props.bin', 'sidewalks.bin', 'places.json', 'signs.json'];
 
 async function inflate(buf) {
   const ds = new DecompressionStream('deflate');
@@ -97,6 +97,7 @@ export async function loadAll(base, onProgress) {
     D.sidewalks = list; D.sidewalkKinds = kinds;
   }
   D.places = JSON.parse(new TextDecoder().decode(raw['places.json']));
+  D.signs = JSON.parse(new TextDecoder().decode(raw['signs.json']));   // businesses at their own spot, for storefront signs
   onProgress && onProgress(1);
   return D;
 }
