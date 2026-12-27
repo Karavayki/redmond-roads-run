@@ -1,0 +1,80 @@
+import * as THREE from 'three';
+import { patch } from './shared.js';
+
+// The Lite level, for a browser drawing without a graphics chip. There the processor works out every pixel, and
+// the game's usual surfaces (asphalt grain, puddles and reflections, lit windows, grass detail, a painted sky) cost
+// most of the frame. Lite swaps each surface for a plain one: the same colours and the same road markings, flat
+// lighting, a plain sky colour behind the haze. The shapes stay the same, so nothing has to be rebuilt.
+
+// asphalt with its markings and nothing else (the same per-road values the full road surface reads)
+function liteRoad() {
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -20 });
+  return patch(m, {
+    vert: 'attribute vec4 aInfo; attribute vec4 aEdge; attribute vec4 aEnds; varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv; varying vec4 vEnds;',
+    vertMain: 'vInfo = aInfo; vEdge = aEdge; vRUv = uv; vEnds = aEnds;',
+    frag: 'varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv; varying vec4 vEnds;\nfloat lband(float x, float c, float w){ return step(abs(x - c), w * 0.5); }',
+    colorFrag: /* glsl */`
+      float de = vInfo.y, w = vInfo.z, mk = vInfo.w, mode = mod(mk, 8.0), lanes = floor(mk / 8.0 + 0.01);
+      float cL = vEdge.x, cR = vEdge.y, gL = vEdge.z, gR = vEdge.w, across = vRUv.y, along = vRUv.x;
+      float fl = along + vEnds.x <= vEnds.y - along ? vEnds.z : vEnds.w, op = step(1.5, fl), cw = mod(fl, 2.0);
+      float opening = op * (1.0 - step(w * 0.55 + 6.0, de));
+      float fade = cw > 0.5 ? step(w * 0.55 + 4.75, de) : step(w * 0.55 + 1.5, de);
+      vec3 col = vec3(0.075, 0.078, 0.085), white = vec3(0.8), yellow = vec3(0.85, 0.62, 0.1);
+      float dash = step(0.55, fract(along / 12.0));
+      if (mode > 0.5 && mode < 1.5) { col = mix(col, white, (lband(across, -cL + 0.45, 0.15) + lband(across, cR - 0.45, 0.15)) * fade); col = mix(col, yellow, lband(abs(across), 0.17, 0.11) * fade); }
+      else if (mode > 1.5 && mode < 2.5) col = mix(col, yellow, lband(across, 0.0, 0.12) * step(0.5, fract(along / 9.0)) * fade);
+      else if (mode > 2.5 && mode < 3.5) { col = mix(col, yellow, lband(across, -cL + 0.35, 0.14) * fade); col = mix(col, white, lband(across, cR - 0.4, 0.15) * fade);
+        float lw = (cL + cR) / max(1.0, lanes); for (int i = 1; i < 4; i++) { if (float(i) < lanes) col = mix(col, white, lband(across, -cL + lw * float(i), 0.13) * dash * fade); } }
+      float med = gL - cL;
+      if (across < -cL - 0.02 && med > 1.0 && opening < 0.5) col = vec3(0.17, 0.17, 0.16);
+      if (across > cR + 0.02 && gR - cR > 1.0 && opening < 0.5) col = vec3(0.17, 0.17, 0.16);
+      float xL = opening > 0.5 && med > 0.3 ? -gL : -cL + 0.25, xR = opening > 0.5 && gR - cR > 0.3 ? gR : cR - 0.25;
+      if (cw > 0.5 && de < w * 0.55 + 4.0 && de > w * 0.55 + 1.0 && across > xL && across < xR) col = mix(col, vec3(0.8), step(0.5, fract((across + cL) / 1.2)) * 0.85);
+      diffuseColor.rgb = col;`,
+  });
+}
+// the ground's colours from the land map (parks, woods, lawns, fields), with no grain
+function liteGround(landTex) {
+  return patch(new THREE.MeshLambertMaterial({ color: 0xffffff }), {
+    uniforms: { uLand: { value: landTex } },
+    colorFrag: 'diffuseColor.rgb = pow(texture2D(uLand, (vWP.xz - uExtent.xy) / uExtent.zw).rgb, vec3(2.2));',
+  });
+}
+
+export class Lite {
+  constructor(world, landTex) {
+    const m = world.mats, poly = (c, f, u) => new THREE.MeshLambertMaterial({ color: c, polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: u });
+    this.fixed = new Map([
+      [m.ground, liteGround(landTex)], [m.road, liteRoad()], [m.junction, poly(0x15161a, -2, -16)], [m.sidewalk, poly(0xb9b6ad, -2, -16)],
+      [m.building, new THREE.MeshLambertMaterial({ vertexColors: true })], [m.water, new THREE.MeshLambertMaterial({ color: 0x2c5a78 })],
+    ]);
+    this.cache = new Map(); this.on = false;
+  }
+  // the plain stand-in for a material (made once and kept)
+  of(mat) {
+    let l = this.fixed.get(mat) || this.cache.get(mat); if (l !== undefined) return l;
+    // already cheap: plain, flat or flat-lit surfaces stay as they are (the lit ones such as trees and grass carry their
+    // own shape tweaks, which a copy would lose: a tree card would draw its whole picture sheet as a dark slab)
+    if (mat.isMeshBasicMaterial || mat.isMeshLambertMaterial || mat.isPointsMaterial || mat.isLineBasicMaterial || mat.isSpriteMaterial) l = mat;
+    else if (mat.isShaderMaterial) l = mat.userData.liteKeep ? mat : null;   // a painted effect with no plain form: left out, but the route line stays
+    else {
+      const lc = mat.userData.liteColor;
+      l = new THREE.MeshLambertMaterial({ color: lc !== undefined ? lc : mat.color ? mat.color.clone() : 0xffffff, map: mat.map || null, vertexColors: !!mat.vertexColors, transparent: !!mat.transparent, opacity: mat.opacity,
+        alphaTest: mat.alphaTest || 0, side: mat.side, depthWrite: mat.depthWrite, polygonOffset: mat.polygonOffset, polygonOffsetFactor: mat.polygonOffsetFactor, polygonOffsetUnits: mat.polygonOffsetUnits });
+      if (mat.emissive) { l.emissive.copy(mat.emissive); l.emissiveIntensity = mat.emissiveIntensity ?? 1; }
+    }
+    this.cache.set(mat, l); return l;
+  }
+  // put every surface in the scene on its plain or full form (called each frame; only new pieces are changed)
+  apply(scene, on) {
+    if (!on && !this.on) return; this.on = on;
+    scene.traverse((o) => {
+      if (!o.isMesh || o.userData.liteKeep || Array.isArray(o.material)) return;
+      if (on) {
+        if (o.userData.full !== undefined) return;
+        const l = this.of(o.material); o.userData.full = o.material; o.userData.fullVis = o.visible;
+        if (l === null) o.visible = false; else o.material = l;
+      } else if (o.userData.full !== undefined) { o.material = o.userData.full; o.visible = o.userData.fullVis; delete o.userData.full; delete o.userData.fullVis; }
+    });
+  }
+}

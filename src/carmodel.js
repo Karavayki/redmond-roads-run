@@ -81,6 +81,7 @@ export function buildCarModel(spec, paint, P, opts = {}) {
   const lift = 0.14, W = spec.wid / 2, L = spec.len / 2;
   const bodyMat = new THREE.MeshPhysicalMaterial({ color: paint ?? spec.color, roughness: 0.32, metalness: 0.4, clearcoat: 1, clearcoatRoughness: 0.06 });
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1218, roughness: 0.04, metalness: 0.6, clearcoat: 1, clearcoatRoughness: 0.02 });
+  glass.userData.liteColor = 0x4a5764;   // the plain level has no reflections, so it shows glass as a mid blue-grey that the sky lights from above, not black
   const dark = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.75, metalness: 0.1 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.45, metalness: 0.35 });
   const chrome = new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.12, metalness: 1.0 });

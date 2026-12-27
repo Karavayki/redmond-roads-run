@@ -63,7 +63,7 @@ export class Game {
     this.routeMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uT: { value: 0 }, uCol: { value: new THREE.Color(0x40ff90) } },
       vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'uniform float uT; uniform vec3 uCol; varying vec2 vU; void main(){ float x = abs(vU.y - 0.5) * 2.0; float ch = fract(vU.x * 0.16 - uT * 1.4 - x * 0.35); float a = smoothstep(0.55, 0.7, ch) * (1.0 - smoothstep(0.85, 1.0, ch)); float edge = smoothstep(1.0, 0.7, x); float fade = smoothstep(0.0, 12.0, vU.x) * (1.0 - smoothstep(260.0, 380.0, vU.x)); gl_FragColor = vec4(uCol * (0.25 + a * 1.4), (0.18 + a * 0.75) * edge * fade); }' });
-    this.routeMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.routeMat); this.routeMesh.frustumCulled = false; this.routeMesh.renderOrder = 2; this.scene.add(this.routeMesh);
+    this.routeMat.userData.liteKeep = true; this.routeMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.routeMat); this.routeMesh.frustumCulled = false; this.routeMesh.renderOrder = 2; this.scene.add(this.routeMesh);
     // coffee cups
     const cup = new THREE.CylinderGeometry(0.55, 0.4, 1.2, 12); const lid = new THREE.CylinderGeometry(0.6, 0.6, 0.15, 12).translate(0, 0.65, 0);
     this.cupMesh = new THREE.InstancedMesh(cup, new THREE.MeshStandardMaterial({ color: 0xf4efe6, emissive: 0xffb050, emissiveIntensity: 0.5, roughness: 0.6 }), 60);

@@ -43,7 +43,11 @@ export class AutoQuality {
 
 // The level to start on: the guess from the graphics card's name, but Low after the graphics card has dropped out
 // more than once in this browser session (a machine that loses its GPU under load should start light).
-export function startLevel(guess, lost) { return lost >= 2 ? 'low' : lost === 1 && guess === 'high' ? 'med' : guess; }
+export function startLevel(guess, lost) { return guess === 'lite' ? 'lite' : lost >= 2 ? 'low' : lost === 1 && guess === 'high' ? 'med' : guess; }
+// After a short timed test of drawing the scene: start on Lite when a frame takes longer than this many milliseconds
+// (the name of the graphics chip does not always say that the browser is drawing in software)
+export const LITE_MS = 45;
+export function benchLevel(level, ms) { return ms > LITE_MS && level !== 'lite' ? 'lite' : level; }
 // How many times the graphics card has dropped out in this browser session (kept across the reload that follows).
 export function lostCount(add = 0) {
   try { const n = (+sessionStorage.getItem('rrr.lost') || 0) + add; if (add) sessionStorage.setItem('rrr.lost', String(n)); return n; } catch (e) { return add; }

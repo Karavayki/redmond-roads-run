@@ -14,20 +14,24 @@ import { U } from './shared.js';
 import { Grass } from './grass.js';
 import { PROP_INFO } from './props.js';
 import { store } from './store.js';
-import { AutoQuality, startLevel, lostCount } from './autoquality.js';
+import { AutoQuality, startLevel, lostCount, benchLevel } from './autoquality.js';
+import { Lite } from './lite.js';
 
 const $ = (s) => document.querySelector(s);
 const QUALITY = {
   high: { pr: Math.min(devicePixelRatio, 1.5), shadow: 2048, view: 2600, treeNear: 520, density: 1, traffic: 34, fog: 0.00036 },
   med: { pr: 1, shadow: 1024, view: 1800, treeNear: 360, density: 0.75, traffic: 24, fog: 0.00048 },
   low: { pr: 0.7, shadow: 0, view: 1150, treeNear: 220, density: 0.45, traffic: 14, fog: 0.0007 },
+  // for a browser drawing without a graphics chip: a small picture (at most 960 x 540, stretched to the window), a
+  // short view into thicker haze, sparse trees, no grass, few cars
+  lite: { pr: 0.5, shadow: 0, view: 700, treeNear: 220, density: 0.25, traffic: 8, fog: 0.0012, maxPx: 960 * 540, ground: 320 },
 };
 
 function guessQuality() {
   try {
     const c = document.createElement('canvas'); const gl = c.getContext('webgl2') || c.getContext('webgl'); const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
     const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
-    if (/swiftshader|llvmpipe|software/i.test(r)) return 'low';
+    if (/swiftshader|llvmpipe|software/i.test(r)) return 'lite';
     if (/RTX|Radeon RX|Arc A|Apple M[2-9]/i.test(r)) return 'high';
     if (/intel|mali|adreno|powervr|apple gpu/i.test(r) || (navigator.hardwareConcurrency || 4) <= 4 || /Mobi/.test(navigator.userAgent)) return 'med';
     return 'high';
@@ -46,9 +50,9 @@ async function boot() {
   landTex.colorSpace = THREE.NoColorSpace; landTex.anisotropy = 4; landTex.minFilter = THREE.LinearMipmapLinearFilter;
 
   let qName = store.get('rrr.quality', 'auto');
-  const startName = startLevel(guessQuality(), lostCount());
+  let startName = startLevel(guessQuality(), lostCount());
   let q = QUALITY[qName === 'auto' ? startName : qName];
-  const renderer = new THREE.WebGLRenderer({ antialias: q !== QUALITY.low, powerPreference: 'high-performance' }); let fitRes = null;
+  const renderer = new THREE.WebGLRenderer({ antialias: q !== QUALITY.low && q !== QUALITY.lite, powerPreference: 'high-performance' }); let fitRes = null;
   renderer.setPixelRatio(q.pr); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -67,6 +71,9 @@ async function boot() {
 
   const world = new World(D, scene, landTex);
   const grass = new Grass(scene, world, landTex.image);   // tufts near the camera
+  const lite = new Lite(world, landTex);
+  // on Lite every surface is drawn in its plain form, with the haze colour as the sky
+  const liteFrame = () => { const on = q === QUALITY.lite; lite.apply(scene, on); if (on) scene.background = scene.fog.color; else if (scene.background === scene.fog.color) scene.background = null; };
   world.kit.setA2C(!!renderer.getContext().getContextAttributes().antialias);   // clean alpha edges on foliage where MSAA is on
   world.kit.bakeImpostors(renderer);
   const sky = new Sky(scene, renderer);
@@ -246,15 +253,15 @@ async function boot() {
   // stretched to the window; the text and the map on top stay sharp at the screen's own resolution
   const RES = { auto: [1920 * 1080, 'Auto (up to 1080p)'], 720: [1280 * 720, '720p'], 1080: [1920 * 1080, '1080p'], 1440: [2560 * 1440, '1440p'], full: [Infinity, 'Full'] };
   let resName = RES[store.get('rrr.res', 'auto')] ? store.get('rrr.res', 'auto') : 'auto';
-  const capPr = (pr) => Math.min(pr, Math.sqrt(RES[resName][0] / (innerWidth * innerHeight)));
+  const capPr = (pr) => Math.min(pr, Math.sqrt(Math.min(RES[resName][0], q.maxPx || Infinity) / (innerWidth * innerHeight)));
   fitRes = () => { renderer.setPixelRatio(capPr(q.pr * pxScale)); renderer.setSize(innerWidth, innerHeight); };
   const setLevel = (lv, scale = 1) => {
     q = lv; pxScale = scale;
     fitRes(); sky.setShadowSize(q.shadow);
-    world.viewDist = q.view; world.treeNear = q.treeNear; const td = q === QUALITY.low ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
+    world.viewDist = q.view; world.treeNear = q.treeNear; world.groundNear = q.ground || 1100; const plain = q === QUALITY.low || q === QUALITY.lite, td = plain ? 1 : 0; if (world.treeDensity !== q.density || world.treeDetail !== td) { world.treeDensity = q.density; world.treeDetail = td; for (const c of world.chunks) c.treeLod = -1; }
     traffic.max = q.traffic; camera.far = q.view * 2.5 + 3000; camera.updateProjectionMatrix();
-    U.uSkyAmt.value = U.uBumpAmt.value = q === QUALITY.low ? 0 : 1;   // Low keeps the plain light and flat surfaces
-    grass.on = q !== QUALITY.low; grass.density = q === QUALITY.med ? 0.55 : 1;
+    U.uSkyAmt.value = U.uBumpAmt.value = plain ? 0 : 1;   // Low and Lite keep the plain light and flat surfaces
+    grass.on = !plain; grass.density = q === QUALITY.med ? 0.55 : 1;
   };
   const applyQuality = (name) => {
     qName = name; store.set('rrr.quality', name); setLevel(QUALITY[name === 'auto' ? startName : name]);
@@ -262,7 +269,7 @@ async function boot() {
     $('#qbtn').textContent = `Graphics: ${name === 'auto' ? 'Auto' : name[0].toUpperCase() + name.slice(1)}`;
   };
   // automatic graphics: sharpness first, then whole levels, back up when there is room (see autoquality.js)
-  const LV = ['low', 'med', 'high'], NICE = { low: 'Low', med: 'Medium', high: 'High' };
+  const LV = ['lite', 'low', 'med', 'high'], NICE = { lite: 'Lite', low: 'Low', med: 'Medium', high: 'High' };
   const aq = new AutoQuality(LV, startName, (name, scale) => setLevel(QUALITY[name], scale));
   applyQuality(qName);
 
@@ -287,7 +294,7 @@ async function boot() {
   $('#paints').onclick = (e) => { const p = e.target.dataset.p; if (!p) return; save.paint = +p; makeCar(); placeShowcase(); refreshMenu(); game.persist(); };
   const showRes = () => { $('#resbtn').textContent = `Resolution: ${RES[resName][1]}`; };
   $('#resbtn').onclick = () => { const order = ['auto', '720', '1080', '1440', 'full']; resName = order[(order.indexOf(resName) + 1) % order.length]; store.set('rrr.res', resName); fitRes(); showRes(); }; showRes();
-  $('#qbtn').onclick = () => { const order = ['auto', 'high', 'med', 'low']; applyQuality(order[(order.indexOf(qName) + 1) % 4]); };
+  $('#qbtn').onclick = () => { const order = ['auto', 'high', 'med', 'low', 'lite']; applyQuality(order[(order.indexOf(qName) + 1) % order.length]); };
   $('#sbtn').onclick = () => { audio.setMuted(!audio.muted); $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on'; };
   $('#sbtn').textContent = audio.muted ? 'Sound: off' : 'Sound: on';
   $('#ubtn').onclick = () => { hud.units = hud.units === 'mph' ? 'km/h' : 'mph'; store.set('rrr.units', hud.units); $('#ubtn').textContent = `Units: ${hud.units}`; };
@@ -321,6 +328,7 @@ async function boot() {
     const take = (m) => { if (m && m.isMaterial) mats.add(m); else if (Array.isArray(m)) m.forEach(take); };
     scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } take(o.material); });
     for (const src of [world.mats, world.kit, world.props, world.trees, game.beaconMat, game.icon]) if (src) for (const v of Object.values(src)) take(v);
+    if (q === QUALITY.lite) { liteFrame(); for (const m of [...mats]) { const l = lite.of(m); if (l) mats.add(l); } }   // the plain forms Lite draws instead
     take(flame.material); for (const fog of [true, false]) { take(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, fog })); take(new THREE.MeshBasicMaterial({ color: 0xffffff, fog })); }   // as beacon rings (made with each order) and plain shapes are drawn
     for (const m of mats) {
       if (m.isSpriteMaterial) { g.add(new THREE.Sprite(m)); continue; }
@@ -432,7 +440,7 @@ async function boot() {
     env();
     world.update(camera.position.x, camera.position.z, 5);
     grass.update(camera.position.x, camera.position.z);
-    renderer.render(scene, camera);
+    liteFrame(); renderer.render(scene, camera);
     input.endFrame();
     if (qName === 'auto') {
       const step = aq.tick(rawDt, state === 'play' && !document.hidden, now / 1000);
@@ -443,13 +451,23 @@ async function boot() {
   }
   let rnT = 0, rn = '';
   function roadName() { if ((rnT -= 1) > 0) return rn; rnT = 10; const n = world.R.nearest(car.x, car.z, 14); rn = n ? world.R.name(n.e) : ''; return rn; }
+  // a short timed test on Auto: draw the scene a few times at the starting level, waiting for each picture to be
+  // finished; if a frame takes too long the browser is drawing without real help from a graphics chip, so start on
+  // Lite whatever the chip's name says
+  let benchMs = 0;
+  if (qName === 'auto') {
+    const gl = renderer.getContext(), px = new Uint8Array(4); liteFrame(); renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const t0 = performance.now(); for (let i = 0; i < 4; i++) { renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    benchMs = (performance.now() - t0) / 4; const lv = benchLevel(startName, benchMs);
+    if (lv !== startName) { startName = lv; applyQuality('auto'); }
+  }
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, glName, softGL, builtInGL, showGpu, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { car.step(STEP, I); traffic.step(STEP, car); } const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
-    render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); renderer.render(scene, camera); } };
+    render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); liteFrame(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); liteFrame(); renderer.render(scene, camera); } };
 }
 
 boot().catch((e) => { console.error(e); const t = document.querySelector('#loadtxt'); if (t) t.textContent = 'Sorry, the game could not start: ' + e.message; });

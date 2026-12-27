@@ -88,7 +88,8 @@ export class World {
     // every ground triangle costs the processor there)
     const t0 = performance.now(), vd = this.viewDist, gn = this.groundNear || 1100, NEAR = Math.min(1100, gn);
     const ring = (d) => (d < gn ? 1 : d < gn * 2 ? 2 : d < gn * 3.3 ? 4 : 8);
-    const treeRing = (d) => (d < 210 ? Math.max(0, this.treeDetail) : d < this.treeNear ? 1 : d < vd * 0.8 + 260 ? 2 : 3);
+    const treeFar = this.treeFar || vd * 0.8 + 260;   // past this, no trees (Lite keeps them close: each tree batch is a piece to draw)
+    const treeRing = (d) => (d < 210 ? Math.max(0, this.treeDetail) : d < this.treeNear ? 1 : d < treeFar ? 2 : 3);
     const slack = (fn, d, cur) => { const a = fn(d - 60), b = fn(d + 60); return cur === a || cur === b ? cur : fn(d); };
     const jobs = this.jobs || (this.jobs = []); jobs.length = 0;
     for (const c of this.chunks) {
