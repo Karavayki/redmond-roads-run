@@ -590,19 +590,26 @@ async function boot() {
   // page stays responsive and the bar keeps moving (on a computer without a graphics chip each one takes a while)
   { liteFrame(); const reps = new Map();
     scene.traverseVisible((o) => { for (const m of [].concat(o.material || [])) { const key = m.uuid + (o.isInstancedMesh ? 'i' : o.isPoints ? 'p' : o.isSprite ? 's' : o.isLine ? 'l' : 'm'); if (!reps.has(key)) reps.set(key, o); } });
-    const list = [...reps.values()]; let t = 0;
-    for (let k = 0; k < list.length; k++) {
+    const list = [...reps.values()], progs = (o) => [].concat(o.material).map((m) => renderer.properties.get(m).currentProgram).filter(Boolean); let t = 0;
+    if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+      // the driver builds them beside the page: hand them all over, then wait a frame at a time until each is ready
+      for (const o of list) renderer.compile(o, camera, scene);
+      for (;;) { const ps = list.flatMap(progs), ready = ps.filter((pr) => pr.isReady()).length; loading.set('shaders', 0.6 * ready / Math.max(1, ps.length), `Preparing the graphics card: ${ready} of ${ps.length} drawing programs ready…`); if (ready >= ps.length) break; await nextFrame(); }
+    } else for (let k = 0; k < list.length; k++) {   // one at a time, between frames
       if (performance.now() - t > 40) { loading.set('shaders', 0.6 * k / list.length, `Preparing the graphics card: drawing program ${k + 1} of ${list.length}…`); await nextFrame(); t = performance.now(); }
       renderer.compile(list[k], camera, scene);
-      for (const m of [].concat(list[k].material)) { const pr = renderer.properties.get(m).currentProgram; if (pr) pr.getUniforms(); }   // waits for this program to be ready
+      for (const pr of progs(list[k])) pr.getUniforms();   // waits for this program to be ready
     } }
+  // the big pictures go to the graphics card one per frame (else all of them inside the first picture)
+  { const texs = new Set(); for (const u of Object.values(U)) if (u.value && u.value.isTexture) texs.add(u.value); scene.traverseVisible((o) => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'alphaMap', 'normalMap']) if (m[k] && m[k].isTexture) texs.add(m[k]); });
+    let i = 0; for (const tx of texs) { if (!tx.image) continue; loading.set('shaders', 0.6 + 0.05 * i++ / texs.size, 'Preparing the graphics card: sending the map pictures…'); renderer.initTexture(tx); await nextFrame(); } }
   loading.set('shaders', 0.6, 'Preparing the graphics card: the first picture…'); await nextFrame();
   { const gl = renderer.getContext(), px = new Uint8Array(4); renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
   if (qName === 'auto') {
     loading.set('shaders', 0.85, 'Checking how fast this computer draws…'); await nextFrame();
     const gl = renderer.getContext(), px = new Uint8Array(4);
-    const t0 = performance.now(); for (let i = 0; i < 4; i++) { renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
-    benchMs = (performance.now() - t0) / 4; const lv = benchLevel(startName, benchMs);
+    let sum = 0; for (let i = 0; i < 4; i++) { loading.set('shaders', 0.85 + 0.035 * i); await nextFrame(); const t0 = performance.now(); renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); sum += performance.now() - t0; }   // a frame between pictures, for the page
+    benchMs = sum / 4; const lv = benchLevel(startName, benchMs);
     if (lv !== startName) { startName = lv; applyQuality('auto'); }
   }
   const loadMs = loading.done();
