@@ -48,6 +48,9 @@ let failed = 0;
 }
 const check = (ok, what, extra = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + what + (extra ? `  (${extra})` : '')); if (!ok) failed++; };
 const ev = (fn, arg) => p.evaluate(fn, arg);
+// a check file from tests/ is one function expression, run in the game page: its source without the comment above it
+// and without a closing semicolon
+const pageFn = (src) => src.replace(/^(\s*\/\/[^\n]*\n)+/, '').trim().replace(/;$/, '');
 const shot = async (name) => { try { await ev(() => window.__rr.render(0.5)); await p.screenshot({ path: `smoke-shots/${name}.png`, timeout: 60000 }); } catch (e) { console.log(`note screenshot ${name} skipped (${e.name})`); } };
 
 // the loading screen, as the player sees it: each text it shows and the bar's width, read just before every frame is drawn
@@ -74,12 +77,12 @@ check(cover[1].covered <= cover[1].samples * 0.00001 && cover[1].samples > 1e7 &
 // roads as drawn: divided roads, overlaps, objects on roads, tyres on the surface, one-way traffic and routes
 await ev(async () => { await window.__rr.startRun('free'); });
 const RC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'roadchecks.js'), 'utf8');
-const rc = await p.evaluate(`(${RC.slice(RC.indexOf('(async')).trim().replace(/;$/, '')})({})`);
+const rc = await p.evaluate(`(${pageFn(RC)})({})`);
 check(rc.centreLinePairs === 0, 'no divided road is drawn as two side-by-side roads with centre lines', `${rc.centreLinePairs} pairs`);
 check(rc.overlap.inside <= 12, 'parallel roads do not overlap', `${rc.overlap.inside} of ${rc.overlap.samples} edge samples inside another road${rc.overlap.inside ? ', e.g. ' + JSON.stringify(rc.overlap.worst.slice(0, 2)) : ''}`);
 check(rc.onRoad.props === 0 && rc.onRoad.trees === 0, 'no lamp post, sign, hydrant, bench or tree trunk stands on a road or in a junction', `${rc.onRoad.propsChecked} props and ${rc.onRoad.treesChecked} trees checked; on a road: ${rc.onRoad.props} props, ${rc.onRoad.trees} trees`);
 const MK = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'markingchecks.js'), 'utf8');
-const mk = await p.evaluate(`(${MK.slice(MK.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const mk = await p.evaluate(`(${pageFn(MK)})()`);
 check(mk.crossings > 1000 && mk.half === 0 && mk.inJunction === 0 && mk.short === 0, 'pedestrian crossings run kerb to kerb, through the median opening on a divided road, clear of the junction', `${mk.crossings} crossings, ${mk.half} that would stop at a median, ${mk.inJunction} inside a junction, ${mk.short} on roads too short`);
 check(mk.openings > 100 && mk.closedAtStreet === 0 && mk.dividedCrossings > 20 && mk.unpaired <= Math.ceil(mk.dividedCrossings * 0.03), 'medians open wherever a street meets a divided road from across, and a crossing on one half has its partner on the other', `${mk.openings} openings, ${mk.closedAtStreet} streets blocked by a median; ${mk.dividedCrossings} crossings on divided roads, ${mk.unpaired} without a partner found`);
 check(mk.medianSpill < mk.medianPts * 0.01, 'the concrete of a median stays off the lanes of the carriageway beside it', `${mk.medianSpill} of ${mk.medianPts} median points spill onto lanes; ${mk.medianCuts} cut back to the real gap`);
@@ -219,7 +222,7 @@ await ev(() => { window.__rr.toMenu && window.__rr.toMenu(); });
 // bridges: decks never under the ground; a car can drive over every drivable bridge of 25 m or more and
 // under every bridge that crosses a road, without dropping through the deck or being lifted onto it
 const BC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'bridgechecks.js'), 'utf8');
-const bc = await p.evaluate(`(${BC.slice(BC.indexOf('(async')).trim().replace(/;$/, '')})({})`);
+const bc = await p.evaluate(`(${pageFn(BC)})({})`);
 check(bc.buried.pieces === 0 && bc.buried.samples > 500, 'no bridge deck lies under the ground', `${bc.buried.samples} deck samples; ${bc.buried.pieces} pieces under the ground${bc.buried.list.length ? ' ' + JSON.stringify(bc.buried.list.slice(0, 2)) : ''}`);
 check(bc.over.bridges >= 40 && bc.over.dropped === 0, 'a car drives over every drivable bridge without dropping through it', `${bc.over.bridges} bridges, ${bc.over.dropped} drops${bc.over.list.length ? ' ' + JSON.stringify(bc.over.list.slice(0, 2)) : ''}`);
 check(bc.under.crossings >= 20 && bc.under.lifted === 0, 'a car on a road under a bridge stays on that road', `${bc.under.crossings} crossings, ${bc.under.lifted} lifted onto the deck${bc.under.list.length ? ' ' + JSON.stringify(bc.under.list.slice(0, 2)) : ''}`);
@@ -240,7 +243,7 @@ check(wq.flows > 300 && wq.n > 100 && wq.under / wq.n > 0.85, 'rivers and creeks
 await p.evaluate(() => { const w = window.__rr.weather; if (w) { w.setMode('clear'); w.snap(); w.wet = 0; window.__rr.car.wet = 0; } });
 // steering help: lane keeping with no key pressed, recovery from off-line starts, progressive keys
 const AC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'assistchecks.js'), 'utf8');
-const ac = await p.evaluate(`(${AC.slice(AC.indexOf('(async')).trim().replace(/;$/, '')})({})`);
+const ac = await p.evaluate(`(${pageFn(AC)})({})`);
 const town = ac.keep.filter((k) => k[1] < 60), fast = ac.keep.filter((k) => k[1] >= 60);
 const badTown = town.filter((k) => k[3] !== 'kept' || k[2] > 1.8 || k[4] > 3);
 check(town.length >= 18 && badTown.length === 0, 'with no key pressed the car keeps its lane on curvy real roads at 25 and 45 mph', `${town.length} drives; worst ${Math.max(...town.map((k) => k[2]))} m off the lane centre${badTown.length ? '; ' + JSON.stringify(badTown) : ''}`);
@@ -271,7 +274,7 @@ check(su.sink < 0.05, 'through all of that the tyres never sink into the road', 
 
 // driving aids, each against the same drive with the aids off
 const AIDS = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'aidschecks.js'), 'utf8');
-const ai = await p.evaluate(`(${AIDS.slice(AIDS.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const ai = await p.evaluate(`(${pageFn(AIDS)})()`);
 check(ai.abs1.abs > 0 && ai.abs1.turned > ai.abs0.turned * 1.1, 'anti-lock brakes: braking hard while steering, the car still turns', `turned ${ai.abs1.turned} rad with, ${ai.abs0.turned} without`);
 check(ai.esc1.esc > 0 && ai.esc1.slip < ai.esc0.slip * 0.5, 'stability control: at full lock the tail does not swing out', `slide ${ai.esc1.slip} m/s with, ${ai.esc0.slip} without`);
 check(ai.tc1 && ai.tc1.tc > 0 && ai.tc1.spin === 0 && ai.tc0.spin > 0, 'traction control: a nitro launch on grass does not spin the tyres', ai.tc1 ? `spin ${ai.tc1.spin} with, ${ai.tc0.spin} without` : 'no grass found');
@@ -282,7 +285,7 @@ check(ai.stuck1.back && ai.stuck1.onRoad && ai.stuck1.moved > 5 && !ai.stuck0.ba
 // buildings, map-wide, as drawn: clear of the ground near the car (raised on plain foundations), every one roofed with
 // its roof facing up, walls ending on whole storeys, and next-door houses in different colours
 const BLD = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'buildingchecks.js'), 'utf8');
-const bl = await p.evaluate(`(${BLD.slice(BLD.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const bl = await p.evaluate(`(${pageFn(BLD)})()`);
 check(bl.n > 40000 && bl.floorUnder === 0 && bl.windowsUnder === 0 && bl.roofUnder === 0, 'no building has the ground as drawn above its floor, over a window row or over its roof', JSON.stringify({ n: bl.n, f: bl.floorUnder, w: bl.windowsUnder, r: bl.roofUnder, worst: bl.worstUnder, ex: bl.ex.floor }));
 check(bl.flat > 3000 && !bl.flatOver && !bl.tooTall, 'foundations are only as tall as the lot needs (a flat lot shows at most half a metre)', JSON.stringify({ flat: bl.flat, over: bl.flatOver || 0, tall: bl.tooTall || 0, bins: bl.fndBins, ex: bl.ex.tall }));
 const wallProps = await ev(() => { const w = window.__rr.world, P = w.props; let n = 0; for (let i = 0; i < P.n; i++) if (w.B.collide(P.p[3 * i], P.p[3 * i + 1], 0.35 + 0.95, null)) n++; return { against: n, moved: P.offWalls || 0 }; });
@@ -297,25 +300,25 @@ const wsh = await ev(() => { const r = window.__rr; r.render(0.05); const gl = r
   const src = pr.currentProgram ? gl.getAttachedShaders(pr.currentProgram.program).map((x) => gl.getShaderSource(x)).join('') : ''; return { grey: /aband\(v, -40\.0/.test(src), built: !!(pr.currentProgram && gl.getProgramParameter(pr.currentProgram.program, gl.LINK_STATUS)), carX: gp.uniforms && gp.uniforms.uCarX ? Math.abs(gp.uniforms.uCarX.value - r.car.x) < 1 : null }; });
 check(wsh.built && wsh.carX !== false && !wsh.grey, 'the building wall shader builds (foundations in the walls\' own colour), and the grass knows where the car stands', JSON.stringify(wsh));
 const TAIL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'tailcheck.js'), 'utf8');
-const tl = await p.evaluate(`(${TAIL.slice(TAIL.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const tl = await p.evaluate(`(${pageFn(TAIL)})()`);
 check(Object.values(tl).length === 5 && Object.values(tl).every(([s, n]) => s >= 18 && n === 24), 'from the chase camera the lower half of each rear tyre shows below the tail on every car', JSON.stringify(tl));
 // "glass walls": long off-road drives on Low and High; whatever stops the car is drawn right there
 const ORW = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'offroadwalls.js'), 'utf8');
 for (const q of ['low', 'high']) {
   await p.evaluate((qq) => window.__rr.applyQuality(qq), q);
-  const ow = await p.evaluate(`(${ORW.slice(ORW.indexOf('(async')).trim().replace(/;$/, '')})()`);
+  const ow = await p.evaluate(`(${pageFn(ORW)})()`);
   check(ow.routes >= 30 && ow.hits > 100 && ow.ghostCount === 0, `off the road on ${q}, nothing stops the car where nothing is drawn`, JSON.stringify(ow));
 }
 await p.evaluate(() => window.__rr.applyQuality('auto'));
 // off the road: 30 mph at most on grass, about 10 s from 15 to 30, a smooth slowdown from 60 to 25 when coasting off
 // the road, nitro and slopes held to 30, and a moment on the verge costing little
 const ORS = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'offroadspeed.js'), 'utf8');
-const os2 = await p.evaluate(`(${ORS.slice(ORS.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const os2 = await p.evaluate(`(${pageFn(ORS)})()`);
 check(os2.t15to30.every((t) => t > 7 && t < 13) && os2.topHeld <= 30.05 && os2.topHeld > 29.4 && os2.topNitro <= 30.05 && os2.throttleFrom60 <= 30.05 && os2.throttleFrom60 > 28, 'on grass the car tops out at 30 mph (nitro too), taking about 10 s from 15 to 30', JSON.stringify(os2));
 check(os2.t60to25 > 3.5 && os2.t60to25 < 7.5 && os2.maxDecelG < 0.7 && os2.maxStepChange < 0.5 && os2.coastAfter4s < 24 && os2.coastAfter4s > 5, 'coasting off the road at 60 mph slows smoothly to 25 in a few seconds, then more gently', JSON.stringify(os2));
 check(os2.brushLoss < 2 && os2.realRoutes >= 20 && os2.realWorstMph <= 30.3 && os2.road0to60 < 4, 'a moment on the verge costs under 2 mph; on real grass, downhill or with nitro, never over 30', JSON.stringify(os2));
 const COL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'collisionchecks.js'), 'utf8');
-const co = await p.evaluate(`(${COL.slice(COL.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const co = await p.evaluate(`(${pageFn(COL)})()`);
 check(co.worst <= 0.05 && co.cases.every((x) => x.hit > 0 || x.mph <= 10), 'head-on, rear-end, side and glancing hits from 10 to 90 mph: the cars never overlap by more than 5 cm', `worst ${(co.worst * 100).toFixed(1)} cm; ${co.cases.filter((x) => x.depth > 0.05).map((x) => x.k + ' ' + x.mph).join(', ') || 'none over'}`);
 check(co.launch.length === 0, 'no hit launches either car', JSON.stringify(co.launch.slice(0, 3)));
 check(co.spin.player > 0.1 && co.spin.other > 0.3, 'an off-centre side hit spins both cars', JSON.stringify(co.spin));
@@ -323,7 +326,7 @@ check(co.push.depth <= 0.05 && co.push.shoved > 3 && co.push.ours < co.push.alon
 
 // top speed: 75 mph for every car, reached slowly; nitro only gets there sooner
 const SPD = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'speedchecks.js'), 'utf8');
-const sp75 = await p.evaluate(`(${SPD.slice(SPD.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const sp75 = await p.evaluate(`(${pageFn(SPD)})()`);
 check(sp75.cars.every((x) => x.top <= 75.01 && x.ntop <= 75.01) && sp75.over.length === 0, 'no car goes past 75 mph: not at full throttle, with nitro, thrown, in the air or rear-ended', `${sp75.cars.map((x) => x.id + ' ' + x.top.toFixed(1) + '/' + x.ntop.toFixed(1)).join(', ')}${sp75.over.length ? '; over: ' + sp75.over.join(', ') : ''}`);
 check(sp75.cars.every((x) => x.t !== null && x.t > 15 && x.t < 23 && x.nt !== null && x.nt > 8 && x.nt < x.t * 0.8), 'the speedometer takes about 19 s from 65 to 75 mph with the throttle held, and less with nitro', sp75.cars.map((x) => `${x.id} ${x.t === null ? 'never' : x.t.toFixed(1)} s, nitro ${x.nt === null ? 'never' : x.nt.toFixed(1)} s`).join('; '));
 check(sp75.cars.every((x) => x.jump < 0.6), 'the pull fades smoothly through 55 mph, with no jolt', sp75.cars.map((x) => `${x.id} ${x.jump}`).join(', '));
@@ -462,7 +465,7 @@ await ev(async () => { await window.__rr.startRun('rush'); });
 // the map: up to a fifth of the screen each way, tilted, turning with the car, sharp close up, quick to draw
 // tall foundations on steep ground carry lower floors with whole windows on the downhill side, clear of the ground
 const LOWC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'lowerfloors.js'), 'utf8');
-const lf = await p.evaluate(`(${LOWC.slice(LOWC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const lf = await p.evaluate(`(${pageFn(LOWC)})()`);
 const lfSh = await p.evaluate(() => { const r = window.__rr, gl = r.renderer.getContext(), progs = r.renderer.info.programs || []; return progs.some((pr) => { const sh = gl.getAttachedShaders(pr.program) || []; return sh.some((x) => /gCell/.test(gl.getShaderSource(x) || '')); }); });
 check(lf.housesWithLowerFloors > 2000 && lf.belowWallOrGroundOverSill === 0 && lfSh, 'houses on steep ground have lower floors on the downhill side, every window 40 cm clear of the ground along its width', JSON.stringify({ ...lf, shader: lfSh }));
 // the place name under the street name is the place the car is in, at once after a jump, and blank where none is named
@@ -473,33 +476,33 @@ const hd = await ev(() => { const r = window.__rr, g = r.game, W = r.world, out 
 check(hd.out.every(([a, b]) => a === b), 'the place name is the place the car is in, at once after a jump, and blank where no place is named', JSON.stringify(hd));
 // needle trees full enough: the share of each conifer's crown outline that is foliage, and a small triangle cost
 const TFC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'treefill.js'), 'utf8');
-const tf = await p.evaluate(`(${TFC.slice(TFC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const tf = await p.evaluate(`(${pageFn(TFC)})()`);
 check(tf.fill && tf.fill.fir >= 0.78 && tf.fill.cedar >= 0.72 && tf.fill.hemlock >= 0.69 && tf.fill.spruce >= 0.87 && tf.fill.pine >= 0.9 && Object.values(tf.tris).every(([a, b]) => a <= 3400 && b <= 700), 'needle trees are full, not thin or burned-looking, for few triangles', JSON.stringify(tf));
 // slush on the road is broken up (no painted-looking lines) and the door is drawn only right at the door
 const rsh = await ev(() => { const r = window.__rr, gl = r.renderer.getContext(); let slush = false, door = false; for (const pr of r.renderer.info.programs || []) for (const x of gl.getAttachedShaders(pr.program) || []) { const t = gl.getShaderSource(x) || ''; if (/clump/.test(t) && /uSlushR/.test(t)) slush = true; if (/step\(abs\(du\), hw \+ fr/.test(t)) door = true; } return { slush, door }; });
 check(rsh.slush, 'slush on the road is broken and uneven, never a clean painted-looking line', JSON.stringify(rsh));
 // every house has a roof (pitched, hipped, or a low edge round a flat top where the footprint allows no clean rim)
 const RFC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'roofchecks.js'), 'utf8');
-const rfc = await p.evaluate(`(${RFC.slice(RFC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const rfc = await p.evaluate(`(${pageFn(RFC)})()`);
 check(rfc.houses > 30000 && rfc.flat < rfc.houses * 0.005 && rfc.flatNoEdge === 0, 'every house has a roof: pitched or hipped, or a low edge round a flat top', JSON.stringify(rfc));
 check(rfc.tallHouses === 0 && rfc.fixedH > 500, 'no house stands taller than about four storeys (heights no house has are not used)', JSON.stringify({ tall: rfc.tallHouses, fixed: rfc.fixedH }));
 // business signs from the map's places: never on a house, never two overlapping on a wall, never across a door or past
 // the roof edge; and the ones within reach are drawn
 const SGC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'signchecks.js'), 'utf8');
-const sgc = await p.evaluate(`(${SGC.slice(SGC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const sgc = await p.evaluate(`(${pageFn(SGC)})()`);
 check(sgc.total > 300 && sgc.byCity.Redmond > 150 && sgc.byCity.Bellevue > 50 && sgc.onHouse === 0 && sgc.overlap === 0 && sgc.overDoor === 0 && sgc.overRoof === 0 && sgc.tooSmall === 0 && sgc.oldDoor === 0 && sgc.doorOverlap === 0, 'business signs on shops and offices, never on a house, overlapping, across a door or past the roof; every signed shop with glass doors, none overlapping', JSON.stringify(sgc));
 // doors on the street-facing wall of houses, flats, shops, offices and civic buildings: clear of corners and windows,
 // at a floor's level, steps where the floor stands above the ground
 const DRC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'doorchecks.js'), 'utf8');
-const dc = await p.evaluate(`(${DRC.slice(DRC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const dc = await p.evaluate(`(${pageFn(DRC)})()`);
 check(dc.houses > 30000 && (dc.byKind[1] || 0) > 500 && (dc.byKind[2] || 0) > 1000 && dc.cornerClash === 0 && dc.windowClash === 0 && dc.tooHigh === 0 && dc.steps > 20000 && dc.lower > 300 && dc.faceAway < dc.houses * 0.01 && dc.shopHighDoor === 0 && dc.shopNoDoor < dc.shops * 0.1 && rsh.door, 'front doors on the street side of houses, flats, shops and offices, clear of corners and windows, with steps up to raised floors; a shop entrance at the ground in front', JSON.stringify(dc));
 // shops on a slope: the shopfront down at the ground bay by bay, the window rows above level along the whole wall
 const SRC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'shoprows.js'), 'utf8');
-const src = await p.evaluate(`(${SRC.slice(SRC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const src = await p.evaluate(`(${pageFn(SRC)})()`);
 check(src.slopeWalls > 1000 && src.mismatch <= src.slopeWalls * 0.001 && src.rowsAbove > src.slopeWalls * 0.5 && src.stretchMin >= 0.75 && src.stretchMax <= 1.6, 'shops on a slope: shopfront at the ground, window rows above level along the whole wall and filling it to the roof', JSON.stringify(src));
 // rain and wet snow: much less grip, longer stops, spin-outs from hard braking (ours and traffic), and no stuck cars
 const WETC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'wetgrip.js'), 'utf8');
-const wg = await p.evaluate(`(${WETC.slice(WETC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const wg = await p.evaluate(`(${pageFn(WETC)})()`);
 check(wg.stop.rain > wg.stop.dry * 1.4 && wg.stop.snow > wg.stop.rain * 1.4 && wg.stop.snowNoAids > wg.stop.snow && wg.corner.rain < wg.corner.dry * 0.75 && wg.corner.snow < wg.corner.rain * 0.75 && wg.corner.snowNoAids < wg.corner.dryNoAids * 0.5, 'rain and wet snow: longer stops and less cornering grip, with the aids on and off', JSON.stringify({ stop: wg.stop, corner: wg.corner }));
 check(wg.spins.dry === 0 && wg.spins.rain > 0.02 && wg.spins.snow > wg.spins.rain * 2 && wg.catch.caught >= 18 && wg.full.turned === 10 && wg.full.stopped === 10 && wg.full.drove === 10 && wg.full.helpStepsDuringSpin === 0, 'hard braking spins the car out: never dry, now and then in rain, often in snow; caught when steered against, otherwise it spins to a stop and drives on, and the steering help never undoes it', JSON.stringify({ spins: wg.spins, catch: wg.catch, full: wg.full }));
 check(wg.trafficSpin.spun && wg.trafficSpin.backInLane && wg.snowRun.stuckCarSteps === 0 && wg.snowRun.mostLooseAtOnce <= 8, 'traffic spins when it must brake hard in snow, turns back into its lane, and a long run in snow leaves no car stuck', JSON.stringify({ trafficSpin: wg.trafficSpin, snowRun: wg.snowRun }));
@@ -509,7 +512,7 @@ const qs = await ev(() => { const r = window.__rr, out = []; for (const lv of ['
 check(Math.max(...qs) < 60, 'changing the graphics level takes no time in itself (the screen buffer is not rebuilt)', `${qs.join(', ')} ms`);
 // every key but the arrows on screen with its state; each key changes its own label and cycles back
 const KEYC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'keychecks.js'), 'utf8');
-const kc = await p.evaluate(`(${KEYC.slice(KEYC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const kc = await p.evaluate(`(${pageFn(KEYC)})()`);
 check(kc.panels && kc.wasd && ['Space', 'ShiftLeft', 'KeyH', 'KeyR', 'KeyC', 'KeyZ', 'KeyT', 'KeyE', 'KeyL', 'KeyM', 'KeyG', 'KeyV', 'KeyU', 'KeyX', 'KeyI', 'KeyP'].every((k) => kc.listed.includes(k)), 'every key but the arrows is shown on screen with a word beside it (W A S D as the arrows\' stand-ins)', JSON.stringify({ listed: kc.listed, wasd: kc.wasd }));
 check(Object.values(kc.changed).every(([a, b]) => a && b && a !== b) && Object.values(kc.back).every(Boolean), 'each key with a state changes its label when pressed, and cycles back to where it started', JSON.stringify({ changed: kc.changed, back: kc.back }));
 // (software drawing only: the first frames after going up a level stall while it builds the new level's pictures; the
@@ -517,7 +520,7 @@ check(Object.values(kc.changed).every(([a, b]) => a && b && a !== b) && Object.v
 // minute-long stalls there were before)
 check(kc.graphicsWorstMs < 35000, 'a full turn of the graphics levels mid-drive holds the game under 35 s in software drawing (the worst level change is measured)', `longest frame ${kc.graphicsWorstMs} ms`);
 const MAPC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'mapchecks.js'), 'utf8');
-const mp = await p.evaluate(`(${MAPC.slice(MAPC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const mp = await p.evaluate(`(${pageFn(MAPC)})()`);
 check(mp.size[0] <= Math.max(200, mp.size[2] * 0.2) + 1 && mp.size[1] <= Math.max(130, mp.size[3] * 0.2) + 1 && mp.size[0] >= 200, 'the map is larger, and no more than a fifth of the screen each way', `${mp.size[0]} x ${mp.size[1]} px on ${mp.size[2]} x ${mp.size[3]}`);
 check(mp.tiles >= 4 && mp.stepMax < 10, 'the close view gets sharp tiles, each built in short steps', `${mp.tiles} tiles, longest step ${mp.stepMax} ms, the one longest of all ${mp.stepWorst} ms (this machine runs about 4 times slower than a laptop)`);
 check(Math.max(...mp.ms) < 2.5, 'drawing the map takes little time, at every zoom, day and night', `${mp.ms.join(', ')} ms (close by day, close by night, wide by day, wide by night, whole city)`);
@@ -614,7 +617,7 @@ check(s.broken === 1 && s.d >= 60 && s.gey >= 1, 'hitting a fire hydrant bursts 
 
 // road edges level with the ground beside them, at every detail level of the ground (map-wide)
 const EG = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'edgegap.js'), 'utf8');
-s = await p.evaluate(`(${EG})([1, 2])`);
+s = await p.evaluate(`(${pageFn(EG)})([1, 2])`);
 // (banks carry each road edge down or up to the ground, but not right at a junction or over another road; what is
 // left is where two roads at different heights meet)
 check(s[1].over35cm <= s[1].edges * 0.005 && s[1].over1m <= s[1].edges * 0.00015 && s[2].over1m <= s[2].edges * 0.002,
@@ -622,13 +625,13 @@ check(s[1].over35cm <= s[1].edges * 0.005 && s[1].over1m <= s[1].edges * 0.00015
 
 // sidewalks and paths lie on the ground: each long edge a little over the ground beside it, never under it
 const SC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'sidewalkcheck.js'), 'utf8');
-s = await p.evaluate(`(${SC})()`);
+s = await p.evaluate(`(${pageFn(SC)})()`);
 check(s.pieces > 1e5 && s.over30 <= s.pieces * 0.03 && s.over60 <= s.pieces * 0.004 && s.buried === 0, 'sidewalks and paths lie on the ground (no slab standing up, none sunk)', `${s.pieces} pieces: ${s.over30} edges over 30 cm above the ground beside them, ${s.over60} over 60 cm, ${s.buried} sunk; worst ${JSON.stringify(s.worst.slice(0, 2))}`);
 
 // long drives over every class of road at 25, 45 and 90 mph, onto roads from the side, landings and pushes:
 // no wheel, body corner or belly point of the player's car, and no traffic wheel, is ever under the blacktop
 const DC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'drivecheck.js'), 'utf8');
-s = await p.evaluate(`(${DC})({ perClass: 2, speeds: [25, 45, 75], secs: 6 })`);   // 75 mph: the top speed
+s = await p.evaluate(`(${pageFn(DC)})({ perClass: 2, speeds: [25, 45, 75], secs: 6 })`);   // 75 mph: the top speed
 check(s.wheelSink === 0 && s.bodyHit === 0 && s.trafficSink === 0, 'no car is ever cut by the road surface (wheels, body, belly, traffic)', `${s.frames} frames: ${s.wheelSink} wheel, ${s.bodyHit} body; traffic ${s.trafficSink} of ${s.trafficFrames}; worst ${JSON.stringify(s.worst.slice(0, 2))}`);
 
 // near miss with traffic
@@ -906,11 +909,11 @@ check(s.onRoad.length === 4 && s.onRoad.every((x) => x === 'road') && s.off.ever
 // traffic round the player: about four times as many cars near as before (34 cars gave 3.2 within 150 m on High),
 // none appearing in view, hardly ever touching, all moving
 const TDC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'trafficdense.js'), 'utf8');
-const tdc = await p.evaluate(`(${TDC.slice(TDC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const tdc = await p.evaluate(`(${pageFn(TDC)})()`);
 check(tdc.within150 >= 10 && tdc.appearedInView <= 1 && tdc.overlaps <= 3 && tdc.movingShare >= 0.97, 'busy traffic round the player: about four times the cars near, none appearing in view, cars (almost) never touching, all flowing', JSON.stringify(tdc));
 // many of those cars where the player sees them: on the player's own road ahead, main road and side street
 const TAC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'trafficahead.js'), 'utf8');
-const tac = await p.evaluate(`(${TAC.slice(TAC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const tac = await p.evaluate(`(${pageFn(TAC)})()`);
 check(tac.arterial.onOwnRoadAhead200 >= 7 && tac.residential.onOwnRoadAhead200 >= 3, 'traffic where the player sees it: many cars on the player\'s own road ahead, main road and side street', JSON.stringify(tac));
 // Lite keeps clearly more traffic than it first had (8 cars): 16, about two cars on the road ahead
 const ltc = await ev(() => { const r = window.__rr, was = r.qName || 'auto'; r.applyQuality('lite'); const n = r.traffic.max; r.applyQuality(was); return { max: n }; });
@@ -989,7 +992,7 @@ const cwf = await p.evaluate(async () => { const t = await (await fetch('game.js
 check(cwf.filtered >= 2 && cwf.raw === 0, 'crossing stripes are smoothed per pixel on High and Lite (no scattered dots)', JSON.stringify(cwf));
 // traffic sliding over a bridge's end in rain and wet snow never dips into the road
 const BEC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'bridgeend.js'), 'utf8');
-const bec = await p.evaluate(`(${BEC.slice(BEC.indexOf('(async')).trim().replace(/;$/, '')})()`);
+const bec = await p.evaluate(`(${pageFn(BEC)})()`);
 check(bec.frames > 100000 && bec.sink === 0, 'traffic sliding over a bridge end in rain and wet snow never dips into the road', JSON.stringify(bec));
 check(foreign.length === 0, 'no requests leave the site (all data is bundled)', foreign.slice(0, 3).join(' '));
 check(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
