@@ -17,8 +17,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #loading h1 { font-size: clamp(40px, 8vw, 88px); letter-spacing: -0.03em; margin: 0 0 8px; font-weight: 900; font-style: italic; }
 #loading h1 span, .title span { color: var(--accent); }
 #loadbar { width: min(380px, 70vw); height: 6px; background: #ffffff1a; border-radius: 6px; overflow: hidden; margin: 18px auto 10px; }
-#loadbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #ffd27a); transition: width .2s; }
-#loadtxt { opacity: .7; font-size: 14px; text-align: center; }
+#loadbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #ffd27a); transition: width .15s linear; }
+#loadtxt { opacity: .85; font-size: 15px; text-align: center; min-height: 1.4em; }
+#loadsub { opacity: .6; font-size: 13px; text-align: center; max-width: min(460px, 86vw); margin: 10px auto 0; line-height: 1.45; min-height: 2.9em; }
 /* menu */
 .overlay { position: fixed; inset: 0; z-index: 20; display: none; }
 .overlay.show { display: flex; }
@@ -144,7 +145,7 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
 </style>
 </head>
 <body>
-<div id="loading"><div><h1>Redmond <span>Roads Run</span></h1><div id="loadbar"><i></i></div><div id="loadtxt">Loading Redmond from Overture Maps data…</div></div></div>
+<div id="loading"><div><h1>Redmond <span>Roads Run</span></h1><div id="loadbar"><i></i></div><div id="loadtxt">Starting…</div><div id="loadsub"></div></div></div>
 
 <div id="menu" class="overlay"><div class="panel">
   <h1 class="title">Redmond<br><span>Roads Run</span></h1>

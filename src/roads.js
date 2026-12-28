@@ -469,7 +469,9 @@ export class Roads {
   //   L, Rr: x, y, z of the left and right edge corners                 3 a sample
   //   D: s, dx, dz (direction along)                                     3 a sample
   //   S: the four side offsets (sideAt)                                  4 a sample
-  ribbon(e) {
+  // stored: the vertex heights as worked out when the map was baked (city.js), as stored(j, 0 left / 1 right) = height
+  // above the ground under the vertex
+  ribbon(e, stored = null) {
     if (e._rib) return e._rib;
     const T = this.T; const p = e.pts, np = p.length / 2;
     let n = 1; const segs = new Int32Array(Math.max(1, np - 1));
@@ -495,6 +497,7 @@ export class Roads {
         const hw = side < 0 ? sd[0] + (sd[0] - sd[1] >= 1.0 ? 0.8 : 0) : sd[2] + (sd[2] - sd[3] >= 1.0 ? 0.8 : 0);
         const vx = x + rx * hw * side, vz = z + rz * hw * side;
         let y;
+        if (stored) { const V = side < 0 ? L : Rr; V[3 * j] = vx; V[3 * j + 1] = T.H(vx, vz) + stored(j, side < 0 ? 0 : 1); V[3 * j + 2] = vz; continue; }
         if (e.fl & 2) y = this.edgeY(e, s);
         else {
           // envelope of the ground around the vertex (half way to the next vertex each way), so the

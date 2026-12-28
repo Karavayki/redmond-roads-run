@@ -16,6 +16,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - run: node tests/prebake.mjs   # the stored start-up results match the code and map (no browser needed)
       - run: npx playwright install --with-deps chromium
       - run: npm test
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

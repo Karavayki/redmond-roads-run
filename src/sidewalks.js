@@ -6,18 +6,32 @@ import { patch } from './shared.js';
 const HW = 0.95, TOP = 0.12, DROP = 0.9;   // curb faces reach well below the ground so slab ends never float on slopes
 
 export class Sidewalks {
-  constructor(D, terrain, roads, buildings = null) { this.list = D.sidewalks || []; this.kinds = D.sidewalkKinds || new Uint8Array(this.list.length); this.T = terrain; this.R = roads; this.B = buildings; const t0 = performance.now(); this.nudged = this.keepBeside(); this.nudgeMs = Math.round(performance.now() - t0); }
+  // stored: the points keepBeside moved when the map was baked ({ id, k, xz, nudged }, see bake.js); without it they
+  // are worked out here
+  constructor(D, terrain, roads, buildings = null, stored = null) {
+    this.list = D.sidewalks || []; this.kinds = D.sidewalkKinds || new Uint8Array(this.list.length); this.T = terrain; this.R = roads; this.B = buildings;
+    if (stored) {   // the same lines keepBeside makes, from its stored moves (exact float values)
+      for (let id = 0; id < this.list.length; id++) this.densify(id);
+      const { id, k, xz } = stored; for (let i = 0; i < id.length; i++) { const p = this.list[id[i]]; p[2 * k[i]] = xz[2 * i]; p[2 * k[i] + 1] = xz[2 * i + 1]; }
+      this.nudged = stored.nudged; return;
+    }
+    const t0 = performance.now(); this.nudged = this.keepBeside(); this.nudgeMs = Math.round(performance.now() - t0);
+  }
+  // the line with points every 3 m or less (kept in the list)
+  densify(id) {
+    let p = this.list[id];
+    const q = []; for (let k = 0; k < p.length / 2 - 1; k++) { const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 3)); for (let j = 0; j < m; j++) q.push(ax + (bx - ax) * j / m, az + (bz - az) * j / m); }
+    q.push(p[p.length - 2], p[p.length - 1]); if (q.length !== p.length) p = this.list[id] = Float32Array.from(q); return p;
+  }
   // A sidewalk running beside a road but drawn a little too close to it (the road's drawn width and the mapped line
   // disagree) would lose those pieces and break into short slabs. Each such point is moved out to just past the
   // road's edge instead, when the sidewalk runs along the road (not across it), away from a junction, by at most
   // 3.5 m, and the new spot is clear of every road and building. Returns how many points moved.
   keepBeside() {
-    const R = this.R; let moved = 0; const road = (e) => e.code <= 7 && !(e.fl & 3);
+    const R = this.R; let moved = 0; const road = (e) => e.code <= 7 && !(e.fl & 3); this.moves = [];   // (id, point, x, z) for the bake
     for (let id = 0; id < this.list.length; id++) {
       // points every 3 m or less first, so a long straight piece can be moved where it runs close, not only at its ends
-      let p = this.list[id];
-      { const q = []; for (let k = 0; k < p.length / 2 - 1; k++) { const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 3)); for (let j = 0; j < m; j++) q.push(ax + (bx - ax) * j / m, az + (bz - az) * j / m); }
-        q.push(p[p.length - 2], p[p.length - 1]); if (q.length !== p.length) p = this.list[id] = Float32Array.from(q); }
+      const p = this.densify(id);
       const n = p.length / 2, kind = this.kinds[id], hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8;
       for (let k = 0; k < n; k++) {
         const x = p[2 * k], z = p[2 * k + 1], r = R.nearest(x, z, 12, road); if (!r) continue;
@@ -28,7 +42,7 @@ export class Sidewalks {
         const nx = r.px + (x - r.px) / r.d * need, nz = r.pz + (z - r.pz) / r.d * need;
         const r2 = R.nearest(nx, nz, 12, road); if (r2 && r2.d < r2.e.w / 2 + hw + 0.15) continue;
         if (this.B && this.B.insideAny(nx, nz, null)) continue;
-        p[2 * k] = nx; p[2 * k + 1] = nz; moved++;
+        p[2 * k] = nx; p[2 * k + 1] = nz; moved++; this.moves.push(id, k, nx, nz);
       }
     }
     return moved;
@@ -66,12 +80,21 @@ export class Sidewalks {
   // ground across its width and half way to the next vertex each way, plus 12 cm for a sidewalk (6 cm for a path), so
   // it follows the slope and the lawn meets its edges. At each end of a run (where it stops, or meets a road at a
   // crossing) it comes down to the ground.
-  verts(id) {
+  // a sidewalk's vertices as worked out when the map was baked: { ok, yl, yr }, each vertex drawn or not and its left
+  // and right edge heights above the ground under its middle
+  setVerts(id, stored) { if (!this._v) this._v = new Map(); this._v.delete(id); this.verts(id, stored); }
+  verts(id, stored = null) {
     if (!this._v) this._v = new Map(); let V = this._v.get(id); if (V) return V;
     const T = this.T, R = this.R, p = this.list[id], n = p.length / 2, kind = this.kinds[id];
     const hw = kind === 0 ? HW : kind === 2 ? 1.2 : 0.8, top = kind === 0 ? TOP : 0.06; const P = []; let s = 0;
     for (let k = 0; k < n - 1; k++) { const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3]; const L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 3)); for (let j = 0; j < m; j++) P.push([ax + (bx - ax) * j / m, az + (bz - az) * j / m, s + L * j / m]); s += L; }
     P.push([p[2 * n - 2], p[2 * n - 1], s]);
+    if (stored) {
+      const F = new Float64Array(9 * P.length);
+      for (let j = 0; j < P.length; j++) { const [x, z, sv] = P[j], a = P[Math.max(0, j - 1)], b = P[Math.min(P.length - 1, j + 1)]; let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+        const g = T.H(x, z), yl = g + stored.yl[j], yr = g + stored.yr[j]; F[9 * j] = x; F[9 * j + 1] = z; F[9 * j + 2] = sv; F[9 * j + 3] = (yl + yr) / 2; F[9 * j + 4] = stored.ok[j]; F[9 * j + 5] = dx; F[9 * j + 6] = dz; F[9 * j + 7] = yl; F[9 * j + 8] = yr; }
+      this._v.set(id, F); return F;
+    }
     const ok = P.map(([x, z]) => { const r = R.nearest(x, z, 12, (e) => e.code <= 7 && !(e.fl & 3)); return !r || r.d > r.e.w / 2 + hw + 0.15; });
     V = P.map(([x, z, sv], j) => {
       const a = P[Math.max(0, j - 1)], b = P[Math.min(P.length - 1, j + 1)]; let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;

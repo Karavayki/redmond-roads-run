@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { loadAll } from './data.js';
+import { buildCity, CITY_STEPS, useBake } from './city.js';
+import { skyMapSteps } from './skylight.js';
+import { Loading, nextFrame } from './loading.js';
 import { World } from './world.js';
 import { Signs } from './signs.js';
 import { Sky } from './sky.js';
@@ -84,10 +87,9 @@ const save = (() => { try { return Object.assign({ cash: 0, best: 0, ach: {}, st
 async function boot() {
   const pg = probeGL();
   if (!pg.gl2) { showNoGL(pg); return; }     // before any download: nothing to draw with
-  const bar = $('#loadbar i'), ltxt = $('#loadtxt');
-  const D = await loadAll('data/', (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
-  ltxt.textContent = 'Building Redmond…';
-  await new Promise((r) => setTimeout(r, 30));
+  const loading = new Loading(); loading.soft = !!pg.soft; loading.hint();
+  const D = await loadAll('data/', (p, bytes, stage) => { if (stage === 'read') loading.set('read', 0, 'Reading the map: buildings, streets, trees and terrain…'); else loading.set('download', p, `Downloading the map: ${(bytes / 1e6).toFixed(1)} MB so far…`); });
+  loading.set('read', 1); await nextFrame();
   const landTex = await new THREE.TextureLoader().loadAsync('data/landmap.png');
   landTex.flipY = false;   // row 0 of the baked image is the north edge (z0)
   landTex.colorSpace = THREE.NoColorSpace; landTex.anisotropy = 4; landTex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -118,14 +120,24 @@ async function boot() {
   const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 12000);
   addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); if (fitRes) fitRes(); else renderer.setSize(innerWidth, innerHeight); });
 
-  const world = new World(D, scene, landTex);
+  // lay out the city a step at a time, each step named on the loading screen (city.js)
+  const baked = useBake(D.bake, location.search), wOf = (st) => (baked ? st.w : st.slow), W = CITY_STEPS.reduce((a, st) => a + wOf(st), 0);
+  const city = await buildCity(D, scene, { bake: D.bake, search: location.search, yieldFn: nextFrame, useWorker: true, onStep: (i, f, n) => {
+    if (i >= CITY_STEPS.length) { loading.set('city', 1); return; }
+    let b = 0; for (let k = 0; k < i; k++) b += wOf(CITY_STEPS[k]);
+    loading.set('city', (b + wOf(CITY_STEPS[i]) * f) / W, CITY_STEPS[i].label(n) + '…');
+  } });
+  loading.set('world', 0, 'Cutting the map into pieces to draw…'); await nextFrame();
+  const world = new World(D, scene, landTex, city);
   const grass = new Grass(scene, world, landTex.image);   // tufts near the camera
   const lite = new Lite(world, landTex);
   // on Lite every surface is drawn in its plain form, with the haze colour as the sky
   world.onAdd = (o) => { if (q === QUALITY.lite) lite.apply(o, true); };   // new map pieces get their plain surface as they are built
   const liteFrame = () => { const on = q === QUALITY.lite; lite.apply(scene, on); if (on) scene.background = scene.fog.color; else if (scene.background === scene.fog.color) scene.background = null; };
   world.kit.setA2C(!!renderer.getContext().getContextAttributes().antialias);   // clean alpha edges on foliage where MSAA is on
+  loading.set('graphics', 0, 'Preparing the graphics card: drawing distant trees…'); await nextFrame();
   world.kit.bakeImpostors(renderer);
+  loading.set('graphics', 0.35, 'Making the sky and the weather…'); await nextFrame();
   const sky = new Sky(scene, renderer);
   // weather: a fixed condition or one that changes every few minutes (the setting), drawn as rain, cloud, fog and wet roads
   const weather = new Weather(scene); let weatherName = store.get('rrr.weather', 'changing'); if (!WEATHER_ORDER.includes(weatherName)) weatherName = 'changing';
@@ -137,10 +149,11 @@ async function boot() {
   // re-made when the hour or the cloud cover has moved on; never during a lightning flash, which would stay baked in
   let envCloud = -1;
   function refreshEnv() { if (Math.abs(sky.hour - envHour) < 0.25 && Math.abs(U.uCloud.value - envCloud) < 0.1) return; if (U.uFlash.value > 0.01) return; envHour = sky.hour; envCloud = U.uCloud.value; envGround.material.color.copy(sky.hemi.groundColor).multiplyScalar(0.8); const rt = pmrem.fromScene(envScene, 0.02); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture; }
-  const hud = new Hud(); hud.prerenderMap(world, landTex.image);
+  const hud = new Hud();   // its corner map is drawn once the menu shows (below)
   const audio = new Audio(); const input = new Input(); input.bindTouch(document);
   const traffic = new Traffic(scene, world.R, world.T, q.traffic); traffic.B = world.B;
   const game = new Game({ world, scene, audio, hud, save, sky }); hud.mapLabels(game.hoods);
+  loading.set('graphics', 0.8, 'Painting the shop signs…'); await nextFrame();
   const signs = new Signs(scene, world.D.signs, world.B, world.D.places.hoods); signs.renderer = renderer;   // business names on storefronts
 
   // ---------------- player car
@@ -428,7 +441,7 @@ async function boot() {
   async function startRun(mode) {
     if (starting) return;                       // a second click while the first start is still running does nothing
     starting = true;
-    try { await audio.init('sfx/'); audio.resume(); } finally { starting = false; }
+    try { await audio.init('sfx/'); audio.resume(); await hud.mapReady; } finally { starting = false; }
     save.car = spec.id; game.persist();
     menu.classList.remove('show'); over.classList.remove('show'); pause.classList.remove('show'); $('#hud').classList.remove('hidden');
     if (weatherName === 'changing') weather.pick(); weather.snap(); car.wet = traffic.wet = weather.wet; car.snow = traffic.snow = weather.slushR;
@@ -481,8 +494,8 @@ async function boot() {
   })();
   function togglePause() { if (state === 'play') { state = 'pause'; showGpu(); pause.classList.add('show'); } else if (state === 'pause') { state = 'play'; pause.classList.remove('show'); } }
   refreshMenu(); sky.hour = 18.4; placeShowcase();
-  for (let i = 0; i < 6; i++) world.update(car.x, car.z, 60);
-  $('#loading').classList.add('done'); menu.classList.add('show');
+  for (let i = 0; i < 6; i++) { loading.set('nearby', i / 6, 'Building the streets around the start…'); await nextFrame(); world.update(car.x, car.z, 60); }
+
 
   // ---------------- loop
   let last = performance.now(), acc = 0; const STEP = 1 / 120;
@@ -566,16 +579,33 @@ async function boot() {
   // finished; if a frame takes too long the browser is drawing without real help from a graphics chip, so start on
   // Lite whatever the chip's name says
   let benchMs = 0;
+  loading.set('shaders', 0, 'Working out the light between the buildings…'); await city.skyReady.catch(() => { const sk = skyMapSteps(world.T, world.B, world.trees); sk.step(Infinity); world.sky.data.set(sk.result().data); world.sky.tex.needsUpdate = true; });
+  // the graphics card builds a drawing program for each kind of surface; one surface at a time, between frames, so the
+  // page stays responsive and the bar keeps moving (on a computer without a graphics chip each one takes a while)
+  { liteFrame(); const reps = new Map();
+    scene.traverseVisible((o) => { for (const m of [].concat(o.material || [])) { const key = m.uuid + (o.isInstancedMesh ? 'i' : o.isPoints ? 'p' : o.isSprite ? 's' : o.isLine ? 'l' : 'm'); if (!reps.has(key)) reps.set(key, o); } });
+    const list = [...reps.values()]; let t = 0;
+    for (let k = 0; k < list.length; k++) {
+      if (performance.now() - t > 40) { loading.set('shaders', 0.6 * k / list.length, `Preparing the graphics card: drawing program ${k + 1} of ${list.length}…`); await nextFrame(); t = performance.now(); }
+      renderer.compile(list[k], camera, scene);
+      for (const m of [].concat(list[k].material)) { const pr = renderer.properties.get(m).currentProgram; if (pr) pr.getUniforms(); }   // waits for this program to be ready
+    } }
+  loading.set('shaders', 0.6, 'Preparing the graphics card: the first picture…'); await nextFrame();
+  { const gl = renderer.getContext(), px = new Uint8Array(4); renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
   if (qName === 'auto') {
-    const gl = renderer.getContext(), px = new Uint8Array(4); liteFrame(); renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    loading.set('shaders', 0.85, 'Checking how fast this computer draws…'); await nextFrame();
+    const gl = renderer.getContext(), px = new Uint8Array(4);
     const t0 = performance.now(); for (let i = 0; i < 4; i++) { renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
     benchMs = (performance.now() - t0) / 4; const lv = benchLevel(startName, benchMs);
     if (lv !== startName) { startName = lv; applyQuality('auto'); }
   }
+  const loadMs = loading.done();
+  $('#loading').classList.add('done'); menu.classList.add('show');
+  hud.mapReady = hud.prerenderMap(world, landTex.image, nextFrame);   // in short parts while the menu is up; a run waits for it
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, lite, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, signs, probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { skyMapSteps, loadMs, cityMs: city.ms, bakeNote: D.bakeNote, usedBake: city.usedBake, setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, lite, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, signs, probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { car.step(STEP, I); traffic.step(STEP, car); } const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); liteFrame(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); liteFrame(); renderer.render(scene, camera); } };

@@ -1,14 +1,11 @@
 import * as THREE from 'three';
-import { Terrain, groundMaterial } from './terrain.js';
-import { Roads, roadMaterial, junctionMaterial, patchRoadUv } from './roads.js';
-import { Buildings, buildingMaterial } from './buildings.js';
-import { Trees, waterMaterial, waterGeometry, WaterIndex } from './nature.js';
+import { groundMaterial } from './terrain.js';
+import { roadMaterial, junctionMaterial, patchRoadUv } from './roads.js';
+import { buildingMaterial } from './buildings.js';
+import { waterMaterial, waterGeometry } from './nature.js';
 import { TreeKit, buildTreeMeshes, treeBuilder, TreeShadows } from './trees.js';
-import { fitTerrainToRoads, seatRoads, coverReport } from './roadfit.js';
-import { roundRoads, roundPaths } from './bends.js';
-import { buildSkyMap } from './skylight.js';
-import { Props } from './props.js';
-import { Sidewalks, sidewalkMaterial } from './sidewalks.js';
+import { coverReport } from './roadfit.js';
+import { sidewalkMaterial } from './sidewalks.js';
 import { U, hashInt } from './shared.js';
 // each tree's fixed lot in [0, 1): a lighter level draws the trees whose lot is under its share
 const treeLot = (x, z) => hashInt(Math.round(x * 4) + 7919, Math.round(z * 4) - 104729);
@@ -29,21 +26,11 @@ function staticGroup(world = null) {
 const FAR_LOD = 8;   // the outermost ground ring, drawn joined in 4 x 4 blocks (see farGround)
 
 export class World {
-  constructor(D, scene, landTex) {
-    this.D = D; this.scene = scene;
-    // round the bends of every road and sidewalk line first, so everything below uses the same smooth lines
-    this.rounded = /[?&]noround/.test(location.search) ? 0 : roundRoads(D.roads.edges) + roundPaths(D.sidewalks || []);
-    this.fitted = /[?&]nofit/.test(location.search) ? 0 : fitTerrainToRoads(D.heights, D.meta.terrain, D.roads.edges);   // before anything reads the ground (?nofit: raw lidar, for comparison)
-    this.T = new Terrain(D); this.R = new Roads(D, this.T); const ts0 = performance.now(); this.seated = /[?&]nofit/.test(location.search) ? 0 : seatRoads(this.T, this.R, D.water || []); this.seatMs = Math.round(performance.now() - ts0); this.B = new Buildings(D, this.T);
-    this.trees = new Trees(D, this.T); // no trunk on a road or inside a building
-    this.trees.setBlock((x, z) => !!this.R.blocks(x, z, 0.9) || !!this.B.insideAny(x, z, null)); this.water = new WaterIndex(D.water);
-    this.props = new Props(D, this.T, this.R, scene, this.B);
-    { const P = this.props.p, xs = []; for (let i = 0; i < P.length / 3; i++) if (P[3 * i + 2] === 2) xs.push(P[3 * i], P[3 * i + 1]); this.R.setSignals(xs); }   // traffic signals mark junctions for crossings
-    this.SW = new Sidewalks(D, this.T, this.R, this.B); this.swSeated = /[?&]nofit/.test(location.search) ? 0 : this.SW.seat();
-    this.bSeated = this.B.seat();   // buildings clear of the ground as drawn, on whole storeys (after the ground is final)
-    this.B.R = this.R;               // the streets, so each building's door faces one
-    // open sky and tree crowns over every spot, for the sky light of the ground, roads and sidewalks
-    { const t0 = performance.now(); const sk = buildSkyMap(this.T, this.B, this.trees); U.uSkyMap.value = sk.tex; U.uSkyExt.value.copy(sk.ext); this.sky = sk; this.skyMs = Math.round(performance.now() - t0); }
+  // city: the laid-out city from buildCity (city.js), which the loading screen builds a step at a time
+  constructor(D, scene, landTex, city) {
+    this.D = D; this.scene = scene; this.city = city;
+    for (const k of ['rounded', 'fitted', 'seated', 'swSeated', 'bSeated', 'T', 'R', 'B', 'trees', 'water', 'props', 'SW', 'sky']) this[k] = city[k];
+    U.uSkyMap.value = this.sky.tex; U.uSkyExt.value.copy(this.sky.ext);
     const [x0, z0, x1, z1] = D.meta.extent; this.ext = D.meta.extent;
     U.uExtent.value.set(x0, z0, x1 - x0, z1 - z0);
     const lamp = this.props.lampLight(this.ext, D); U.uLampMap.value = lamp.tex; this.lampGlow = lamp.glow; scene.add(lamp.glow);

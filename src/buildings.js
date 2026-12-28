@@ -67,10 +67,23 @@ export class Buildings {
   // to just over the highest ground under its footprint, and its walls reach down past the lowest, so the downhill
   // side shows a plain grey foundation. Walls end on whole storeys (no window row cut short under the roof). Houses
   // get a colour of their own: a muted hue no next-door house shares, shifted a little in shade and lightness.
-  seat() {
-    const T = this.T, t0 = performance.now(); let raised = 0, maxRaise = 0, snapped = 0;
-    const near = new Map(), NC = 40;   // houses already coloured, by 40 m cell
-    for (let bi = 0; bi < this.list.length; bi++) {
+  // seat() in one go; seatStart() then seatStep(deadline) until it returns true does the same work a slice at a time
+  // (deadline: a performance.now() time), in the same order, so the result is the same either way
+  seat() { this.seatStart(); this.seatStep(Infinity); return this.seatStats; }
+  // what seat() worked out, as stored by the bake (bake.js): each building's floor, height, lowest wall, how far it was
+  // raised, shopfront, parapet and house colour; buildings i0..i1-1 (the roof shapes are worked out as seat() does)
+  applySeat(S, i0 = 0, i1 = this.list.length) {
+    for (let bi = i0; bi < i1; bi++) { const b = this.list[bi]; this.roofShape(b, bi);
+      b.base = S.base[bi]; b.h = S.h[bi]; if (S.hasLo[bi]) b.gLo = S.gLo[bi]; if (S.raised[bi] > 0) b.raised = S.raised[bi]; b.shop = !!S.shop[bi]; b.par = S.par[bi] / 10; if (S.ci[bi] >= 0) b.ci = S.ci[bi]; }
+    if (i1 >= this.list.length) this.seatStats = S.stats;
+  }
+  seatStart() { this._seat = { bi: 0, raised: 0, maxRaise: 0, snapped: 0, near: new Map(), ms: 0 }; }
+  seatDone() { return this._seat ? this._seat.bi / Math.max(1, this.list.length) : 1; }
+  seatStep(deadline) {
+    const T = this.T, S = this._seat, t0 = performance.now(), near = S.near, NC = 40;   // near: houses already coloured, by 40 m cell
+    let { raised, maxRaise, snapped } = S;
+    for (let bi = S.bi; bi < this.list.length; bi++) {
+      if (((bi - S.bi) & 31) === 31 && performance.now() > deadline) { Object.assign(S, { bi, raised, maxRaise, snapped }); S.ms += performance.now() - t0; return false; }
       const b = this.list[bi]; const R0 = b.rings[0], m = R0.length / 2; let hi = -1e9, lo = 1e9;
       // the floor goes just over the highest ground along the walls, as drawn round the car (the finest ground: every
       // building within about a kilometre stands on it); the walls reach down past the lowest ground at any detail
@@ -100,8 +113,9 @@ export class Buildings {
         b.ci = k; const key = ci * 100003 + cj; let l = near.get(key); if (!l) near.set(key, l = []); l.push(b);
       }
     }
-    this.seatStats = { raised, maxRaise: +maxRaise.toFixed(2), snapped, ms: Math.round(performance.now() - t0) };
-    return this.seatStats;
+    S.ms += performance.now() - t0; S.bi = this.list.length;
+    this.seatStats = { raised, maxRaise: +maxRaise.toFixed(2), snapped, ms: Math.round(S.ms) };
+    return true;
   }
   // the roof a building is drawn with: 1 gable, 2 hip (on footprints within 5% of a rectangle, so no roof hangs past a wall), 4 a low sloped rim with a
   // flat middle (houses of any other shape, so no house ends in a bare flat box), 0 flat; roofH is its rise

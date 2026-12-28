@@ -1,4 +1,5 @@
 // Loads and parses the baked files in web/data. Everything here came from Overture Maps (terrain: USGS 3DEP lidar).
+import { BAKE_INPUTS, readBake, sha256hex } from './bake.js';
 const FILES = ['meta.json', 'terrain.bin', 'roads.bin', 'buildings.bin', 'water.bin', 'trees.bin', 'treemask.bin', 'props.bin', 'sidewalks.bin', 'places.json', 'signs.json'];
 
 async function inflate(buf) {
@@ -28,9 +29,12 @@ class Reader {
 }
 
 export async function loadAll(base, onProgress) {
-  const totalGuess = 8.6e6; let got = 0; const tick = (b) => { got += b; onProgress && onProgress(Math.min(0.99, got / totalGuess)); };
+  const totalGuess = 10.5e6; let got = 0; const tick = (b) => { got += b; onProgress && onProgress(Math.min(0.99, got / totalGuess), got, 'download'); };
   const raw = {};
-  await Promise.all(FILES.map(async (f) => { raw[f] = await fetchProgress(base + f, tick); }));
+  // with the stored results of the slow start-up steps (bake.js), when this copy of the map has them
+  let bakeRaw = null;
+  await Promise.all([...FILES.map(async (f) => { raw[f] = await fetchProgress(base + f, tick); }), fetchProgress(base + 'prebaked.bin', tick).then((b) => { bakeRaw = b; }, () => { bakeRaw = null; })]);
+  onProgress && onProgress(1, got, 'read');
   const meta = JSON.parse(new TextDecoder().decode(raw['meta.json']));
   const q = meta.q;
   const D = { meta };
@@ -98,6 +102,15 @@ export async function loadAll(base, onProgress) {
   }
   D.places = JSON.parse(new TextDecoder().decode(raw['places.json']));
   D.signs = JSON.parse(new TextDecoder().decode(raw['signs.json']));   // businesses at their own spot, for storefront signs
-  onProgress && onProgress(1);
+
+  // use them only for exactly the map files they were worked out from
+  D.bake = null; D.bakeNote = 'none';
+  if (bakeRaw && globalThis.crypto && crypto.subtle) {
+    try {
+      const inputs = {}; for (const f of BAKE_INPUTS) inputs[f] = await sha256hex(raw[f]);
+      const b = readBake(await inflate(bakeRaw), inputs);
+      if (b.stale) D.bakeNote = 'stale: ' + b.stale; else { D.bake = b; D.bakeNote = 'used'; }
+    } catch (e) { D.bakeNote = 'unreadable: ' + e.message; }
+  }
   return D;
 }

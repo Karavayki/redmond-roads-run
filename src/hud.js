@@ -14,7 +14,9 @@ export class Hud {
   }
   // the map is drawn once at load into three pictures, 5 m to a pixel, north up: the ground (land cover, water,
   // roads) and the buildings twice (their walls and their roofs), so a tilted view can lift the buildings up
-  prerenderMap(world, landImg) {
+  // the corner map's pictures, drawn once from the map data; between() is awaited between the parts (the page draws a
+  // frame there), so drawing them never holds the page up. The map stays blank until they are done.
+  async prerenderMap(world, landImg, between = async () => {}) {
     const [x0, z0, x1, z1] = world.ext; const S = 5; const W = Math.ceil((x1 - x0) / S), H = Math.ceil((z1 - z0) / S);
     const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; };
     const [c, x] = mk();
@@ -29,12 +31,14 @@ export class Hud {
       for (let k = 0; k < d.length; k += 4) { const q = key(d[k], d[k + 1], d[k + 2]); if (park.has(q)) { d[k] = 0x2a; d[k + 1] = 0x4a; d[k + 2] = 0x30; d[k + 3] = 255; } else if (wood.has(q)) { d[k] = 0x22; d[k + 1] = 0x3c; d[k + 2] = 0x28; d[k + 3] = 255; } else d[k + 3] = 0; }
       lx.putImageData(id, 0, 0); x.imageSmoothingEnabled = true; x.drawImage(lc, 0, 0, W, H); this._park = lc;
     } catch (e) { /* a picture the browser will not read back: the map simply has no parks */ }
+    await between();
     x.fillStyle = '#2c5a78';
     for (const w of world.D.water) { if (w.kind === 1) continue;   // pools are too small to show; lakes (2) and rivers (0) are drawn
       x.beginPath(); for (let k = 0; k < w.ext.length; k += 2) { const px = (w.ext[k] - x0) / S, pz = (w.ext[k + 1] - z0) / S; k ? x.lineTo(px, pz) : x.moveTo(px, pz); } x.closePath(); x.fill(); }
-    this.mapRoads(x, world.R.edges, x0, z0, S);
+    await between(); this.mapRoads(x, world.R.edges, x0, z0, S);
     const [wc, wx] = mk(), [rc, rx] = mk();
-    this.mapBuildings(wx, rx, world.B.list, x0, z0, S);
+    for (let i = 0; i < world.B.list.length; i += 4000) { await between(); this.mapBuildings(wx, rx, world.B.list.slice(i, i + 4000), x0, z0, S); }
+    await between();
     // sharper tiles for the close view, drawn a piece at a time as they come into view; what each tile holds is
     // sorted out here, once
     const TM = 409.6, tiles = new Map(), put = (k, kind, item) => { let t = tiles.get(k); if (!t) tiles.set(k, t = { roads: [], bld: [], water: [] }); t[kind].push(item); };
@@ -43,6 +47,7 @@ export class Hud {
     for (const e of world.R.edges) spread('roads', e, ...bbox(e.pts, e.w));
     for (const b of world.B.list) if (b.area >= 25) spread('bld', b, ...bbox(b.rings[0], 0));
     for (const w of world.D.water) if (w.kind !== 1) spread('water', w, ...bbox(w.ext, 0));
+    await between();
     // the whole city: a coarser picture with only the main roads, so it reads at a glance instead of a grain of dots
     const CS = 20, cc = document.createElement('canvas'); cc.width = Math.ceil((x1 - x0) / CS); cc.height = Math.ceil((z1 - z0) / CS);
     { const q = cc.getContext('2d'); q.fillStyle = '#1b2620'; q.fillRect(0, 0, cc.width, cc.height); if (this._park) { q.imageSmoothingEnabled = true; q.drawImage(this._park, 0, 0, cc.width, cc.height); }
