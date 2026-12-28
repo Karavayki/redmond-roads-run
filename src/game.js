@@ -84,23 +84,31 @@ export class Game {
     this.runStats = { hydrants: 0, near: 0, smash: 0, crashes: 0, drift: 0, towed: 0 };
     // start somewhere near downtown Redmond, on a real two-way street (never a bridge, a tunnel or a one-way road)
     const R = this.world.R; let n = null;
-    for (let tries = 0; tries < 60 && !n; tries++) {
+    // a start where one way along the street leads to the nearest order without turning back (the arrows then point
+    // ahead): tried at a few spots, the first that has one is kept
+    const pick = (c) => {
+      this.makeOffers(c.px, c.pz);
+      const near = this.offers.reduce((b, p) => (!b || Math.hypot(p.x - c.px, p.z - c.pz) < Math.hypot(b.x - c.px, b.z - c.pz) ? p : b), null);
+      if (!near) return { sg: 1, ok: false };
+      const e = c.e, cost = (s) => { const node = s > 0 ? e.b : e.a, r = R.route(node, near.node); if (!r) return Infinity; return (s > 0 ? e.len - c.s : c.s) + r.len + (r.edges[0] === c.ei ? 1e4 : 0); };   // (not back along this street)
+      const fwd = cost(1), back = cost(-1), best = Math.min(fwd, back);
+      return { sg: back < fwd ? -1 : 1, ok: best < 1e4 };
+    };
+    let first = null, choice = null;
+    for (let tries = 0; tries < 60 && !choice; tries++) {
       const a = this.rng() * 6.28, d = 150 + this.rng() * (mode === 'daily' ? 2200 : 1400);
       const cand = R.nearest(-2500 + Math.cos(a) * d, 200 + Math.sin(a) * d, 60, (e) => e.code >= 3 && e.code <= 5 && e.len > 60 && !(e.fl & 3) && !e.oneway);
-      if (cand) n = cand;
+      if (!cand) continue;
+      const c = pick(cand); if (!first) first = [cand, c];
+      if (c.ok || tries > 12) { n = cand; choice = c; }
     }
-    if (!n) n = R.nearest(-2500, 200, 400, R.driveable);
+    if (!choice && first) { n = first[0]; choice = pick(n); }
+    if (!n) { n = R.nearest(-2500, 200, 400, R.driveable); choice = pick(n); }
     car.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); car.nitro = 100;   // every run starts with a full tank
     this.startHour = mode === 'free' ? this.sky.hour : [7.4, 11.5, 15.8, 17.6, 18.3, 19.4, 21.5][Math.floor(this.rng() * 7)];
     this.sky.hour = this.startHour;
-    this.makeOffers(n.px, n.pz);
-    // face the way that reaches the nearest order sooner (the arrows then point ahead), in the right-hand lane
-    const e = n.e, near = this.offers.reduce((b, p) => (!b || Math.hypot(p.x - n.px, p.z - n.pz) < Math.hypot(b.x - n.px, b.z - n.pz) ? p : b), null);
-    let sg = 1;
-    if (near) {
-      const cost = (s) => { const node = s > 0 ? e.b : e.a, r = R.route(node, near.node); if (!r) return Infinity; return (s > 0 ? e.len - n.s : n.s) + r.len + (r.edges[0] === n.ei ? 1e4 : 0); };   // (not back along this street)
-      const fwd = cost(1), back = cost(-1); sg = back < fwd ? -1 : 1;
-    }
+    // face that way, in the right-hand lane
+    const e = n.e; let sg = choice.sg;
     const sd = R.sideAt(e, n.k, n.t, [0, 0, 0, 0]), per = e.mode === 1 && e.lanes >= 4 ? 2 : 1, off = sg > 0 ? sd[3] * 0.5 / per : -sd[1] * 0.5 / per;   // the inner right-hand lane
     car.place(n.px - n.dirz * off, n.pz + n.dirx * off, Math.atan2(-n.dirx * sg, -n.dirz * sg));
     this.startDir = sg; car.nitro = 100; car.assistPrefer = null;
