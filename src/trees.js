@@ -207,7 +207,7 @@ const BROAD = {
   maple:  { H: 15, cy: 8.5, rx: 5.6, ry: 4.4, n: 110, tile: T.maple, rgb: [0.86, 0.98, 0.58], bark: T.barkGrey, tr: 0.36, limbs: 4, w: 1.6 },
   alder:  { H: 14, cy: 8.8, rx: 3.6, ry: 4.6, n: 85, tile: T.leaves, rgb: [0.74, 0.92, 0.6], bark: T.barkGrey, tr: 0.26, limbs: 3, w: 1.35 },
   street: { H: 8, cy: 5.0, rx: 3.0, ry: 2.6, n: 60, tile: T.leaves, rgb: [0.84, 1.0, 0.6], bark: T.barkGrey, tr: 0.18, limbs: 3, w: 1.1 },
-  bush:   { H: 1.8, cy: 0.9, rx: 1.7, ry: 1.0, n: 26, tile: T.bushL, rgb: [0.8, 0.95, 0.6], bark: -1, tr: 0, limbs: 0, w: 0.9 },
+  bush:   { H: 1.6, cy: 0.8, rx: 1.4, ry: 0.85, n: 54, tile: T.bushL, rgb: [0.8, 0.95, 0.6], bark: -1, tr: 0, limbs: 0, w: 0.62 },   // many small cards, packed through the middle: a few big ones looked like floating plates
 };
 function broadleaf(name, detail) {
   const S = BROAD[name], G = new Geo(), R = mulberry(name.length * 331 + detail * 7);
@@ -225,10 +225,10 @@ function broadleaf(name, detail) {
   }
   const cC = [0, S.cy + (name === 'bush' ? 0 : S.ry * 0.25), 0];
   const color = (q) => { const t = (q[1] - (cC[1] - S.ry)) / (2 * S.ry), rr = Math.hypot(q[0], q[2]) / S.rx; const k = (0.48 + 0.4 * Math.min(1, Math.max(0, t)) + 0.25 * Math.min(1, rr)) * (0.88 + 0.24 * R()); return [S.rgb[0] * k, S.rgb[1] * k, S.rgb[2] * k]; };
-  const n = Math.round(S.n * (detail ? 0.45 : 1)), w = S.w * (detail ? 1.45 : 1);
+  const n = Math.round(S.n * (detail ? (name === 'bush' ? 0.6 : 0.45) : 1)), w = S.w * (detail ? (name === 'bush' ? 1.3 : 1.45) : 1);
   for (let i = 0; i < n; i++) {
     // points on a lumpy ellipsoid shell, biased outward so the silhouette is leafy, not a ball
-    const u = R() * 2 - 1, a = R() * 6.28, s = Math.sqrt(1 - u * u), shell = 0.62 + 0.38 * Math.sqrt(R());
+    const u = R() * 2 - 1, a = R() * 6.28, s = Math.sqrt(1 - u * u), shell = name === 'bush' ? 0.3 + 0.7 * Math.sqrt(R()) : 0.62 + 0.38 * Math.sqrt(R());
     const lump = 1 + 0.18 * Math.sin(a * 3 + u * 4);
     const c = [Math.cos(a) * s * S.rx * shell * lump, cC[1] + u * S.ry * shell * (name === 'bush' ? 0.8 : 1), Math.sin(a) * s * S.rx * shell * lump];
     if (name === 'bush' && c[1] < 0.15) c[1] = 0.15 + R() * 0.3;

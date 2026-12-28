@@ -821,6 +821,12 @@ s = await ev(() => { const AQ = window.__rr.aq.constructor, log = []; const a = 
   return { slow, afterSlow, fast, afterFast, up, back, levelAfterBack: a.level, pausedLevel: paused.level, firstSlow: log[0] }; });
 check(s.slow[0] === 'sharpness down' && s.slow.includes('down') && s.afterSlow.level === 'med' && s.fast.includes('up') && s.afterFast.level === 'high' && s.up.includes('up') && s.back.includes('back') && s.levelAfterBack === 'med' && s.pausedLevel === 'high',
   'automatic graphics: sharpness drops first, levels step up when there is room, a slow step up is undone, menus and pauses are not judged', JSON.stringify(s));
+// bushes are dense: many small leaf cards packed through the middle (a few big cards looked like floating plates)
+const bush = await ev(() => { const K = window.__rr.world.kit, out = {};
+  for (const [lv, g] of [['near', K.near[8]], ['mid', K.mid[8]]]) { const P = g.attributes.position.array, n = P.length / 3; let maxR = 0; for (let i = 0; i < n; i++) maxR = Math.max(maxR, Math.hypot(P[3 * i], P[3 * i + 2]));
+    out[lv] = +((g.index ? g.index.count : n) / 3 / (Math.PI * maxR * maxR)).toFixed(1); }
+  return out; });
+check(bush.near >= 20 && bush.mid >= 5, 'bushes are dense leaf clumps, not a few floating cards (leaf triangles per square metre)', JSON.stringify(bush));
 // bridge side walls run unbroken along both edges of every bridge: round bends and where two pieces of one bridge
 // meet (they used to leave a wedge-shaped gap on the outside of each bend, up to 3 m wide); only openings where
 // another road joins the bridge are left
