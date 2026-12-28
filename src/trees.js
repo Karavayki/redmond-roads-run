@@ -59,7 +59,7 @@ function drawAtlas() {
   at(T.tuft, () => {
     line(4, 128, 150, 122, 6, col(96, 72, 50));
     const tufts = [[150, 122, 46], [205, 80, 40], [212, 168, 40], [96, 86, 34], [100, 172, 34], [236, 124, 30]];
-    for (const [cx, cy, r] of tufts) { line(150, 122, cx, cy, 3.5, col(96, 72, 50)); }
+    for (const [cx, cy] of tufts) { line(150, 122, cx, cy, 3.5, col(96, 72, 50)); }
     for (const [cx, cy, r] of tufts) for (let k = 0; k < 110; k++) { const a = R() * Math.PI * 2, l = r * (0.55 + R() * 0.55); line(cx, cy, cx + Math.cos(a) * l, cy + Math.sin(a) * l, 1.8, col(58, 98, 54, 0.32)); }
   });
   // 3: alder / street leaves: a dense clump of oval leaves
@@ -178,7 +178,6 @@ function conifer(name, detail) {
         spine.push([dx * h, yy, dz * h]);
       }
       const sideFlat = [-dz, 0, dx]; const roll = (R() - 0.5) * 0.6;
-      const side = norm([sideFlat[0], roll, sideFlat[2]]);
       const w = (name === 'pine' ? 0.8 : 0.5) * Math.min(2.6, 0.5 + L * 0.45) * wMul;
       // two cards crossed in an X along the branch, so it never shows edge-on as a thin plate
       for (const rr of (detail ? [R() < 0.5 ? -0.75 : 0.75] : [-0.75, 0.75])) { const a = rr + roll; card(G, spine, norm([sideFlat[0] * Math.cos(a), Math.sin(a), sideFlat[2] * Math.cos(a)]), w, S.tile, cC, color, R() < 0.5); }    // upright card so branches never vanish edge-on
@@ -377,9 +376,9 @@ export class TreeShadows {
     const moved = !this.at || Math.hypot(c.x - this.at[0], c.z - this.at[2]) > 25 || L.dot(this.at[3]) < 0.9995;
     if (!moved && ver === this.ver) return false;
     this.at = [c.x, c.y, c.z, L.clone()]; this.ver = ver; sun.shadow.camera.layers.enable(this.layer);
-    const sel = new Map(), m = this.m4.elements;
+    const sel = new Map();
     for (const ch of chunks) { if (!ch.trees || !ch.trees.length || Math.hypot(ch.cx - c.x, ch.cz - c.z) > reach + 380) continue;
-      for (const im of ch.trees) { if (!im.userData.treeCast) continue; const A = im.instanceMatrix.array, C = im.instanceColor ? im.instanceColor.array : null; let list = null;
+      for (const im of ch.trees) { if (!im.userData.treeCast) continue; const A = im.instanceMatrix.array; let list = null;
         for (let i = 0; i < im.count; i++) {
           const dx = A[16 * i + 12] - c.x, dy = A[16 * i + 13] - c.y, dz = A[16 * i + 14] - c.z, along = dx * L.x + dy * L.y + dz * L.z;
           const px = dx - along * L.x, py = dy - along * L.y, pz = dz - along * L.z;   // across the sun's direction

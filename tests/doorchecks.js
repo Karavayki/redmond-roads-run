@@ -1,7 +1,7 @@
 // doors: every house, flat, office, civic and shop building with a wall facing a street gets one entrance on that
 // wall, clear of both corners, never across a window, at a floor's level, with steps where the floor is above the
 // ground; counts map-wide by kind
-(async () => { const B = window.__rr.world.B, T = window.__rr.world.T, out = { byKind: {}, steps: 0, lower: 0, none: 0, cornerClash: 0, windowClash: 0, faceAway: 0, tooHigh: 0, sameAsNext: 0, houses: 0, shops: 0, shopNoDoor: 0, shopHighDoor: 0 };
+(async () => { const B = window.__rr.world.B, out = { byKind: {}, steps: 0, lower: 0, none: 0, cornerClash: 0, windowClash: 0, faceAway: 0, tooHigh: 0, sameAsNext: 0, houses: 0, shops: 0, shopNoDoor: 0, shopHighDoor: 0 };
   const R = window.__rr.world.R; let prev = null;
   for (const b of B.list) { if ([3, 5, 6].includes(b.kind) || b.mh > 0.5) continue; const d = B.doorFor(b); const k = b.kind;
     if (b.shop) { out.shops++; if (!d) out.shopNoDoor++; else if (d.rise > 0.5) out.shopHighDoor++; }   // a shop's entrance is at the ground in front, whatever the slope

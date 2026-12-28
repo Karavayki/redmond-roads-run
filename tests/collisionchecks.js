@@ -29,7 +29,7 @@
   out.spin = { player: +wP.toFixed(2), other: +wT.toFixed(2) };
   // full throttle from rest against a car standing nose to tail, for 5 s: it is shoved along and ours goes slower
   const S = c.spec, gap = S.len / 2 + 2.25 + 0.3;
-  go(0); const free = run(5, { throttle: 1, brake: 0, steer: 0 }, null), dFree = Math.hypot(c.x - (n.px - fx * 40), c.z - (n.pz - fz * 40));
+  go(0); run(5, { throttle: 1, brake: 0, steer: 0 }, null); const dFree = Math.hypot(c.x - (n.px - fx * 40), c.z - (n.pz - fz * 40));
   go(0); const tp = add(gap, 0, yaw0, 0), x0 = tp.x, z0 = tp.z; const pr = run(5, { throttle: 1, brake: 0, steer: 0 }, tp), dPush = Math.hypot(c.x - (n.px - fx * 40), c.z - (n.pz - fz * 40));
   out.push = { depth: +pr.depth.toFixed(3), shoved: +Math.hypot(tp.x - x0, tp.z - z0).toFixed(1), ours: +dPush.toFixed(1), alone: +dFree.toFixed(1) };
   T.clear(); T.max = maxCars; c.assist = was; c.events.length = 0; c.place(n.px, n.pz, yaw0);

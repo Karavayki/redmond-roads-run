@@ -8,11 +8,18 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "node build.mjs --watch",
-    "test": "node tests/smoke.mjs"
+    "test": "node tests/smoke.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "esbuild": "0.28.2",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
     "playwright": "1.66.1",
+    "prettier": "3.10.3",
     "three": "0.188.0"
   }
 }

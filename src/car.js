@@ -42,7 +42,6 @@ export function profileGeo(pts, width, bevel, round = 0.18) {
   return g;
 }
 
-const tmpN = new THREE.Vector3();
 export class Car {
   constructor(spec, world) {
     this.spec = spec; this.W = world;

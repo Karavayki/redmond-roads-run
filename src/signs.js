@@ -79,7 +79,7 @@ export class Signs {
       for (let j = 1; j < ns; j++) bump = Math.max(bump, T.H(w.ax + (w.bx - w.ax) * j / ns, w.az + (w.bz - w.az) * j / ns) - (hA + (hB - hA) * j / ns));   // as the walls are drawn
       const gAt = (u) => { const bay = Math.floor(u / 3.2) * 3.2 + 1.6; return hA + (hB - hA) * (bay - w.per) / w.L + bump - b.base; };
       const flAt = (u) => { if (!b.shop) return 0; const g = gAt(u); return g < -0.4 ? g + 0.05 : 0; };
-      const fl = 0, top = wallTop;
+      const top = wallTop;
       let y0, hMax;
       if (b.shop) { y0 = 3.48; hMax = (top < 8.5 ? top - 0.45 : 5.3) - y0; }
       else if (kind === 1) { y0 = 2.62; hMax = 0.85; } else { y0 = 3.3; hMax = 1.25; }

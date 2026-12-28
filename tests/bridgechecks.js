@@ -25,8 +25,8 @@
     if (seen.has(i)) continue;
     const ch = [i]; seen.add(i);
     for (const dir of [0, 1]) {
-      let cur = i, node = dir ? E[i].b : E[i].a;
-      for (let k = 0; k < 40; k++) { const nx = (adjB.get(node) || []).filter((j) => !seen.has(j)); if (nx.length !== 1) break; const j = nx[0]; seen.add(j); dir ? ch.push(j) : ch.unshift(j); node = E[j].a === node ? E[j].b : E[j].a; cur = j; }
+      let node = dir ? E[i].b : E[i].a;
+      for (let k = 0; k < 40; k++) { const nx = (adjB.get(node) || []).filter((j) => !seen.has(j)); if (nx.length !== 1) break; const j = nx[0]; seen.add(j); dir ? ch.push(j) : ch.unshift(j); node = E[j].a === node ? E[j].b : E[j].a; }
     }
     const len = ch.reduce((a, j) => a + E[j].len, 0); if (len >= 25) chains.push({ ch, len });
   }
@@ -62,7 +62,7 @@
     }
   }
   const done = new Set();
-  for (const { b, o, m, c } of found) {
+  for (const { b, o, c } of found) {
     const key = E.indexOf(o) + ':' + Math.round(c[0] / 20) + ':' + Math.round(c[1] / 20); if (done.has(key)) continue; done.add(key);
     const nb = R.nearest(c[0], c[1], 3, (x) => x === b); if (!nb) continue;
     const deck = R.edgeY(b, nb.s), ground = W.surfaceY(c[0], c[1], T.H(c[0], c[1]) + 0.5); if (deck - ground < 2.5) continue;   // not really over the road

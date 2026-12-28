@@ -32,8 +32,8 @@
       const dy = Math.abs(Math.atan2(Math.sin(c.yaw - y0), Math.cos(c.yaw - y0))); maxYaw = Math.max(maxYaw, dy); if (!c.spin && dy < 1.2) caught++; }
     out.catch = { caught, of: 20, worstTurnDeg: Math.round(maxYaw * 57.3) }; }
   // not caught: the car swings round, slides to a stop, and drives on afterwards (help on: it must not undo the spin)
-  { let turned = 0, stopped = 0, drove = 0, tStop = 0, assistDuring = 0; for (let k = 0; k < 10; k++) { start(45, 'snow', 1, 1); c.rand = () => 0; let y0 = c.yaw, i = 0;
-      while (!c.spin && i < 3 / STEP) { c.step(STEP, I({ brake: 1 })); i++; } if (!c.spin) continue; y0 = c.yaw; let tot = 0, prev = c.yaw, t = 0; c.rand = () => 0.9999;
+  { let turned = 0, stopped = 0, drove = 0, tStop = 0, assistDuring = 0; for (let k = 0; k < 10; k++) { start(45, 'snow', 1, 1); c.rand = () => 0; let i = 0;
+      while (!c.spin && i < 3 / STEP) { c.step(STEP, I({ brake: 1 })); i++; } if (!c.spin) continue; let tot = 0, prev = c.yaw, t = 0; c.rand = () => 0.9999;
       while (c.spin && t < 12) { c.step(STEP, I({ brake: 1 })); if (c.assistInfo.on > 0) assistDuring++; tot += Math.abs(Math.atan2(Math.sin(c.yaw - prev), Math.cos(c.yaw - prev))); prev = c.yaw; t += STEP; }
       if (tot > 1.6) turned++; if (!c.spin && c.speed < 1.5) { stopped++; tStop = Math.max(tStop, t); }
       for (let j = 0; j < 3 / STEP; j++) c.step(STEP, I({ throttle: 1 })); if (c.speed > 4) drove++; }

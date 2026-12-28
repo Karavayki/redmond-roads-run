@@ -226,8 +226,8 @@ check(bc.under.crossings >= 20 && bc.under.lifted === 0, 'a car on a road under 
 // water: lakes are drawn whole at any distance; rivers and creeks are water surfaces with the ground below them
 const wq = await ev(() => { const W = window.__rr.world, R = W.R, T = W.T, D = W.D.water;
   const lake = D.filter((w) => w.kind === 2).sort((a, b) => (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1]) - (a.bb[2] - a.bb[0]) * (a.bb[3] - a.bb[1]))[0];
-  const flow = D.filter((w) => w.kind === 3); let n = 0, under = 0, k = 0;
-  for (const w of flow) { if (n >= 400) break; const e = w.ext; for (let v = 0; v < e.length && n < 400; v += 14) { k++;
+  const flow = D.filter((w) => w.kind === 3); let n = 0, under = 0;
+  for (const w of flow) { if (n >= 400) break; const e = w.ext; for (let v = 0; v < e.length && n < 400; v += 14) {
       const j = (v + Math.floor(e.length / 2)) % e.length, x = (e[v] * 0.5 + e[j] * 0.5), z = (e[v + 1] * 0.5 + e[j + 1] * 0.5);   // between two outline points
       if (W.water.at(x, z) !== w || R.nearest(x, z, 14)) continue;
       let best = 0, bd = Infinity; for (let q = 0; q < e.length; q += 2) { const d = (e[q] - x) ** 2 + (e[q + 1] - z) ** 2; if (d < bd) { bd = d; best = q / 2; } }
@@ -832,7 +832,7 @@ check(bush.near >= 20 && bush.mid >= 5, 'bushes are dense leaf clumps, not a few
 // another road joins the bridge are left
 const rails = await ev((async () => { const r = window.__rr, R = r.world.R, E = R.edges;
   const ids = []; E.forEach((e, i) => { if (e.fl & 2) ids.push(i); });
-  const g = R.bridgeGeometry(ids), P = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array;
+  const g = R.bridgeGeometry(ids), P = g.attributes.position.array, N = g.attributes.normal.array;
   // parapet faces: quads (4 vertices) with a horizontal normal whose top is 0.9 m above the bottom
   const segs = [];
   for (let q = 0; q < P.length / 12; q++) { const o = q * 12; if (Math.abs(N[q * 12 + 1]) > 0.1) continue; const y0 = P[o + 1], y2 = P[o + 10]; if (Math.abs(y2 - y0 - 0.9) > 0.01) continue; segs.push([P[o], P[o + 2], P[o + 3], P[o + 5]]); }

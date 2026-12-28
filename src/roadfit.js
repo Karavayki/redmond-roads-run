@@ -187,7 +187,7 @@ const LATC = []; for (let a = 0; a <= 6; a++) for (let b = 0; b <= 4; b++) LATC.
 export function coverReport(world, levels = [1, 2, 4], tol = 0.03, dense = false) {
   const T = world.T, R = world.R, out = {};
   const coarse = (step) => {
-    const nx = T.nx, nz = T.nz, h = T.h, c = T.cell;
+    const c = T.cell;
     const V = (i, j) => T.coarseVertex(i, j, step);
     return (x, z) => {
       let fx = (x - T.x0) / c / step, fz = (z - T.z0) / c / step;

@@ -36,7 +36,7 @@ const NO_DOOR = [-1e4, 0, 0, 0];
 export class Buildings {
   constructor(D, terrain) {
     this.list = D.buildings; this.T = terrain;
-    const [x0, z0, x1, z1] = D.meta.extent; this.x0 = x0; this.z0 = z0; this.gw = Math.ceil((x1 - x0) / CELL) + 1;
+    const [x0, z0, x1] = D.meta.extent; this.x0 = x0; this.z0 = z0; this.gw = Math.ceil((x1 - x0) / CELL) + 1;
     this.grid = new Map();
     for (let bi = 0; bi < this.list.length; bi++) {
       const b = this.list[bi]; const r = b.rings[0]; let cx = 0, cz = 0; const n = r.length / 2;

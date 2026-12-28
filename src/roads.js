@@ -73,7 +73,7 @@ export class Roads {
   // carriageway really is, and the concrete spills over its lanes in steps. Here each half is cut back to the true
   // middle of the gap between the two carriageways' inner edges (and to nothing where they touch).
   fixMedians() {
-    const sd = [0, 0, 0, 0], fd = [0, 0, 0, 0]; let cut = 0;
+    const fd = [0, 0, 0, 0]; let cut = 0;
     for (let ei = 0; ei < this.edges.length; ei++) {
       const e = this.edges[ei], S = e.side; if (!S || e.code > 7) continue;
       const p = e.pts, n = p.length / 2;

@@ -17,7 +17,7 @@
     let list = solids();
     const yaw = rnd() * Math.PI * 2; c.place(x, z, yaw); c.assist = 0; const fx = -Math.sin(yaw), fz = -Math.cos(yaw); c.vx = fx * 12; c.vz = fz * 12; routes++;
     let st = 0;
-    w.collide = (cc, ox, oz) => { const bx = cc.x, bz = cc.z, sp = Math.hypot(cc.vx, cc.vz), ne = 0; smashed = false; orig(cc, ox, oz); if (smashed) return;   /* a smashed post falls: gone from sight, rightly */ const moved = Math.hypot(cc.x - bx, cc.z - bz), sp2 = Math.hypot(cc.vx, cc.vz);
+    w.collide = (cc, ox, oz) => { const bx = cc.x, bz = cc.z, sp = Math.hypot(cc.vx, cc.vz); smashed = false; orig(cc, ox, oz); if (smashed) return;   /* a smashed post falls: gone from sight, rightly */ const moved = Math.hypot(cc.x - bx, cc.z - bz), sp2 = Math.hypot(cc.vx, cc.vz);
       if (moved > 0.002 || sp2 < sp * 0.97 - 0.05) { hits++; if (!w.B.insideAny(bx, bz, cc.y) && !seen(bx, cc.y, bz, cc.spec.len * 0.5 + 2.2, list) && ghosts.length < 12) { const why = []; const b = w.B.collide(bx, bz, cc.spec.wid * 0.55 + cc.spec.len * 0.3, cc.y); if (b) why.push('bld' + w.B.list.indexOf(b.b)); const tn = w.trees.near(bx, bz, 5); if (tn.length) why.push('tree' + tn.length / 3); const pn = w.props.near(bx, bz, 5); if (pn.length) why.push('prop' + pn.map((i) => w.props.p[3 * i + 2]).join('/')); ghosts.push([Math.round(bx), Math.round(bz), +moved.toFixed(3), +(sp - sp2).toFixed(2), why.join(' ')]); } } };
     for (let i = 0; i < 6 / STEP; i++) { if (i % 120 === 0) st = (rnd() - 0.5) * 1.2; c.step(STEP, { throttle: 0.7, brake: 0, steer: st, handbrake: false, boost: false, keys: false }); steps++; if (i % 240 === 239) { w.update(c.x, c.z, 50); list = solids(); } }
     w.collide = orig;

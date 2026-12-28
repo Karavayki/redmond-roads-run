@@ -413,9 +413,9 @@ export class Traffic {
     // at the start of a piece moves the one ahead on)
     { const groups = this._grp || (this._grp = new Map()); for (const v of groups.values()) v.length = 0;
       for (const c of this.cars) { if (c.free) continue; const e = this.R.edges[c.ei], k = (c.ei * 2 + (c.dir > 0 ? 1 : 0)) * 8 + this.slot(c, e); let v = groups.get(k); if (!v) groups.set(k, v = []); v.push(c); }
-      for (const v of groups.values()) { if (v.length < 2) continue; v.sort((a, b) => b.s - a.s); let moved = false;
+      for (const v of groups.values()) { if (v.length < 2) continue; v.sort((a, b) => b.s - a.s);
         for (let j = 1; j < v.length; j++) { const lead = v[j - 1], c = v[j], m = (c.len + lead.len) / 2 + 1; if (lead.s - c.s >= m) continue;
-          if (lead.s - m >= 0) { c.s = lead.s - m; c.v = Math.min(c.v, lead.v); } else { lead.s = c.s + m; this.place(lead, false, 0); } this.place(c, false, 0); moved = true; } } }
+          if (lead.s - m >= 0) { c.s = lead.s - m; c.v = Math.min(c.v, lead.v); } else { lead.s = c.s + m; this.place(lead, false, 0); } this.place(c, false, 0); } } }
     // draw
     // near cars in full, far ones (over farD m) as simple blocks: two instanced draws
     const n = this.cars.length; let nn = 0, nf = 0;

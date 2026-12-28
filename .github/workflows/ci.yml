@@ -15,6 +15,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run lint           # ESLint's recommended rules: no undefined names, no unused code
       - run: npm run build
       - run: node tests/prebake.mjs   # the stored start-up results match the code and map (no browser needed)
       - run: npx playwright install --with-deps chromium

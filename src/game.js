@@ -330,7 +330,7 @@ export class Game {
   }
   buildRouteMesh() {
     if (!this.route) { this.routeMesh.visible = false; return; }
-    const P = this.route.pts, car = this.car, T = this.world.T, R = this.world.R;
+    const P = this.route.pts, car = this.car;
     // project car onto the route
     let bi = 0, bd = 1e18;
     for (let k = 0; k < P.length / 2 - 1 && k < 400; k++) { const d = (P[2 * k] - car.x) ** 2 + (P[2 * k + 1] - car.z) ** 2; if (d < bd) { bd = d; bi = k; } }

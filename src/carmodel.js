@@ -119,7 +119,7 @@ export function buildCarModel(spec, paint, P, opts = {}) {
   // (searched only between the end and its wheel arch, where the skin is a plain nose or tail)
   const surfZ = (x, y, end) => { const ax = Math.abs(x) + 1e-5; let a = end * L, b = end * Math.min(L - 0.05, wz + AR + 0.02); if (half(a, y) > ax) return a;
     if (half(b, y) <= ax) {   // the skin at mid-car is lower here (a falling deck or bonnet): walk in from the end
-      let best = a, bh = -1, found = false; for (let z = a; Math.abs(z) > Math.abs(b); z -= end * 0.01) { const h = half(z, y); if (h > ax) { b = z; found = true; break; } if (h > bh) { bh = h; best = z; } a = z; }
+      let found = false; for (let z = a; Math.abs(z) > Math.abs(b); z -= end * 0.01) { const h = half(z, y); if (h > ax) { b = z; found = true; break; } a = z; }
       if (!found) return null; }
     for (let i = 0; i < 26; i++) { const m = (a + b) / 2; if (half(m, y) > ax) b = m; else a = m; } return b; };
   // a piece that lies on the nose or tail skin (lamp, grille, plate, lens): a fine grid over a rounded rectangle,
@@ -220,7 +220,7 @@ export function buildCarModel(spec, paint, P, opts = {}) {
   }
 
   // ---- front: headlights, daytime strip, grille, intake, splitter, plate ----
-  const noseTop = lineAt(top, -L + 0.2), hy = noseTop - 0.14, tailTop = lineAt(top, L - 0.2), ty = tailTop - 0.13, lz = sh.endR * 0.5 + 0.02;
+  const noseTop = lineAt(top, -L + 0.2), hy = noseTop - 0.14, tailTop = lineAt(top, L - 0.2), ty = tailTop - 0.13;
   for (const sx of [-1, 1]) {
     // lights set into the skin: a dark housing, the lamp a few millimetres out from it, a clear cover over both
     // each light kept clear of where the nose or tail rounds off at its height, so its corner never folds over the edge

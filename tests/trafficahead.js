@@ -17,7 +17,7 @@
       const rgt = [-rfz, rfx]; c.place(rx + rgt[0] * 1.8, rz + rgt[1] * 1.8, Math.atan2(-rfx, -rfz)); c.vx = rfx * V; c.vz = rfz * V;
       r.sim(1 / 30, {});
       if (i % 15 === 0 && i > 60) { k++; const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw);
-        const pts = []; for (let d = 0; d <= 200; d += 10) { const a = along(c.x, c.z, fx, fz, d); if (!a) break; const t = { ei: a.ei, dir: 1, s: a.sa, lane: 0.5 }; const e = a.e, p = e.pts, cum = e.cum; let q = 0; while (q < cum.length - 2 && cum[q + 1] < a.sa) q++; const L = cum[q + 1] - cum[q] || 1, tt = (a.sa - cum[q]) / L; pts.push([p[2 * q] + (p[2 * q + 2] - p[2 * q]) * tt, p[2 * q + 1] + (p[2 * q + 3] - p[2 * q + 1]) * tt]); }
+        const pts = []; for (let d = 0; d <= 200; d += 10) { const a = along(c.x, c.z, fx, fz, d); if (!a) break; const e = a.e, p = e.pts, cum = e.cum; let q = 0; while (q < cum.length - 2 && cum[q + 1] < a.sa) q++; const L = cum[q + 1] - cum[q] || 1, tt = (a.sa - cum[q]) / L; pts.push([p[2 * q] + (p[2 * q + 2] - p[2 * q]) * tt, p[2 * q + 1] + (p[2 * q + 3] - p[2 * q + 1]) * tt]); }
         for (const q of T.cars) { const dx = q.x - c.x, dz = q.z - c.z, d = Math.hypot(dx, dz); if (d < 150) near150++; if (d > 200 || d < 3) continue; if ((dx * fx + dz * fz) / d > Math.cos(0.6)) cone++;
           let m = 1e9; for (const [px, pz] of pts) m = Math.min(m, Math.hypot(q.x - px, q.z - pz)); if (m < 15) own++; } } }
     out[nm] = { coneAhead200: +(cone / k).toFixed(2), onOwnRoadAhead200: +(own / k).toFixed(2), within150: +(near150 / k).toFixed(1) }; }

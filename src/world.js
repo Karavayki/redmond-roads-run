@@ -3,7 +3,7 @@ import { groundMaterial } from './terrain.js';
 import { roadMaterial, junctionMaterial, patchRoadUv } from './roads.js';
 import { buildingMaterial } from './buildings.js';
 import { waterMaterial, waterGeometry } from './nature.js';
-import { TreeKit, buildTreeMeshes, treeBuilder, TreeShadows } from './trees.js';
+import { TreeKit, treeBuilder, TreeShadows } from './trees.js';
 import { coverReport } from './roadfit.js';
 import { sidewalkMaterial } from './sidewalks.js';
 import { U, hashInt } from './shared.js';

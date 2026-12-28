@@ -255,7 +255,7 @@ export class Hud {
     e.nitro.style.width = `${car.nitro}%`; e.nitro.parentNode.classList.toggle('on', car.boosting);
     e.street.textContent = roadName || '';
     if (game.phase === 'deliver' && game.order) {
-      const o = game.order, d = Math.hypot(o.dest.x - car.x, o.dest.z - car.z);
+      const o = game.order;
       e.order.innerHTML = `<b>Deliver to</b> ${esc(o.dest.name)}<span class="ot ${o.left < 0 ? 'late' : o.left < 10 ? 'warn' : ''}">${o.left < 0 ? 'late' : Math.ceil(o.left) + 's'}</span>`;
       e.cond.style.width = `${game.condition}%`; e.cond.parentNode.style.display = 'block';
       e.order.style.display = 'block';

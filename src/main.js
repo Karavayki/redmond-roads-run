@@ -261,7 +261,7 @@ async function boot() {
     const S = car.spec, fx_ = -Math.sin(car.yaw), fz = -Math.cos(car.yaw), rx = Math.cos(car.yaw), rz = -Math.sin(car.yaw);
     // one record per wheel: where it is, what it is on, how much it slides and how much weight it carries.
     // Marks, smoke, dust and flecks read it here, and the tyre sound reads it in audio.drive()
-    const vf = car.fwd, vl = car.vx * rx + car.vz * rz, ax = (vf - (fx.vf0 ?? vf)) / Math.max(dt, 1e-3); fx.vf0 = vf;
+    const vf = car.fwd, vl = car.vx * rx + car.vz * rz;
     const burn = input.state.throttle && car.speed < 6 && input.state.handbrake;
     const W4 = car.wheel || (car.wheel = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, surf: 'road', slip: 0, load: 0.25 })));
     for (let w = 0; w < 4; w++) {

@@ -144,7 +144,7 @@ export class Sidewalks {
     return out;
   }
   buildGeometry(ids) {
-    const T = this.T, R = this.R; const pos = [], nor = [], uv = [], idx = []; let base = 0;
+    const pos = [], nor = [], uv = [], idx = []; let base = 0;
     const quad = (a, b, c, d, n, u0, u1, v0, v1) => {
       pos.push(...a, ...b, ...c, ...d); for (let i = 0; i < 4; i++) nor.push(...n);
       uv.push(u0, v0, u1, v0, u1, v1, u0, v1); idx.push(base, base + 1, base + 2, base, base + 2, base + 3); base += 4;
