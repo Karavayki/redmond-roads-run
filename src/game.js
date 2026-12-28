@@ -103,7 +103,7 @@ export class Game {
     }
     const sd = R.sideAt(e, n.k, n.t, [0, 0, 0, 0]), per = e.mode === 1 && e.lanes >= 4 ? 2 : 1, off = sg > 0 ? sd[3] * 0.5 / per : -sd[1] * 0.5 / per;   // the inner right-hand lane
     car.place(n.px - n.dirz * off, n.pz + n.dirx * off, Math.atan2(-n.dirx * sg, -n.dirz * sg));
-    this.startDir = sg; car.nitro = 100;
+    this.startDir = sg; car.nitro = 100; car.assistPrefer = null;
     const fresh = (this.save.stats.deliveries || 0) < 3;   // a new player gets the one line that explains the game
     this.hud.toast(fresh ? 'Follow the arrows to the orange light, and slow down there to pick up an order.' : mode === 'free' ? 'Free roam: explore Redmond. Orange beacons have orders if you want them.' : 'Pick up an order at an orange beacon', 'big');
     this.clearCups();
@@ -233,7 +233,7 @@ export class Game {
       const q = this._rq, r = q.target !== this.routeTarget ? null : R.routeRun(this._rs, performance.now() + 1.2);
       if (q.target !== this.routeTarget) { this._rq = null; this.routeT = 0; }
       else if (r === null && !q.any) { q.any = true; R.routeBegin(this._rs, R.nearestNode(car.x, car.z, 120, R.anyRoad), q.target.node, R.anyRoad); }
-      else if (r !== undefined) { if (r) { r.pts.push(q.target.x, q.target.z); if (q.lead) r.pts = q.lead.concat(r.pts); } this.route = r; this._rq = null; this.buildRouteMesh(); }
+      else if (r !== undefined) { if (r) { r.pts.push(q.target.x, q.target.z); if (q.lead) r.pts = q.lead.concat(r.pts); } this.route = r; car.assistPrefer = r ? new Set(r.edges) : null; /* the steering help follows the arrows at junctions */ this._rq = null; this.buildRouteMesh(); }
     } else if (this.route && (this._rt = (this._rt || 0) + dt) > 0.25) { this._rt = 0; this.buildRouteMesh(); }
     this.routeMat.uniforms.uT.value = this.elapsed;
     this.routeMat.uniforms.uCol.value.setHex(this.phase === 'deliver' ? 0x40ff90 : 0xffa040);

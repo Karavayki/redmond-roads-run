@@ -270,21 +270,29 @@ export class Roads {
   // Steering help: the centre of the lane the car is in, `look` metres ahead along the road in the car's direction
   // of travel (following the road's curve and, at junctions, the straightest way on or the preferred route).
   // Returns null off the road. ang is the angle between the car's heading and the road.
-  laneTarget(x, z, fx, fz, look, prefer = null, keepOff = null) {
+  laneTarget(x, z, fx, fz, look, prefer = null, keepOff = null, from = -1) {
     // the road the car is on: near, and running the way the car points (on a divided road, its own carriageway)
+    // first a street running within 41 degrees of the car's heading; only when there is none, a service lane the car
+    // is driving along, or up to 70 degrees off the street it was following, the next piece of it or a street of the
+    // route the arrows show (half way round a sharp corner, or knocked askew), reaching a little further
+    const fe = from >= 0 ? this.edges[from] : null;
     let n = null, bs = Infinity;
     const cx0 = Math.floor((x - this.gx0) / CELL), cz0 = Math.floor((z - this.gz0) / CELL);
-    for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
-      const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
-      for (let i = 0; i < l.length; i += 2) {
-        const ei = l[i], k = l[i + 1], e = this.edges[ei]; if (e.code > 6) continue;
-        const p = e.pts, ax = p[2 * k], az = p[2 * k + 1], dx = p[2 * k + 2] - ax, dz = p[2 * k + 3] - az, L = Math.hypot(dx, dz); if (L < 0.05) continue;
-        const ux = dx / L, uz = dz / L, al = (x - ax) * ux + (z - az) * uz; if (al < -8 || al > L + 8) continue;   // reaches across junctions
-        const t = Math.min(1, Math.max(0, al / L)), d = Math.abs((x - ax) * -uz + (z - az) * ux), dot = fx * ux + fz * uz;
-        if (Math.abs(dot) < 0.75 || d > 14) continue;
-        const out = al < 0 ? -al : al > L ? al - L : 0;
-        const score = d + out * 0.8 + (e.oneway && dot < 0 ? 8 : 0) + (1 - Math.abs(dot)) * 6;
-        if (score < bs) { bs = score; n = { ei, e, k, t, px: ax + ux * al, pz: az + uz * al, s: e.cum[k] + Math.min(L, Math.max(0, al)), dirx: ux, dirz: uz }; }
+    for (let pass = 0; pass < 2 && !n; pass++) {
+      const maxCode = pass ? 7 : 6, reach = pass ? 12 : 8, minDot = pass ? 0.35 : 0.75;
+      for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+        const l = this.grid.get(cz * this.gw + cx); if (!l) continue;
+        for (let i = 0; i < l.length; i += 2) {
+          const ei = l[i], k = l[i + 1], e = this.edges[ei]; if (e.code > maxCode) continue;
+          const onRoute = pass && (ei === from || (fe && (e.a === fe.a || e.a === fe.b || e.b === fe.a || e.b === fe.b) && e.name === fe.name) || (prefer && prefer.has(ei))); if (pass && !onRoute && e.code !== 7) continue;
+          const p = e.pts, ax = p[2 * k], az = p[2 * k + 1], dx = p[2 * k + 2] - ax, dz = p[2 * k + 3] - az, L = Math.hypot(dx, dz); if (L < 0.05) continue;
+          const ux = dx / L, uz = dz / L, al = (x - ax) * ux + (z - az) * uz; if (al < -reach || al > L + reach) continue;   // reaches across junctions
+          const t = Math.min(1, Math.max(0, al / L)), d = Math.abs((x - ax) * -uz + (z - az) * ux), dot = fx * ux + fz * uz;
+          if (Math.abs(dot) < (onRoute ? minDot : 0.75) || d > 14) continue;
+          const out = al < 0 ? -al : al > L ? al - L : 0;
+          const score = d + out * 0.8 + (e.oneway && dot < 0 ? 8 : 0) + (1 - Math.abs(dot)) * 6;
+          if (score < bs) { bs = score; n = { ei, e, k, t, px: ax + ux * al, pz: az + uz * al, s: e.cum[k] + Math.min(L, Math.max(0, al)), dirx: ux, dirz: uz }; }
+        }
       }
     }
     if (!n) return null;

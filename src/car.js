@@ -101,11 +101,13 @@ export class Car {
     // aim further ahead at speed, so the turn-in lag never makes it weave; nearer when the car points well off
     // the road, so it turns back firmly before it runs off the edge
     const look = (7 + vf * 0.85) * (1 - 0.55 * Math.min(1, (this.lastAng || 0) / 0.5));
-    const t = this.W.R.laneTarget(this.x, this.z, fx, fz, look, this.assistPrefer, this.laneOff === undefined ? null : this.laneOff);
-    this.lastAng = t ? t.ang : 0;
+    const t = this.W.R.laneTarget(this.x, this.z, fx, fz, look, this.assistPrefer, this.laneOff === undefined ? null : this.laneOff, this.laneEi);
+    this.lastAng = t ? t.ang : 0; if (t) this.laneEi = t.ei;   // (the street it follows, kept round a sharp corner)
     if (!t) { this.laneOff = null; return [steerIn, 1]; }
     this.laneOff = t.offT;
-    const A0 = 0.35, A1 = 0.61;                                // full help within 20 degrees, none past 35
+    // full help within 20 degrees, none past 35; slower than 12 m/s (half way round a sharp corner, or knocked askew by
+    // a bump) it keeps helping up to 70 degrees, so the car turns back into its lane instead of rolling off the road
+    const slowK = Math.max(0, Math.min(1, (12 - vf) / 6)), A0 = 0.35 + 0.45 * slowK, A1 = 0.61 + 0.6 * slowK;
     const fa = (t.ang - A0) / (A1 - A0), wAng = fa <= 0 ? 1 : fa >= 1 ? 0 : 1 - fa * fa;   // stays strong to about 30 degrees
     const g = Math.min(1, Math.max(0, (this.freeT - 0.1) / 0.4)), gate = g * g * (3 - 2 * g);
     const k = wAng * gate * this.assist; info.ang = t.ang; info.lat = t.lat;
@@ -119,7 +121,16 @@ export class Car {
     // on a slippery road it looks further ahead and wants the bend slower, so it eases off earlier
     const muW = this.surfaceGrip();
     const vb = this.W.R.bendSpeed(t.ei, t.s, t.sign, Math.min(200, 12 + vf * vf / (8 * muW)), (7 + 3 * (1 - this.assist)) * muW, 4 * muW, this.assistPrefer);
-    const over = vf - vb;
+    // a car ahead in this lane: ease off and brake gently as for a bend, to keep a gap that lets it stop behind
+    // (pressing a key to steer round it hands control back at once)
+    let vc = Infinity; const TR = this.traffic;
+    if (TR) for (const q of TR.cars) {
+      const dx = q.x - this.x, dz = q.z - this.z; if (Math.abs(dx) > 75 || Math.abs(dz) > 75) continue;
+      const al = dx * fx + dz * fz, lat = dx * rx + dz * rz; if (al < 3 || al > 75 || Math.abs(lat) > 2.3) continue;
+      const qv = q.free ? 0 : Math.max(0, q.v * (-Math.sin(q.yaw) * fx - Math.cos(q.yaw) * fz));   // its speed our way
+      vc = Math.min(vc, qv + Math.sqrt(2 * 4 * muW * Math.max(0, al - 7)));
+    }
+    const over = vf - Math.min(vb, vc);
     info.slow = over > 0 ? Math.min(6, over * 1.5) * k : 0;
     return [steerIn * (1 - k) + s * k, over > -1 ? Math.max(0, -over) * k + (1 - k) : 1];
   }
@@ -145,6 +156,7 @@ export class Car {
     return (h[0] + h[1] + h[2] + h[3]) / 4;
   }
   place(x, z, yaw) {
+    this.laneEi = -1;
     // put the car on the road at ground level, or on the deck when (x, z) is on a bridge, never on a deck above it
     const R = this.W.R, sf = R.surface(x, z), lowRoad = R.nearest(x, z, 12, (e) => e.code <= 8 && !(e.fl & 2));
     const onDeck = sf.onRoad && sf.n && (sf.n.e.fl & 2) && Math.hypot(sf.n.px - x, sf.n.pz - z) < sf.n.e.w / 2 + 0.5 && !(lowRoad && Math.hypot(lowRoad.px - x, lowRoad.pz - z) < lowRoad.e.w / 2 + 0.5);   // a road under the deck wins

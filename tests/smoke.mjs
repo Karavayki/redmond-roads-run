@@ -897,6 +897,15 @@ const fs0 = await ev(async () => { const r = window.__rr, g = r.game, c = r.car,
     out.push({ minCar: Math.round(minCar), onRoad: s.onRoad, ahead: +ahead.toFixed(2), told: toast.startsWith('Follow the arrows'), cam }); r.paused = false; }
   Math.random = rnd0; r.game.save.stats.deliveries = d0; return out; });
 check(fs0.every((o) => o.minCar >= 60 && o.onRoad && o.told && o.cam < 25) && fs0.every((o) => o.ahead > 0) && fs0.filter((o) => o.ahead > 0.5).length >= 4, 'a run starts on an empty stretch of road (no car within 60 m), with the arrows never behind it, one line for new players, and the camera behind it', JSON.stringify(fs0));
+// holding only the accelerator with full steering help, the car keeps to the road and its lane, follows the arrows
+// round corners, and keeps a gap to the car ahead (it used to crash 21 times in these six runs)
+const fs1 = await ev(async () => { const r = window.__rr, g = r.game, c = r.car, rnd0 = Math.random, a0 = c.assist; let crashes = 0, off = 0, n = 0;
+  for (let run = 0; run < 6; run++) { let sd = 777 + run * 7919; Math.random = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    await r.startRun(run % 2 ? 'rush' : 'free'); r.paused = true; c.assist = 1; const c0 = g.runStats.crashes;
+    for (let i = 0; i < 20 * 30; i++) { r.sim(1 / 30, { throttle: 1 }); if (!r.world.ground(c.x, c.z, c.y).onRoad) off++; n++; }
+    crashes += g.runStats.crashes - c0; r.paused = false; }
+  Math.random = rnd0; c.assist = a0; return { crashes, offRoadShare: +(off / n).toFixed(3) }; });
+check(fs1.crashes <= 9 && fs1.offRoadShare < 0.2, 'holding only the accelerator, the steering help keeps the car on the road and clear of the car ahead', JSON.stringify(fs1));
 // crossing stripes are averaged over each pixel in both road shaders (High and Lite), so far off or at a slant they fade
 // to grey instead of breaking into scattered white dots
 const cwf = await p.evaluate(async () => { const t = await (await fetch('game.js')).text(); return { filtered: t.split('clamp((Fa - Fb) / sw, 0.0, 1.0)').length - 1, raw: t.split('step(0.5, fract((across + cL) / 1.2))').length - 1 }; });
