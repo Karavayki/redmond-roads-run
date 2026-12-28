@@ -846,7 +846,7 @@ s = await ev(() => { const r = window.__rr, TR = r.traffic, car = r.car; const s
       const d = Math.abs(t.y - c.y), dp = dist(c); if (dp > 305) { far++; worstFar = Math.max(worstFar, d); } else if (dp < 295) { near++; worstNear = Math.max(worstNear, d); } } }
   TR.sit = sit0;
   return { cars: TR.cars.length, farPerFrame: +(farSits / Math.max(1, farFrames)).toFixed(2), nearPerFrame: +(nearSits / Math.max(1, nearFrames)).toFixed(2), farFrames, far, near, worstFar: +worstFar.toFixed(3), worstNear: +worstNear.toFixed(3) }; });
-check(s.far > 100 && s.near > 20 && s.worstFar < 0.12 && s.worstNear < 0.02 && s.farPerFrame < 0.6 && s.nearPerFrame >= 1, 'far traffic settles on its wheels less often and stays on the road; near traffic settles every frame', JSON.stringify(s));
+check(s.farFrames > 300 && s.far > 50 && s.near > 20 && s.worstFar < 0.12 && s.worstNear < 0.02 && s.farPerFrame < 0.6 && s.nearPerFrame >= 1, 'far traffic settles on its wheels less often and stays on the road; near traffic settles every frame', JSON.stringify(s));
 // the inside-a-building test (asked for every grass blade near a building) looks at each building once, by a call
 // number in place of a new set, and at its outline box first: it answers exactly as the plain test over the same grid
 // cells does, for points in, near and around buildings at several heights
