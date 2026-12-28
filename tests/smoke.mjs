@@ -856,6 +856,10 @@ check(tac.arterial.onOwnRoadAhead200 >= 7 && tac.residential.onOwnRoadAhead200 >
 // Lite keeps clearly more traffic than it first had (8 cars): 16, about two cars on the road ahead
 const ltc = await ev(() => { const r = window.__rr, was = r.qName || 'auto'; r.applyQuality('lite'); const n = r.traffic.max; r.applyQuality(was); return { max: n }; });
 check(ltc.max >= 16, 'Lite keeps 16 traffic cars', JSON.stringify(ltc));
+// crossing stripes are averaged over each pixel in both road shaders (High and Lite), so far off or at a slant they fade
+// to grey instead of breaking into scattered white dots
+const cwf = await p.evaluate(async () => { const t = await (await fetch('game.js')).text(); return { filtered: t.split('clamp((Fa - Fb) / sw, 0.0, 1.0)').length - 1, raw: t.split('step(0.5, fract((across + cL) / 1.2))').length - 1 }; });
+check(cwf.filtered >= 2 && cwf.raw === 0, 'crossing stripes are smoothed per pixel on High and Lite (no scattered dots)', JSON.stringify(cwf));
 // traffic sliding over a bridge's end in rain and wet snow never dips into the road
 const BEC = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'bridgeend.js'), 'utf8');
 const bec = await p.evaluate(`(${BEC.slice(BEC.indexOf('(async')).trim().replace(/;$/, '')})()`);

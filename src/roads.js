@@ -830,7 +830,8 @@ export function roadMaterial() {
       // crosswalk stripes just before busy junctions
       // (through a median opening the stripes run on to the middle, where the other half's stripes meet them)
       float xL = opening > 0.5 && med > 0.3 ? -gL : -cL + 0.25, xR = opening > 0.5 && gR - cR > 0.3 ? gR : cR - 0.25;
-      if (cw > 0.5 && de < w * 0.55 + 4.0 && de > w * 0.55 + 1.0 && across > xL && across < xR) col = mix(col, vec3(0.8), step(0.5, fract((across + cL) / 1.2)) * 0.85);
+      { float sx = (across + cL) / 1.2, sw = max(fwidth(sx), 1e-4), Fa = floor(sx + sw * 0.5) * 0.5 + max(fract(sx + sw * 0.5) - 0.5, 0.0), Fb = floor(sx - sw * 0.5) * 0.5 + max(fract(sx - sw * 0.5) - 0.5, 0.0);   /* the stripes averaged over the pixel: no scattered dots where they shrink to a pixel or less (far off or at a slant) */
+      if (cw > 0.5 && de < w * 0.55 + 4.0 && de > w * 0.55 + 1.0 && across > xL && across < xR) col = mix(col, vec3(0.8), clamp((Fa - Fb) / sw, 0.0, 1.0) * 0.85); }
       diffuseColor.rgb = col;
       // slush in wet snow: along the edges and in a ridge between each lane's wheel tracks, which stay dark and wet;
       // the lane lines stay clear (traffic keeps them swept), so the markings stay readable
