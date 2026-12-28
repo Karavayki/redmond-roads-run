@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { loadAll } from './data.js';
 import { buildCity, CITY_STEPS, useBake } from './city.js';
 import { skyMapSteps } from './skylight.js';
-import { Loading, nextFrame } from './loading.js';
+import { Loading, nextFrame, nextPaint } from './loading.js';
 import { World } from './world.js';
 import { Signs } from './signs.js';
 import { Sky } from './sky.js';
@@ -596,14 +596,14 @@ async function boot() {
       for (const o of list) renderer.compile(o, camera, scene);
       for (;;) { const ps = list.flatMap(progs), ready = ps.filter((pr) => pr.isReady()).length; loading.set('shaders', 0.6 * ready / Math.max(1, ps.length), `Preparing the graphics card: ${ready} of ${ps.length} drawing programs ready…`); if (ready >= ps.length) break; await nextFrame(); }
     } else for (let k = 0; k < list.length; k++) {   // one at a time, between frames
-      if (performance.now() - t > 40) { loading.set('shaders', 0.6 * k / list.length, `Preparing the graphics card: drawing program ${k + 1} of ${list.length}…`); await nextFrame(); t = performance.now(); }
+      if (performance.now() - t > 40) { loading.set('shaders', 0.6 * k / list.length, `Preparing the graphics card: drawing program ${k + 1} of ${list.length}…`); await nextPaint(); t = performance.now(); }
       renderer.compile(list[k], camera, scene);
       for (const pr of progs(list[k])) pr.getUniforms();   // waits for this program to be ready
     } }
   // the big pictures go to the graphics card one per frame (else all of them inside the first picture)
   { const texs = new Set(); for (const u of Object.values(U)) if (u.value && u.value.isTexture) texs.add(u.value); scene.traverseVisible((o) => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'alphaMap', 'normalMap']) if (m[k] && m[k].isTexture) texs.add(m[k]); });
     let i = 0; for (const tx of texs) { if (!tx.image) continue; loading.set('shaders', 0.6 + 0.05 * i++ / texs.size, 'Preparing the graphics card: sending the map pictures…'); renderer.initTexture(tx); await nextFrame(); } }
-  loading.set('shaders', 0.6, 'Preparing the graphics card: the first picture…'); await nextFrame();
+  loading.set('shaders', 0.6, 'Preparing the graphics card: the first picture…'); await nextPaint();
   { const gl = renderer.getContext(), px = new Uint8Array(4); renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
   if (qName === 'auto') {
     loading.set('shaders', 0.85, 'Checking how fast this computer draws…'); await nextFrame();

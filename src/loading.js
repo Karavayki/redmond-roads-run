@@ -5,6 +5,9 @@
 const SHARE = { download: 18, read: 6, city: 46, world: 6, graphics: 14, nearby: 10, shaders: 10 };
 
 export const nextFrame = () => new Promise((r) => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 60); });   // (a tab in the background draws no frames: go on anyway)
+// before a step that holds the page for a while: wait until the screen has really been drawn with the new line (a
+// slow frame can take longer than nextFrame waits), so the player reads what is happening during the wait
+export const nextPaint = () => new Promise((r) => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 1500); });
 
 export class Loading {
   constructor() {
