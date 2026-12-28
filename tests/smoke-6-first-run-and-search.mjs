@@ -183,6 +183,30 @@ export default async (t) => {
     'a typed address (any common spelling, with or without city and zip) starts on the road in front of it and never goes in the link; a missing number starts at the nearest one and says so',
     JSON.stringify({ addr: ss.addr.map((d) => ({ ...d, street: undefined })), near: ss.near, none: !!ss.none.err }),
   );
+  // a failed address download is tried again on the next typed address (a fresh search object, so the shared one keeps its list)
+  {
+    const retry = await ev(async () => {
+      const r = window.__rr,
+        f0 = window.fetch,
+        F = new r.finder.constructor(r.world.D, r.world.R, () => null);
+      let fails = 1;
+      window.fetch = (u, o) =>
+        String(u).includes('addresses.bin') && fails-- > 0 ? Promise.reject(new TypeError('offline')) : f0(u, o);
+      try {
+        const q = '15670 NE 85th St',
+          a = await F.resolve(q),
+          b = await F.resolve(q);
+        return { first: a.error ? 'error' : a.kind, second: b.error ? 'error' : b.kind };
+      } finally {
+        window.fetch = f0;
+      }
+    });
+    check(
+      retry.first === 'error' && retry.second === 'address',
+      'a failed address download shows a message and is tried again on the next typed address',
+      JSON.stringify(retry),
+    );
+  }
   {
     // the shipped address file holds street names, house numbers and points only: no names, units, postcodes or sources
     const zb = (await import('node:zlib')).inflateSync(fs.readFileSync(path.join(root, 'data', 'addresses.bin')));

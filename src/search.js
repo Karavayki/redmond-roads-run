@@ -256,6 +256,10 @@ export class StartSearch {
         this.addr = streets;
         return streets;
       })();
+    // a failed download is tried again the next time an address is typed, not remembered until the page reloads
+    this.addrLoading.catch(() => {
+      this.addrLoading = null;
+    });
     return this.addrLoading;
   }
 
