@@ -226,6 +226,20 @@ export default async (t) => {
     );
   }
   {
+    // names short enough for a sign or the order line, cut where the name itself breaks: never inside a word, and no
+    // note after a bar, colon, slash or bracket ("Cafeteri", "Papa Murphy's | Take 'N' Bake Pizza" before)
+    const P = JSON.parse(fs.readFileSync(path.join(root, 'data', 'places.json'), 'utf8')).places,
+      S = JSON.parse(fs.readFileSync(path.join(root, 'data', 'signs.json'), 'utf8'));
+    const cut = P.map((p) => p[0])
+      .concat(S.map((s) => s[0]))
+      .filter((n) => n.length > 48 || /\s\|\s|:\s|\s\/\s|\s\(|\b(cafeteri|programmi|redmon|cent)$|\b(and|of|the|&)$/i.test(n));
+    check(
+      cut.length === 0,
+      'place and shop names are whole: at most 48 letters, cut only between words, with no added notes',
+      JSON.stringify(cut.slice(0, 6)),
+    );
+  }
+  {
     // shop and restaurant names as people see them on the shop: no company-register suffix, "Dba", register number or
     // all-capitals; charities filed as food are no takeout pickup
     const P = JSON.parse(fs.readFileSync(path.join(root, 'data', 'places.json'), 'utf8')).places,

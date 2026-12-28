@@ -72,6 +72,26 @@ def tidy_name(name):
         n = " ".join(word(w, i == 0) for i, w in enumerate(n.split()))
     return n
 
+def short_name(n):
+    """A name short enough for a sign or the order line, cut where the name itself breaks, never inside a word:
+    "Jack's BBQ & Steakhouse - Bellevue | Redmond" -> "Jack's BBQ & Steakhouse", "BMW of Bellevue, Certified
+    Collision Repair Center" -> "BMW of Bellevue"."""
+    n = re.split(r"\s+\|\s+|:\s+|\s+/\s+|\s+\(", n)[0].strip()          # a note after "|", ":", "/" or "(" is never the name
+    if len(n) > 40:
+        for sep in (r"\s+[-–]\s+", r",\s+"):
+            head = re.split(sep, n)[0].strip()
+            if len(head) >= 4: n = head
+    if len(n) > 48:
+        cut = n[:49].rsplit(" ", 1)[0]
+        n = re.sub(r"(\s+(&|and|of|the|at|for|in|on|by|to|a|an|[-–,]))+$", "", cut, flags=re.I).strip(" ,-–")
+    return n
+
+def small_words(n):
+    """Short joining words in lower case, as a shop writes them: "City Of Sammamish" -> "City of Sammamish" (done after the
+    person-name test, which reads the capitals)."""
+    w = n.split()
+    return " ".join(x.lower() if i and i < len(w) - 1 and x.lower() in SMALL and x[0].isupper() and x[1:].islower() else x for i, x in enumerate(w))
+
 CHARITY = {"charity_organization", "social_or_community_service", "food_bank", "donation_center", "non_profit_organization", "civic_organization"}
 base_name = lambda n: re.split(r"\s+[-–]\s+", tidy_name(n) or n)[0].strip().lower()
 def charities(names, taxonomies):
@@ -89,7 +109,7 @@ def keep(nm, cat, conf, osx, brand, srcs, extra=(), charity=frozenset()):
     if not nm or not nm.get("primary") or (conf or 0) < 0.6 or osx in ("permanently_closed", "temporarily_closed"): return None, "no name / low confidence / closed"
     name = tidy_name(nm["primary"])
     if not name: return None, "a register entry or a town, no shop name"
-    name = name[:48]
+    name = short_name(name)
     if re.search(r"[^\W\d_]", name) and not re.search(r"[A-Za-z]", name): return None, "no name in Latin letters"   # (the town's own entry in Chinese; "76" stays)
     food = cat in FOOD_CATS
     if food and base_name(name) in charity: return None, "a charity filed as food"
@@ -100,4 +120,4 @@ def keep(nm, cat, conf, osx, brand, srcs, extra=(), charity=frozenset()):
     # a shop or business must be confirmed by two sources or be a known brand (business registries alone can list home offices)
     nsrc = len({s_["dataset"] for s_ in (srcs or []) if not s_["dataset"].lower().startswith("overture")})
     if not food and cat not in CIVIC and not has_brand and nsrc < 2: return None, "only one source and no brand"
-    return name, food
+    return small_words(name), food

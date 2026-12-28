@@ -431,7 +431,7 @@ stats["props"] = dict(collections.Counter(p[2] for p in props))
 #  - homes are never addresses: a home drop-off is "a home on <street>", at a point on that street.
 #  - every stop is stored at a point on the road, not at the building.
 import re
-from placerules import FOOD_CATS, DEST_CATS, CIVIC, personish, keep, charities, tidy_name
+from placerules import FOOD_CATS, DEST_CATS, CIVIC, personish, keep, charities, tidy_name, short_name, small_words
 drive_lines = []; drive_names = []
 for sub, cl, nm, g in zip(seg["subtype"], seg["class"], seg["names"], seg["geometry"]):
     if sub == "road" and cl in DRIVE and DRIVE[cl][0] <= 6:
@@ -458,10 +458,10 @@ for nm, cat, conf, g, osx, brand, srcs in zip(pl["names"], pl["basic_category"],
     seen.add(key)
     places.append([name, cat, r[0], r[1], 1 if food else 0])
 for n, x, z, a in named_buildings:
-    n = tidy_name(n) or ""
+    n = short_name(tidy_name(n) or "")
     if not n or personish(n) or len(n.split()) < 2 or not re.search(r"[A-Za-z]{3}", n) or re.search(r"medic|dental|health|clinic|care|wellness|orthodont|pediatr|hospice|counsel|therap", n, re.I): continue
     r = on_road(x, z)
-    if r: places.append([n[:48], "building", r[0], r[1], 0])
+    if r: places.append([small_words(n), "building", r[0], r[1], 0])
 # homes: points along named residential streets, labelled by street only
 homes = []
 for (name, code), L in zip(drive_names, drive_lines):
