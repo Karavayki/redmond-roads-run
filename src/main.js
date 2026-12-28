@@ -1755,7 +1755,10 @@ async function boot() {
   hud.mapReady = hud.prerenderMap(world, landTex.image, nextFrame); // in short parts while the menu is up; a run waits for it
   requestAnimationFrame(frame);
 
-  // test / debug hooks
+  // Test hooks. The play-test (tests/smoke.mjs and its parts) drives the real game through this one object: it steps
+  // the simulation (sim), draws a frame (render), starts runs, and reads the world, car, traffic and timings to check
+  // the rules. The game itself never reads it. It is left in the shipped build on purpose, so the same checks can be
+  // run against the live page; it holds nothing private, only what the page already shows or computes.
   window.__rr = {
     get menuArmedAt() {
       return menuArmedAt;
