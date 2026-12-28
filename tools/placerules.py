@@ -43,12 +43,56 @@ def personish(name):
 
 CIVIC = {"park", "playground", "dog_park", "skate_park", "golf_course", "sport_field", "sport_court", "stadium_arena", "sports_complex", "community_center", "library", "museum", "elementary_school", "middle_school", "high_school", "college_university", "fire_station", "police_station", "train_station", "government_office", "courthouse", "beach", "nature_reserve", "fairgrounds", "shopping_mall", "hospital", "public_transit_facility_or_service", "cultural_center", "swimming_pool"}
 
-def keep(nm, cat, conf, osx, brand, srcs, extra=()):
+ACRONYMS = {"REI", "AMC", "UPS", "CVS", "USPS", "IHOP", "KFC", "BMW", "GNC", "DSW", "PCC", "QFC", "BJS", "TJ", "USA", "LA", "NW", "NE", "WA", "AT", "LG", "HP", "IKEA"}
+SMALL = {"of", "the", "and", "at", "on", "in", "by", "for", "to", "a", "an"}
+LEGAL = re.compile(r"[\s,]+(l\.?l\.?c\.?|inc\.?|incorporated|corp\.?|corporation|co\.|ltd\.?|l\.?l\.?p\.?|p\.?l\.?l\.?c\.?|p\.?s\.?)$", re.I)
+def tidy_name(name):
+    """A company-register name as people see it on the shop, or None when it is only a register entry:
+    "Karsons Redmond Llc Dba Subway 56349" -> "Subway", "Pho Hanoi Llc" -> "Pho Hanoi", "ASIANA BISTRO" -> "Asiana
+    Bistro", "FASTB LLC 2708958" -> None (a register number, no shop name)."""
+    n = " ".join(name.split())
+    m = re.search(r"\b(?:dba|d/b/a|d\.b\.a\.?)\s+(.+)$", n, re.I)
+    if m: n = re.sub(r"\s*#?\s*\d{3,}$", "", m.group(1)).strip()     # the trading name, without its store number
+    elif re.search(r"\b\d{5,}\b", n) and LEGAL.search(re.sub(r"\s*\d{5,}$", "", n)): return None
+    n = re.sub(r"\s+#\s*\d+$|\s+\d{4,}$", "", n)     # a branch number: "7-Eleven 23456", "Starbucks #1234"
+    prev = None
+    while prev != n:
+        prev = n; m2 = LEGAL.sub("", n).strip(" ,-")
+        if not re.search(r"(&|\band)$", m2, re.I): n = m2     # "Pasta & Co." keeps its "Co."
+    if not n or re.fullmatch(r"(redmond|bellevue|kirkland|woodinville|sammamish|duvall|carnation)(,?\s*(wa|washington))?", n, re.I): return None   # a town, not a shop
+    letters = [c for c in n if c.isalpha()]
+    words = n.split()   # all capitals: "ASIANA BISTRO" -> "Asiana Bistro", "HOTWORX" -> "Hotworx"; a short single word (ARCO, BECU) is a brand's own spelling
+    if letters and all(c.isupper() for c in letters) and (len(words) > 1 and any(len(re.sub(r"[^A-Za-z]", "", w)) >= 4 for w in words) or len(letters) >= 6):
+        def word(w, first):
+            core = re.sub(r"[^A-Za-z]", "", w)
+            if core in ACRONYMS or not core: return re.sub(r"'S$", "'s", w)    # BJ'S -> BJ's
+            if core.lower() in SMALL and not first: return w.lower()
+            if len(core) <= 2 or not re.search(r"[AEIOUY]", core): return w      # NW, 76, QFC
+            return w[0] + w[1:].lower()
+        n = " ".join(word(w, i == 0) for i, w in enumerate(n.split()))
+    return n
+
+CHARITY = {"charity_organization", "social_or_community_service", "food_bank", "donation_center", "non_profit_organization", "civic_organization"}
+base_name = lambda n: re.split(r"\s+[-–]\s+", tidy_name(n) or n)[0].strip().lower()
+def charities(names, taxonomies):
+    """Names (before " - Branch") that Overture also lists as a charity or community service: "Hopelink - Kirkland",
+    filed as a juice bar, is the food bank's branch, not somewhere to pick up takeout."""
+    out = set()
+    for nm, tx in zip(names, taxonomies):
+        if nm and nm.get("primary") and tx and (tx.get("primary") in CHARITY or set(tx.get("hierarchy") or []) & CHARITY):
+            out.add(base_name(nm["primary"]))
+    return out
+
+def keep(nm, cat, conf, osx, brand, srcs, extra=(), charity=frozenset()):
     """(name, is_food) for a place that may go in, else (None, why it was left out). extra: more categories allowed
     (they still need two sources or a brand, and a name that is not a person's)."""
     if not nm or not nm.get("primary") or (conf or 0) < 0.6 or osx in ("permanently_closed", "temporarily_closed"): return None, "no name / low confidence / closed"
-    name = nm["primary"].strip()[:48]
+    name = tidy_name(nm["primary"])
+    if not name: return None, "a register entry or a town, no shop name"
+    name = name[:48]
+    if re.search(r"[^\W\d_]", name) and not re.search(r"[A-Za-z]", name): return None, "no name in Latin letters"   # (the town's own entry in Chinese; "76" stays)
     food = cat in FOOD_CATS
+    if food and base_name(name) in charity: return None, "a charity filed as food"
     if not food and cat not in DEST_CATS and cat not in extra: return None, "category not on the public list"
     if re.search(r"cigar|tobacco|vape|vapor|smoke|hookah|cannabis|marijuana|dispensary|liquor", name, re.I): return None, "tobacco, cannabis or liquor shop"
     has_brand = bool(brand and (brand.get("names") or {}).get("primary"))

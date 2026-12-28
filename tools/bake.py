@@ -431,7 +431,7 @@ stats["props"] = dict(collections.Counter(p[2] for p in props))
 #  - homes are never addresses: a home drop-off is "a home on <street>", at a point on that street.
 #  - every stop is stored at a point on the road, not at the building.
 import re
-from placerules import FOOD_CATS, DEST_CATS, CIVIC, personish, keep
+from placerules import FOOD_CATS, DEST_CATS, CIVIC, personish, keep, charities, tidy_name
 drive_lines = []; drive_names = []
 for sub, cl, nm, g in zip(seg["subtype"], seg["class"], seg["names"], seg["geometry"]):
     if sub == "road" and cl in DRIVE and DRIVE[cl][0] <= 6:
@@ -443,10 +443,11 @@ def on_road(x, z, maxd=70):
     L = drive_lines[i[0]]; p = L.interpolate(L.project(shapely.Point(x, z)))
     return round(p.x, 1), round(p.y, 1)
 
-pl = read("place", ["names", "basic_category", "confidence", "geometry", "operating_status", "brand", "sources"])
+pl = read("place", ["names", "basic_category", "confidence", "geometry", "operating_status", "brand", "sources", "taxonomy"])
+CHAR = charities(pl["names"], pl["taxonomy"])
 places = []; dropped = collections.Counter(); seen = set()
 for nm, cat, conf, g, osx, brand, srcs in zip(pl["names"], pl["basic_category"], pl["confidence"], pl["geometry"], pl["operating_status"], pl["brand"], pl["sources"]):
-    name, food = keep(nm, cat, conf, osx, brand, srcs)
+    name, food = keep(nm, cat, conf, osx, brand, srcs, charity=CHAR)
     if name is None: dropped[food] += 1; continue
     p = tr(shapely.from_wkb(g))
     if not WORLD.contains(p): continue
@@ -457,7 +458,8 @@ for nm, cat, conf, g, osx, brand, srcs in zip(pl["names"], pl["basic_category"],
     seen.add(key)
     places.append([name, cat, r[0], r[1], 1 if food else 0])
 for n, x, z, a in named_buildings:
-    if personish(n) or len(n.split()) < 2 or not re.search(r"[A-Za-z]{3}", n) or re.search(r"medic|dental|health|clinic|care|wellness|orthodont|pediatr|hospice|counsel|therap", n, re.I): continue
+    n = tidy_name(n) or ""
+    if not n or personish(n) or len(n.split()) < 2 or not re.search(r"[A-Za-z]{3}", n) or re.search(r"medic|dental|health|clinic|care|wellness|orthodont|pediatr|hospice|counsel|therap", n, re.I): continue
     r = on_road(x, z)
     if r: places.append([n[:48], "building", r[0], r[1], 0])
 # homes: points along named residential streets, labelled by street only

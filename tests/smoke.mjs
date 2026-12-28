@@ -945,7 +945,14 @@ check(addrOk && ss.near.kind === 'address' && ss.near.note === 1 && ss.none.err,
   const odd = head.streets.filter((n) => !streetLike.test(n));
   check(zb.subarray(0, 4).toString() === 'RRA1' && Object.keys(head).join() === 'streets,counts' && zb.length === 8 + hl + N * 12 && odd.length === 0, 'the address file holds only street names, house numbers and points', JSON.stringify({ keys: Object.keys(head), streets: head.streets.length, addresses: N, odd: odd.slice(0, 5) }));
 }
-// crossing stripes are averaged over each pixel in both road shaders (High and Lite), so far off or at a slant they fade
+{ // shop and restaurant names as people see them on the shop: no company-register suffix, "Dba", register number or
+  // all-capitals; charities filed as food are no takeout pickup
+  const P = JSON.parse(fs.readFileSync(path.join(root, 'data', 'places.json'), 'utf8')).places, S = JSON.parse(fs.readFileSync(path.join(root, 'data', 'signs.json'), 'utf8'));
+  const names = P.map((p) => p[0]).concat(S.map((s) => s[0]));
+  const bad = names.filter((n) => /\b(llc|inc|corp|corporation|ltd|pllc|dba)\b\.?$|\bdba\b|\d{5,}|^(redmond|bellevue|kirkland|woodinville|sammamish)(,? ?wa)?$/i.test(n) || (/[A-Z]{5,}/.test(n) && n === n.toUpperCase()));
+  const charityFood = P.filter((p) => p[4] && /hopelink|food bank/i.test(p[0])).map((p) => p[0]);
+  check(bad.length === 0 && charityFood.length === 0, 'shop names read as on the shop (no "LLC", "Dba", register numbers or all capitals), and no charity is a takeout pickup', JSON.stringify({ names: names.length, bad: bad.slice(0, 6), charityFood }));
+}
 // to grey instead of breaking into scattered white dots
 const cwf = await p.evaluate(async () => { const t = await (await fetch('game.js')).text(); return { filtered: t.split('clamp((Fa - Fb) / sw, 0.0, 1.0)').length - 1, raw: t.split('step(0.5, fract((across + cL) / 1.2))').length - 1 }; });
 check(cwf.filtered >= 2 && cwf.raw === 0, 'crossing stripes are smoothed per pixel on High and Lite (no scattered dots)', JSON.stringify(cwf));
