@@ -50,13 +50,14 @@ const check = (ok, what, extra = '') => { console.log((ok ? 'ok   ' : 'FAIL ') +
 const ev = (fn, arg) => p.evaluate(fn, arg);
 const shot = async (name) => { try { await ev(() => window.__rr.render(0.5)); await p.screenshot({ path: `smoke-shots/${name}.png`, timeout: 60000 }); } catch (e) { console.log(`note screenshot ${name} skipped (${e.name})`); } };
 
-// the loading screen, as the player sees it: each text it shows and the bar's width, sampled every 50 ms
-await p.addInitScript(() => { window.__load = { texts: [], widths: [] }; const iv = setInterval(() => { const b = document.querySelector('#loadbar i'), t = document.querySelector('#loadtxt'); if (!b || !t) return; const L = window.__load; if (L.texts[L.texts.length - 1] !== t.textContent) L.texts.push(t.textContent); const w = parseFloat(b.style.width) || 0; if (L.widths[L.widths.length - 1] !== w) L.widths.push(w); if (document.querySelector('#menu.show')) clearInterval(iv); }, 50); });
+// the loading screen, as the player sees it: each text it shows and the bar's width, read just before every frame is drawn
+await p.addInitScript(() => { window.__load = { texts: [], widths: [] }; const look = () => { const b = document.querySelector('#loadbar i'), t = document.querySelector('#loadtxt'); if (b && t) { const L = window.__load; if (L.texts[L.texts.length - 1] !== t.textContent) L.texts.push(t.textContent); const w = parseFloat(b.style.width) || 0; if (L.widths[L.widths.length - 1] !== w) L.widths.push(w); } if (!document.querySelector('#menu.show')) requestAnimationFrame(look); }; requestAnimationFrame(look); });
 await p.goto(`http://127.0.0.1:${port}/index.html`);
 await p.waitForFunction(() => window.__rr && document.querySelector('#menu.show'));
-{ const L = await p.evaluate(() => ({ ...window.__load, bake: window.__rr.bakeNote, used: window.__rr.usedBake, loadMs: window.__rr.loadMs, city: window.__rr.cityMs }));
+{ const L = await p.evaluate(() => ({ ...window.__load, log: window.__rr.loadLog, bake: window.__rr.bakeNote, used: window.__rr.usedBake, loadMs: window.__rr.loadMs, city: window.__rr.cityMs }));
   const want = ['Downloading the map', 'Reading the map', 'Smoothing the bends of', 'Laying', 'Setting', 'Preparing the graphics card', 'Ready'];
-  const missing = want.filter((w) => !L.texts.some((t) => t.startsWith(w))), back = L.widths.some((w, i) => i && w < L.widths[i - 1]);
+  // every step is named in turn; each one that lasts long enough to read (a fifth of a second) is on screen while it runs
+  const missing = want.filter((w) => !L.log.some(([t]) => t.startsWith(w))).concat(L.log.filter(([t, at], i) => i + 1 < L.log.length && L.log[i + 1][1] - at >= 200 && !L.texts.includes(t)).map(([t]) => 'not shown: ' + t)), back = L.widths.some((w, i) => i && w < L.widths[i - 1]);
   check(L.used && L.bake === 'used', 'the city\'s slow start-up steps are read back from the stored bake', JSON.stringify({ bake: L.bake, loadMs: L.loadMs, city: L.city }));
   const sk = await ev(() => { const r = window.__rr, w = r.world, st = r.skyMapSteps(w.T, w.B, w.trees); st.step(Infinity); const a = st.result().data, b = w.sky.data; let off = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) off++; return { off, n: a.length }; });
   check(sk.off === 0, 'the sky light worked out in the background thread is the same as worked out on the page', JSON.stringify(sk));

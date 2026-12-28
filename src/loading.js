@@ -9,7 +9,7 @@ export const nextFrame = () => new Promise((r) => { let done = false; const go =
 export class Loading {
   constructor() {
     this.bar = document.querySelector('#loadbar i'); this.txt = document.querySelector('#loadtxt'); this.sub = document.querySelector('#loadsub');
-    this.t0 = performance.now(); this.order = Object.keys(SHARE); this.total = Object.values(SHARE).reduce((a, b) => a + b, 0); this.at = 0; this.label = '';
+    this.t0 = performance.now(); this.order = Object.keys(SHARE); this.total = Object.values(SHARE).reduce((a, b) => a + b, 0); this.at = 0; this.label = ''; this.log = [];   // (each label shown, and when)
     this.timer = setInterval(() => this.hint(), 1000);
   }
   // phase: one of SHARE's names; frac: how much of it is done (0..1); label: what is happening, in plain words
@@ -17,7 +17,7 @@ export class Loading {
     let before = 0; for (const p of this.order) { if (p === phase) break; before += SHARE[p]; }
     const at = Math.min(1, (before + SHARE[phase] * Math.max(0, Math.min(1, frac))) / this.total);
     if (at > this.at) { this.at = at; if (this.bar) this.bar.style.width = `${(at * 100).toFixed(1)}%`; }
-    if (label && label !== this.label) { this.label = label; if (this.txt) this.txt.textContent = label; }
+    if (label && label !== this.label) { this.label = label; this.log.push([label, Math.round(performance.now() - this.t0)]); if (this.txt) this.txt.textContent = label; }
   }
   // the line under the step: why it takes a moment, and, once there is enough to go on, how long is left on this machine
   hint(soft = this.soft) {
