@@ -821,6 +821,27 @@ s = await ev(() => { const AQ = window.__rr.aq.constructor, log = []; const a = 
   return { slow, afterSlow, fast, afterFast, up, back, levelAfterBack: a.level, pausedLevel: paused.level, firstSlow: log[0] }; });
 check(s.slow[0] === 'sharpness down' && s.slow.includes('down') && s.afterSlow.level === 'med' && s.fast.includes('up') && s.afterFast.level === 'high' && s.up.includes('up') && s.back.includes('back') && s.levelAfterBack === 'med' && s.pausedLevel === 'high',
   'automatic graphics: sharpness drops first, levels step up when there is room, a slow step up is undone, menus and pauses are not judged', JSON.stringify(s));
+// bridge side walls run unbroken along both edges of every bridge: round bends and where two pieces of one bridge
+// meet (they used to leave a wedge-shaped gap on the outside of each bend, up to 3 m wide); only openings where
+// another road joins the bridge are left
+const rails = await ev((async () => { const r = window.__rr, R = r.world.R, E = R.edges;
+  const ids = []; E.forEach((e, i) => { if (e.fl & 2) ids.push(i); });
+  const g = R.bridgeGeometry(ids), P = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array;
+  // parapet faces: quads (4 vertices) with a horizontal normal whose top is 0.9 m above the bottom
+  const segs = [];
+  for (let q = 0; q < P.length / 12; q++) { const o = q * 12; if (Math.abs(N[q * 12 + 1]) > 0.1) continue; const y0 = P[o + 1], y2 = P[o + 10]; if (Math.abs(y2 - y0 - 0.9) > 0.01) continue; segs.push([P[o], P[o + 2], P[o + 3], P[o + 5]]); }
+  const cell = new Map(), key = (x, z) => Math.floor(x / 10) * 100000 + Math.floor(z / 10);
+  for (const s of segs) for (const [x, z] of [[s[0], s[1]], [s[2], s[3]], [(s[0] + s[2]) / 2, (s[1] + s[3]) / 2]]) { const k = key(x, z); if (!cell.has(k)) cell.set(k, []); cell.get(k).push(s); }
+  const dseg = (x, z, s) => { const dx = s[2] - s[0], dz = s[3] - s[1], L2 = dx * dx + dz * dz || 1e-9; let t = ((x - s[0]) * dx + (z - s[1]) * dz) / L2; t = Math.max(0, Math.min(1, t)); return Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t); };
+  let n = 0, gaps = 0, worst = 0, at = null;
+  for (const ei of ids) { const e = E[ei], hw = e.w / 2 + 0.4;
+    for (let s = 0.1; s < e.len - 0.05; s += 0.5) { const p = R.pointAt(e, s, 1);
+      for (const sg of [-1, 1]) { const x = p.x - p.dz * hw * sg, z = p.z + p.dx * hw * sg; let best = 9;
+        for (let cx = -1; cx <= 1; cx++) for (let cz = -1; cz <= 1; cz++) for (const sgm of cell.get(key(x + cx * 10, z + cz * 10)) || []) best = Math.min(best, dseg(x, z, sgm));
+        n++; if (best > 0.25) { gaps++; if (best > worst) { worst = best; at = [Math.round(x), Math.round(z), R.name(e)]; } } } } }
+  return { bridges: ids.length, samples: n, gaps, worst: +worst.toFixed(2), at };
+}));
+check(rails.samples > 15000 && rails.gaps <= 20, 'bridge side walls run unbroken round bends and between pieces of a bridge', JSON.stringify(rails));
 // traffic on every bridge deck: no tyre drops through where two decks meet (seen at a Redmond Way bridge end)
 s = await ev(() => { const W = window.__rr.world, R = W.R, TR = window.__rr.traffic; let n = 0, bad = 0; const ex = [];
   const road = (x, z, y) => { let v = -Infinity; const a = R.drawnY(x, z, y + 3, 0, true, true); if (a !== null && a > v) v = a; const b = R.drawnY(x, z, y + 0.6, 0, false, true); if (b !== null && b > v) v = b; return v; };

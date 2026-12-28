@@ -732,32 +732,38 @@ export class Roads {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setIndex(idx); g.computeBoundingSphere(); return g;
   }
-  // simple deck slab + parapets under bridge edges
+  // simple deck slab + parapets under bridge edges: the sides follow each bend with a mitred corner (a segment's own
+  // offset left a wedge-shaped gap on the outside of every bend), and run 0.3 m past the ends of the edge, so pieces of
+  // one bridge meet without a gap
   bridgeGeometry(list) {
-    const boxes = [];
-    for (const ei of list) {
-      const e = this.edges[ei]; if (!(e.fl & 2)) continue;
-      const p = e.pts, n = p.length / 2;
-      for (let k = 0; k < n - 1; k++) {
-        const ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
-        const L = Math.hypot(bx - ax, bz - az); if (L < 0.5) continue;
-        const ya = this.edgeY(e, e.cum[k]), yb = this.edgeY(e, e.cum[k + 1]);
-        boxes.push({ ax, az, bx, bz, ya, yb, w: e.w });
-      }
-    }
     const pos = [], nor = [], idx = []; let base = 0;
     const quad = (a, b, c, d, nx, ny, nz) => { pos.push(...a, ...b, ...c, ...d); for (let i = 0; i < 4; i++) nor.push(nx, ny, nz); idx.push(base, base + 1, base + 2, base, base + 2, base + 3); base += 4; };
-    for (const bx_ of boxes) {
-      const { ax, az, bx, bz, ya, yb, w } = bx_; const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz), rx = -dz / L, rz = dx / L, hw = w / 2 + 0.4;
-      for (const s of [-1, 1]) {
-        const ox = rx * hw * s, oz = rz * hw * s;
-        // parapet
-        const A = [ax + ox, ya + 0.1, az + oz], B = [bx + ox, yb + 0.1, bz + oz], C = [bx + ox, yb + 1.0, bz + oz], Dd = [ax + ox, ya + 1.0, az + oz];
-        quad(A, B, C, Dd, rx * s, 0, rz * s); quad(B, A, Dd, C, -rx * s, 0, -rz * s);
-        // slab side
-        quad([ax + ox, ya - 1.4, az + oz], [bx + ox, yb - 1.4, bz + oz], [bx + ox, yb + 0.1, bz + oz], [ax + ox, ya + 0.1, az + oz], rx * s, 0, rz * s);
+    for (const ei of list) {
+      const e = this.edges[ei]; if (!(e.fl & 2)) continue;
+      const p = e.pts, n0 = p.length / 2, P = [];
+      for (let k = 0; k < n0; k++) { const x = p[2 * k], z = p[2 * k + 1], q = P[P.length - 1]; if (!q || Math.hypot(x - q.x, z - q.z) >= 0.5) P.push({ x, z, y: this.edgeY(e, e.cum[k]) }); }
+      const n = P.length; if (n < 2) continue;
+      const hw = e.w / 2 + 0.4, seg = [];
+      for (let k = 0; k < n - 1; k++) { const dx = P[k + 1].x - P[k].x, dz = P[k + 1].z - P[k].z, L = Math.hypot(dx, dz); seg.push({ ux: dx / L, uz: dz / L }); }
+      // the offset direction at each point: the mitre between the two segments' sideways directions
+      const off = P.map((_, k) => {
+        const a = seg[Math.max(0, k - 1)], b = seg[Math.min(n - 2, k)];
+        let rx = -(a.uz + b.uz), rz = a.ux + b.ux; const L = Math.hypot(rx, rz) || 1; rx /= L; rz /= L;
+        const c = Math.max(0.5, rx * -b.uz + rz * b.ux);   // cos of half the turn (limited where it turns very sharply)
+        return { rx: rx / c, rz: rz / c };
+      });
+      const ext = (k, s) => { const u = seg[k === 0 ? 0 : n - 2]; return { x: P[k].x + u.ux * 0.3 * s, z: P[k].z + u.uz * 0.3 * s }; };
+      const at = (k) => (k === 0 ? ext(0, -1) : k === n - 1 ? ext(n - 1, 1) : P[k]);
+      for (let k = 0; k < n - 1; k++) {
+        const A0 = at(k), B0 = at(k + 1), ya = P[k].y, yb = P[k + 1].y, oa = off[k], ob = off[k + 1], u = seg[k];
+        for (const s of [-1, 1]) {
+          const ax = A0.x + oa.rx * hw * s, az = A0.z + oa.rz * hw * s, bx = B0.x + ob.rx * hw * s, bz = B0.z + ob.rz * hw * s, nx = -u.uz * s, nz = u.ux * s;
+          const A = [ax, ya + 0.1, az], B = [bx, yb + 0.1, bz], C = [bx, yb + 1.0, bz], Dd = [ax, ya + 1.0, az];
+          quad(A, B, C, Dd, nx, 0, nz); quad(B, A, Dd, C, -nx, 0, -nz);   // parapet, both faces
+          quad([ax, ya - 1.4, az], [bx, yb - 1.4, bz], [bx, yb + 0.1, bz], [ax, ya + 0.1, az], nx, 0, nz);   // slab side
+        }
+        quad([A0.x - oa.rx * hw, ya - 1.4, A0.z - oa.rz * hw], [A0.x + oa.rx * hw, ya - 1.4, A0.z + oa.rz * hw], [B0.x + ob.rx * hw, yb - 1.4, B0.z + ob.rz * hw], [B0.x - ob.rx * hw, yb - 1.4, B0.z - ob.rz * hw], 0, -1, 0);
       }
-      quad([ax - rx * hw, ya - 1.4, az - rz * hw], [ax + rx * hw, ya - 1.4, az + rz * hw], [bx + rx * hw, yb - 1.4, bz + rz * hw], [bx - rx * hw, yb - 1.4, bz - rz * hw], 0, -1, 0);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
