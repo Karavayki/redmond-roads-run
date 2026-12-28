@@ -722,6 +722,24 @@ s = await ev(() => { const r = window.__rr; r.applyQuality('low'); r.game.startH
 check(s, 'low graphics setting renders');
 await ev(() => window.__rr.applyQuality('auto'));
 
+// keys and clicks during the loading never skip the menu: Enter, Space, W, the arrows and clicks where the Play button
+// appears, all through the loading. Input made while the page is busy reaches it later; none made before the menu
+// could be seen and used (half a second after it shows) may start a run.
+{
+  const ctx3 = await browser.newContext({ viewport: { width: 960, height: 540 } }); const p3 = await ctx3.newPage(); p3.setDefaultTimeout(300000);
+  await p3.addInitScript(() => { window.__starts = []; addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('#play, #daily, #free'); if (b) window.__starts.push(e.timeStamp); }); });
+  await p3.goto(`http://127.0.0.1:${port}/index.html`);
+  let shown = false, presses = 0; const t0 = Date.now();
+  while (Date.now() - t0 < 280000) {
+    if (await p3.evaluate(() => !!document.querySelector('#menu.show')).catch(() => false)) { shown = true; break; }
+    for (const k of ['Enter', 'Space', 'KeyW', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) { await p3.keyboard.press(k).catch(() => {}); presses++; }
+    await p3.mouse.click(480, 300).catch(() => {}); await p3.mouse.click(480, 270).catch(() => {});
+  }
+  await p3.waitForTimeout(1500);
+  const st = await p3.evaluate(() => { const r = window.__rr, armed = r && r.menuArmedAt; return { state: r && r.state, armed: Math.round(armed || 0), early: window.__starts.filter((t) => !armed || t < armed).length, starts: window.__starts.length }; });
+  check(shown && st.armed > 0 && st.early === 0, 'keys and clicks during the loading never start a run (only clicks once the menu can be seen)', JSON.stringify({ ...st, presses }));
+  await ctx3.close();
+}
 // browsers that block site storage can still play
 {
   // a far-east time zone (UTC+14), where the local date and the UTC date differ for most of the day

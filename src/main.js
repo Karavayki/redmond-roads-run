@@ -84,10 +84,16 @@ function guessQuality() {
 
 const save = (() => { try { return Object.assign({ cash: 0, best: 0, ach: {}, stats: {}, car: 'hatch', paint: null, hoods: {} }, JSON.parse(store.get('rrr.save', '{}'))); } catch (e) { return { cash: 0, best: 0, ach: {}, stats: {}, car: 'hatch', hoods: {} }; } })();
 
+let menuArmedAt = 0;   // when the menu first took input (performance.now() time)
+
 async function boot() {
   const pg = probeGL();
   if (!pg.gl2) { showNoGL(pg); return; }     // before any download: nothing to draw with
   const loading = new Loading(); loading.soft = !!pg.soft; loading.hint();
+  for (const t of ['pointerdown', 'pointerup', 'click', 'dblclick', 'keydown']) addEventListener(t, (e) => {
+    if (menuArmedAt && e.timeStamp >= menuArmedAt) return;
+    if (t === 'keydown' ? e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter' : e.target && e.target.closest && e.target.closest('#menu')) { e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);   // see where the menu shows, below
   const D = await loadAll('data/', (p, bytes, stage) => { if (stage === 'read') loading.set('read', 0, 'Reading the map: buildings, streets, trees and terrain…'); else loading.set('download', p, `Downloading the map: ${(bytes / 1e6).toFixed(1)} MB so far…`); });
   loading.set('read', 1); await nextFrame();
   const landTex = await new THREE.TextureLoader().loadAsync('data/landmap.png');
@@ -600,12 +606,20 @@ async function boot() {
     if (lv !== startName) { startName = lv; applyQuality('auto'); }
   }
   const loadMs = loading.done();
+  // the menu takes no click or key made before it could be seen and used: half a second after it shows, with no key or
+  // button held then. Input made while the page was busy loading reaches the page later, and would otherwise land on
+  // Play once it appears; each event carries the time it was made, so anything made before then is dropped.
+  { menu.inert = true; menu.classList.add('arming'); let held = 0; const down = () => { held++; }, up = () => { held = Math.max(0, held - 1); };
+    addEventListener('pointerdown', down, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+    const shown = performance.now(), arm = () => { const t = performance.now() - shown; if (t < 500 || ((held || input.k.size) && t < 3000)) { requestAnimationFrame(arm); return; }   // (after 3 s anyway: a key stuck down never locks the menu)
+      menu.inert = false; menu.classList.remove('arming'); menuArmedAt = performance.now(); input.pressed.clear(); removeEventListener('pointerdown', down, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true); };
+    requestAnimationFrame(arm); }
   $('#loading').classList.add('done'); menu.classList.add('show');
   hud.mapReady = hud.prerenderMap(world, landTex.image, nextFrame);   // in short parts while the menu is up; a run waits for it
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { skyMapSteps, loadMs, cityMs: city.ms, bakeNote: D.bakeNote, usedBake: city.usedBake, setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, lite, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, signs, probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { get menuArmedAt() { return menuArmedAt; }, skyMapSteps, loadMs, cityMs: city.ms, bakeNote: D.bakeNote, usedBake: city.usedBake, setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, lite, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, signs, probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { car.step(STEP, I); traffic.step(STEP, car); } const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); liteFrame(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); liteFrame(); renderer.render(scene, camera); } };
