@@ -6,7 +6,7 @@ export default [
   { ignores: ['web/game.js', 'web/game.js.map', 'node_modules/', 'smoke-shots/'] },
   js.configs.recommended,
   // an unused argument or caught error is kept for the reader (it says what the call passes); unused locals are not
-  { rules: { 'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }], 'no-useless-assignment': 'off' } },   // (a variable set to a default before it is worked out reads more plainly)
+  { rules: { 'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }], 'no-useless-assignment': 'off' } }, // (a variable set to a default before it is worked out reads more plainly)
   {
     files: ['src/**/*.js'],
     languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: { ...globals.browser } },

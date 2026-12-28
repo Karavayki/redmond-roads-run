@@ -8,12 +8,17 @@ import { patch, U } from './shared.js';
 
 // asphalt with its markings and nothing else (the same per-road values the full road surface reads)
 function liteRoad() {
-  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -20 });
+  const m = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -20,
+  });
   return patch(m, {
     vert: 'attribute vec4 aInfo; attribute vec4 aEdge; attribute vec4 aEnds; varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv; varying vec4 vEnds;',
     vertMain: 'vInfo = aInfo; vEdge = aEdge; vRUv = uv; vEnds = aEnds;',
     frag: 'varying vec4 vInfo; varying vec4 vEdge; varying vec2 vRUv; varying vec4 vEnds;\nfloat lband(float x, float c, float w){ return step(abs(x - c), w * 0.5); }',
-    colorFrag: /* glsl */`
+    colorFrag: /* glsl */ `
       float de = vInfo.y, w = vInfo.z, mk = vInfo.w, mode = mod(mk, 8.0), lanes = floor(mk / 8.0 + 0.01);
       float cL = vEdge.x, cR = vEdge.y, gL = vEdge.z, gR = vEdge.w, across = vRUv.y, along = vRUv.x;
       float fl = along + vEnds.x <= vEnds.y - along ? vEnds.z : vEnds.w, op = step(1.5, fl), cw = mod(fl, 2.0);
@@ -48,10 +53,17 @@ function liteBuilding() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = U.uNight;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; varying vec4 vB; varying vec2 vBUv;')
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aB; varying vec4 vB; varying vec2 vBUv;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\n vB = aB; vBUv = uv;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vB; varying vec2 vBUv; uniform float uNight; float gLiteLit;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec4 vB; varying vec2 vBUv; uniform float uNight; float gLiteLit;',
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
       gLiteLit = 0.0;
       if (vB.z < 0.5) {
         float kind = vB.x > 6.5 ? 2.0 : vB.x, hs = floor(vB.y * 65536.0 + 0.5) / 65536.0, u = vBUv.x, v = vBUv.y, wallH = vB.w;
@@ -65,8 +77,12 @@ function liteBuilding() {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.19, 0.23), win); gLiteLit = win * step(0.45, r);
         }
         if (g0 > 0.0 && v > 0.0 && v < g0) { float gl = step(0.45, v) * step(v, 3.25); diffuseColor.rgb = mix(diffuseColor.rgb * 0.6, vec3(0.2, 0.24, 0.28), gl); gLiteLit = gl * 0.8; }
-      }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.0, 0.75, 0.42) * gLiteLit * uNight * 0.7;');
+      }`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.0, 0.75, 0.42) * gLiteLit * uNight * 0.7;',
+      );
   };
   m.customProgramCacheKey = () => 'lite-building';
   return m;
@@ -74,39 +90,82 @@ function liteBuilding() {
 
 export class Lite {
   constructor(world, landTex) {
-    const m = world.mats, poly = (c, f, u) => new THREE.MeshLambertMaterial({ color: c, polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: u });
+    const m = world.mats,
+      poly = (c, f, u) =>
+        new THREE.MeshLambertMaterial({ color: c, polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: u });
     this.fixed = new Map([
-      [m.ground, liteGround(landTex)], [m.road, liteRoad()], [m.junction, poly(0x15161a, -2, -16)], [m.sidewalk, poly(0xb9b6ad, -2, -16)],
-      [m.building, liteBuilding()], [m.water, new THREE.MeshLambertMaterial({ color: 0x2c5a78 })],
+      [m.ground, liteGround(landTex)],
+      [m.road, liteRoad()],
+      [m.junction, poly(0x15161a, -2, -16)],
+      [m.sidewalk, poly(0xb9b6ad, -2, -16)],
+      [m.building, liteBuilding()],
+      [m.water, new THREE.MeshLambertMaterial({ color: 0x2c5a78 })],
     ]);
-    this.cache = new Map(); this.on = false;
+    this.cache = new Map();
+    this.on = false;
   }
   // the plain stand-in for a material (made once and kept)
   of(mat) {
-    let l = this.fixed.get(mat) || this.cache.get(mat); if (l !== undefined) return l;
+    let l = this.fixed.get(mat) || this.cache.get(mat);
+    if (l !== undefined) return l;
     // already cheap: plain, flat or flat-lit surfaces stay as they are (the lit ones such as trees and grass carry their
     // own shape tweaks, which a copy would lose: a tree card would draw its whole picture sheet as a dark slab)
-    if (mat.isMeshBasicMaterial || mat.isMeshLambertMaterial || mat.isPointsMaterial || mat.isLineBasicMaterial || mat.isSpriteMaterial) l = mat;
-    else if (mat.isShaderMaterial) l = mat.userData.liteKeep ? mat : null;   // a painted effect with no plain form: left out, but the route line stays
+    if (
+      mat.isMeshBasicMaterial ||
+      mat.isMeshLambertMaterial ||
+      mat.isPointsMaterial ||
+      mat.isLineBasicMaterial ||
+      mat.isSpriteMaterial
+    )
+      l = mat;
+    else if (mat.isShaderMaterial)
+      l = mat.userData.liteKeep ? mat : null; // a painted effect with no plain form: left out, but the route line stays
     else {
       const lc = mat.userData.liteColor;
-      l = new THREE.MeshLambertMaterial({ color: lc !== undefined ? lc : mat.color ? mat.color.clone() : 0xffffff, map: mat.map || null, vertexColors: !!mat.vertexColors, transparent: !!mat.transparent, opacity: mat.opacity,
-        alphaTest: mat.alphaTest || 0, side: mat.side, depthWrite: mat.depthWrite, polygonOffset: mat.polygonOffset, polygonOffsetFactor: mat.polygonOffsetFactor, polygonOffsetUnits: mat.polygonOffsetUnits });
-      if (mat.emissive) { l.emissive.copy(mat.emissive); l.emissiveIntensity = mat.emissiveIntensity ?? 1; }
+      l = new THREE.MeshLambertMaterial({
+        color: lc !== undefined ? lc : mat.color ? mat.color.clone() : 0xffffff,
+        map: mat.map || null,
+        vertexColors: !!mat.vertexColors,
+        transparent: !!mat.transparent,
+        opacity: mat.opacity,
+        alphaTest: mat.alphaTest || 0,
+        side: mat.side,
+        depthWrite: mat.depthWrite,
+        polygonOffset: mat.polygonOffset,
+        polygonOffsetFactor: mat.polygonOffsetFactor,
+        polygonOffsetUnits: mat.polygonOffsetUnits,
+      });
+      if (mat.emissive) {
+        l.emissive.copy(mat.emissive);
+        l.emissiveIntensity = mat.emissiveIntensity ?? 1;
+      }
     }
-    this.cache.set(mat, l); return l;
+    this.cache.set(mat, l);
+    return l;
   }
   // put every surface in the scene on its plain or full form (called each frame; only new pieces are changed)
   apply(scene, on) {
-    if (!on && !this.on) return; this.on = on;
+    if (!on && !this.on) return;
+    this.on = on;
     scene.traverse((o) => {
       if (!o.isMesh || o.userData.liteKeep || Array.isArray(o.material)) return;
       if (on) {
         if (o.userData.full !== undefined) return;
-        const l = this.of(o.material); o.userData.full = o.material;
-        if (l === null) { if (o.visible) { o.visible = false; o.userData.liteHid = true; } } else o.material = l;
-      } else if (o.userData.full !== undefined) {   // only what Lite itself hid is shown again (the game hides some pieces of its own)
-        o.material = o.userData.full; if (o.userData.liteHid) o.visible = true; delete o.userData.full; delete o.userData.liteHid; }
+        const l = this.of(o.material);
+        o.userData.full = o.material;
+        if (l === null) {
+          if (o.visible) {
+            o.visible = false;
+            o.userData.liteHid = true;
+          }
+        } else o.material = l;
+      } else if (o.userData.full !== undefined) {
+        // only what Lite itself hid is shown again (the game hides some pieces of its own)
+        o.material = o.userData.full;
+        if (o.userData.liteHid) o.visible = true;
+        delete o.userData.full;
+        delete o.userData.liteHid;
+      }
     });
   }
 }

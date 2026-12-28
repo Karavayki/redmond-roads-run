@@ -10,8 +10,8 @@
     "dev": "node build.mjs --watch",
     "test": "node tests/smoke.mjs",
     "lint": "eslint .",
-    "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format": "prettier --write src tests tools/*.mjs build.mjs eslint.config.js",
+    "format:check": "prettier --check src tests tools/*.mjs build.mjs eslint.config.js"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

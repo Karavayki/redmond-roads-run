@@ -18,12 +18,26 @@ const KEYS = [
 
 export class Sky {
   constructor(scene, renderer) {
-    this.scene = scene; this.hour = 18.2;
-    this.uniforms = { uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uNight: U.uNight, uTime: U.uTime, uCloud: U.uCloud, uFlash: U.uFlash };
+    this.scene = scene;
+    this.hour = 18.2;
+    this.uniforms = {
+      uZen: { value: new THREE.Color() },
+      uHor: { value: new THREE.Color() },
+      uSun: { value: new THREE.Vector3() },
+      uSunCol: { value: new THREE.Color() },
+      uNight: U.uNight,
+      uTime: U.uTime,
+      uCloud: U.uCloud,
+      uFlash: U.uFlash,
+    };
     const m = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.uniforms,
-      vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
-      fragmentShader: /* glsl */`
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: this.uniforms,
+      vertexShader:
+        'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
+      fragmentShader: /* glsl */ `
         uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uNight, uTime, uCloud, uFlash; varying vec3 vD;
         float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         float h2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -59,43 +73,91 @@ export class Sky {
           #include <colorspace_fragment>
         }`,
     });
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), m); this.dome.scale.setScalar(9000); this.dome.frustumCulled = false; this.dome.renderOrder = -1;
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), m);
+    this.dome.scale.setScalar(9000);
+    this.dome.frustumCulled = false;
+    this.dome.renderOrder = -1;
     scene.add(this.dome);
-    this.sun = new THREE.DirectionalLight(0xffffff, 2); this.sun.castShadow = true;
-    const sc = this.sun.shadow.camera; sc.left = -110; sc.right = 110; sc.top = 110; sc.bottom = -110; sc.near = 10; sc.far = 700;
-    this.sun.shadow.bias = -0.0008; this.sun.shadow.normalBias = 0.5;
-    scene.add(this.sun); scene.add(this.sun.target);
-    this.hemi = new THREE.HemisphereLight(0xbcd4ff, 0x4a5a3a, 0.8); scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xffffff, 2);
+    this.sun.castShadow = true;
+    const sc = this.sun.shadow.camera;
+    sc.left = -110;
+    sc.right = 110;
+    sc.top = 110;
+    sc.bottom = -110;
+    sc.near = 10;
+    sc.far = 700;
+    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.normalBias = 0.5;
+    scene.add(this.sun);
+    scene.add(this.sun.target);
+    this.hemi = new THREE.HemisphereLight(0xbcd4ff, 0x4a5a3a, 0.8);
+    scene.add(this.hemi);
     scene.fog = new THREE.FogExp2(0xb8d4ea, 0.00042);
   }
   // Turning shadows on or off rebuilds every shader in the scene (a stall of seconds on some systems), so they are
   // never switched off: the lowest setting keeps a tiny shadow map that is redrawn only twice a second.
-  setShadowSize(n) { this.slowShadow = !n; if (!n) n = 256; this.sun.castShadow = true; this.sun.shadow.autoUpdate = !this.slowShadow; this.sun.shadow.needsUpdate = true; this.sun.shadow.mapSize.set(n, n); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
+  setShadowSize(n) {
+    this.slowShadow = !n;
+    if (!n) n = 256;
+    this.sun.castShadow = true;
+    this.sun.shadow.autoUpdate = !this.slowShadow;
+    this.sun.shadow.needsUpdate = true;
+    this.sun.shadow.mapSize.set(n, n);
+    if (this.sun.shadow.map) {
+      this.sun.shadow.map.dispose();
+      this.sun.shadow.map = null;
+    }
+  }
   update(center, fogDensity) {
     const h = ((this.hour % 24) + 24) % 24;
-    let i = 0; while (KEYS[i + 1][0] < h) i++;
-    const a = KEYS[i], b = KEYS[i + 1], t = (h - a[0]) / (b[0] - a[0]);
-    const zen = lerpC(a[1], b[1], t), hor = lerpC(a[2], b[2], t), sc = lerpC(a[3], b[3], t);
-    const si = a[4] + (b[4] - a[4]) * t, amb = a[5] + (b[5] - a[5]) * t;
+    let i = 0;
+    while (KEYS[i + 1][0] < h) i++;
+    const a = KEYS[i],
+      b = KEYS[i + 1],
+      t = (h - a[0]) / (b[0] - a[0]);
+    const zen = lerpC(a[1], b[1], t),
+      hor = lerpC(a[2], b[2], t),
+      sc = lerpC(a[3], b[3], t);
+    const si = a[4] + (b[4] - a[4]) * t,
+      amb = a[5] + (b[5] - a[5]) * t;
     // sun path: rises east (+x), sets west, low southern arc (Redmond in winter-ish light, softened)
-    const ang = (h - 6) / 12 * Math.PI;
+    const ang = ((h - 6) / 12) * Math.PI;
     const elev = Math.sin(ang) * 0.95;
     const dir = new THREE.Vector3(Math.cos(ang), Math.max(elev, -0.3), 0.45).normalize();
     const night = THREE.MathUtils.smoothstep(-elev, 0.02, 0.22);
     U.uNight.value = night;
-    this.uniforms.uZen.value.copy(zen); this.uniforms.uHor.value.copy(hor); this.uniforms.uSunCol.value.copy(sc);
+    this.uniforms.uZen.value.copy(zen);
+    this.uniforms.uHor.value.copy(hor);
+    this.uniforms.uSunCol.value.copy(sc);
     this.uniforms.uSun.value.copy(elev > -0.1 ? dir : new THREE.Vector3(-dir.x, Math.abs(dir.y) + 0.2, -dir.z).normalize());
-    U.uSunDir.value.copy(this.uniforms.uSun.value); U.uSkyCol.value.copy(zen).lerp(hor, 0.5);
+    U.uSunDir.value.copy(this.uniforms.uSun.value);
+    U.uSkyCol.value.copy(zen).lerp(hor, 0.5);
     // light: the sun by day, a pale moon by night
     const moon = night > 0.5;
     const ldir = moon ? new THREE.Vector3(-0.4, 0.8, -0.3).normalize() : dir;
-    this.sun.position.copy(center).addScaledVector(ldir, 300); this.sun.target.position.copy(center);
-    const cl = U.uCloud.value, fl = U.uFlash.value;   // clouds dim the sun and soften the light; lightning flashes it
-    this.sun.color.copy(moon ? K(0x8fa4d8) : sc); this.sun.intensity = (moon ? 0.35 : Math.max(0.05, si)) * (1 - 0.8 * cl) + fl * 3;
-    this.hemi.color.copy(zen).lerp(K(0xffffff), 0.35); this.hemi.groundColor.copy(hor).multiplyScalar(0.35);
-    this.hemi.color.lerp(K(0xc8ccd2), cl * 0.6); this.hemi.intensity = amb * 1.25 * (1 - 0.2 * cl) + fl * 2;
-    this.scene.fog.color.copy(hor).lerp(zen, 0.15); const fg = this.scene.fog.color, lum = fg.r * 0.3 + fg.g * 0.55 + fg.b * 0.15; fg.lerp(K(0xffffff).multiplyScalar(lum * 0.92), cl * 0.75); this.scene.fog.density = fogDensity;
-    if (this.slowShadow) { const t = performance.now(); if (!(t - (this.shT || 0) < 500)) { this.shT = t; this.sun.shadow.needsUpdate = true; } }
+    this.sun.position.copy(center).addScaledVector(ldir, 300);
+    this.sun.target.position.copy(center);
+    const cl = U.uCloud.value,
+      fl = U.uFlash.value; // clouds dim the sun and soften the light; lightning flashes it
+    this.sun.color.copy(moon ? K(0x8fa4d8) : sc);
+    this.sun.intensity = (moon ? 0.35 : Math.max(0.05, si)) * (1 - 0.8 * cl) + fl * 3;
+    this.hemi.color.copy(zen).lerp(K(0xffffff), 0.35);
+    this.hemi.groundColor.copy(hor).multiplyScalar(0.35);
+    this.hemi.color.lerp(K(0xc8ccd2), cl * 0.6);
+    this.hemi.intensity = amb * 1.25 * (1 - 0.2 * cl) + fl * 2;
+    this.scene.fog.color.copy(hor).lerp(zen, 0.15);
+    const fg = this.scene.fog.color,
+      lum = fg.r * 0.3 + fg.g * 0.55 + fg.b * 0.15;
+    fg.lerp(K(0xffffff).multiplyScalar(lum * 0.92), cl * 0.75);
+    this.scene.fog.density = fogDensity;
+    if (this.slowShadow) {
+      const t = performance.now();
+      if (!(t - (this.shT || 0) < 500)) {
+        this.shT = t;
+        this.sun.shadow.needsUpdate = true;
+      }
+    }
     this.dome.position.copy(center);
     return { night, elev };
   }
