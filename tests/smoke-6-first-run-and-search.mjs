@@ -266,6 +266,15 @@ export default async (t) => {
       lv.join(),
     );
   }
+  // a stored graphics setting that is not a level falls back to automatic instead of stopping the game at start
+  {
+    const qn = await ev(() => ['bogus', 'constructor', 'high', 'lite', 'auto', ''].map((v) => window.__rr.qualityName(v)));
+    check(
+      qn.join() === 'auto,auto,high,lite,auto,auto',
+      'a stored graphics setting that is not a level (edited by hand, or by another page on the site) starts on automatic',
+      qn.join(),
+    );
+  }
   // crossing stripes are averaged over each pixel in both road shaders (High and Lite), so far off or at a slant they fade
   // to grey instead of breaking into scattered white dots
   const cwf = await p.evaluate(async () => {

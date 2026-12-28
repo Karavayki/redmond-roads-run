@@ -152,6 +152,9 @@ function showNoGL(pg) {
   window.__rr = { nogl: true, probe: pg };
 }
 
+// a stored graphics setting that is not a level (edited by hand, or written by another page on the same site): automatic
+export const qualityName = (v) => (v === 'auto' || Object.hasOwn(QUALITY, v) ? v : 'auto');
+
 // the first quality level from the graphics chip's name (the speed check after loading can still move it)
 export function levelFor(r, cores = 8, ua = '') {
   if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(r)) return 'lite';
@@ -226,7 +229,7 @@ async function boot() {
   landTex.anisotropy = 4;
   landTex.minFilter = THREE.LinearMipmapLinearFilter;
 
-  let qName = store.get('rrr.quality', 'auto');
+  let qName = qualityName(store.get('rrr.quality', 'auto'));
   let startName = startLevel(guessQuality(), lostCount());
   let q = QUALITY[qName === 'auto' ? startName : qName];
   // ask for the fast chip and smoothed edges first, then for any context at all
@@ -1772,6 +1775,7 @@ async function boot() {
     loadMs,
     loadLog: loading.log,
     levelFor,
+    qualityName,
     cityMs: city.ms,
     bakeNote: D.bakeNote,
     usedBake: city.usedBake,
