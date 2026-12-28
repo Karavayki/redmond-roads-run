@@ -953,6 +953,10 @@ check(addrOk && ss.near.kind === 'address' && ss.near.note === 1 && ss.none.err,
   const charityFood = P.filter((p) => p[4] && /hopelink|food bank/i.test(p[0])).map((p) => p[0]);
   check(bad.length === 0 && charityFood.length === 0, 'shop names read as on the shop (no "LLC", "Dba", register numbers or all capitals), and no charity is a takeout pickup', JSON.stringify({ names: names.length, bad: bad.slice(0, 6), charityFood }));
 }
+// the first quality level from the graphics chip's name: every Intel Arc, and the newer ones by number, start on High
+{ const lv = await ev(() => { const f = window.__rr.levelFor; return ['ANGLE (Intel, Intel(R) Arc(TM) B390 Graphics (0x0000E20B) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'Mesa Intel(R) Arc(tm) Graphics (MTL)', 'Intel(R) Arc(TM) A770 Graphics', 'Intel(R) Arc(TM) 140V GPU (16GB)', 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU)', 'Intel(R) UHD Graphics 620', 'Mesa Intel(R) Graphics (ADL GT2)', 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))'].map((r) => f(r, 8, '')); });
+  check(lv.join() === 'high,high,high,high,high,med,med,lite', 'the first quality level from the chip name: Intel Arc (A, B and newer) and RTX start on High, other Intel chips on Medium, software on Lite', lv.join()); }
+// crossing stripes are averaged over each pixel in both road shaders (High and Lite), so far off or at a slant they fade
 // to grey instead of breaking into scattered white dots
 const cwf = await p.evaluate(async () => { const t = await (await fetch('game.js')).text(); return { filtered: t.split('clamp((Fa - Fb) / sw, 0.0, 1.0)').length - 1, raw: t.split('step(0.5, fract((across + cL) / 1.2))').length - 1 }; });
 check(cwf.filtered >= 2 && cwf.raw === 0, 'crossing stripes are smoothed per pixel on High and Lite (no scattered dots)', JSON.stringify(cwf));

@@ -25,7 +25,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .overlay.show { display: flex; }
 #menu.arming { pointer-events: none; }
 #menu { align-items: center; justify-content: flex-start; padding: 4vh 5vw; background: linear-gradient(90deg, rgba(8,10,16,0.86) 0%, rgba(8,10,16,0.55) 38%, rgba(8,10,16,0) 62%); }
-.panel { width: min(440px, 92vw); max-height: 92vh; overflow-y: auto; }
+.panel { width: min(440px, 92vw); max-height: 92vh; overflow-y: auto; overflow-x: hidden; padding-right: 6px; scrollbar-width: thin; scrollbar-color: #ffffff38 transparent; }
+.panel::-webkit-scrollbar { width: 6px; } .panel::-webkit-scrollbar-thumb { background: #ffffff38; border-radius: 3px; } .panel::-webkit-scrollbar-track { background: transparent; }
 .title { font-size: clamp(42px, 6vw, 72px); font-weight: 900; font-style: italic; letter-spacing: -0.035em; line-height: .95; margin: 0; text-shadow: 0 4px 30px #0008; }
 .sub { opacity: .8; margin: 10px 0 14px; line-height: 1.4; font-size: 15px; }
 #startbox { margin: 0 0 10px; } #startbox .sq { display: flex; align-items: center; background: #ffffff14; border-radius: 10px; }
@@ -53,6 +54,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pt { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff3; }
 .pt.on { border-color: #fff; transform: scale(1.15); }
 .small { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.small button:empty { display: none; }
 .small button { border: 0; background: #ffffff14; border-radius: 8px; padding: 7px 10px; font-size: 13px; }
 #career { font-size: 13px; opacity: .75; margin-top: 12px; }
 #achs { display: none; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
@@ -152,6 +154,8 @@ kbd { background: #ffffff1c; border-radius: 4px; padding: 1px 5px; font-family: 
 #nogl button { font: 600 13px system-ui; color: #0b0f14; background: #9fe0ff; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 #nogl #ngretry { font-size: 16px; padding: 9px 22px; background: #ff9a3c; }
 #nogl .act { margin: 22px 0 10px; } #nogl .fine { color: #9aa7b4; font-size: 13px; }
+/* short screens (a laptop browser at about 680 px tall): the menu fits without scrolling past the car */
+@media (max-height: 760px) { #menu { padding-top: 2vh; padding-bottom: 2vh; } .title { font-size: 40px; } .sub { display: none; } #startbox { margin-top: 12px; } .big { padding: 9px 14px; margin: 6px 0; font-size: 16px; } .big small { display: none; } .carsel { margin-top: 8px; } }
 </style>
 </head>
 <body>

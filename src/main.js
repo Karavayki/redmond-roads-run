@@ -72,14 +72,18 @@ function showNoGL(pg) {
   window.__rr = { nogl: true, probe: pg };
 }
 
+// the first quality level from the graphics chip's name (the speed check after loading can still move it)
+export function levelFor(r, cores = 8, ua = '') {
+  if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(r)) return 'lite';
+  // fast chips: NVIDIA RTX, AMD Radeon RX, Apple M2 and later, and every Intel Arc ("Arc(TM) A770", "Arc(TM) B390", "Arc(TM) 140V")
+  if (/RTX|Radeon RX|Apple M[2-9]|\bArc(\(tm\))?\s+(Pro\s+)?([AB]\d{2,3}|\d{3}[VT])\b|\bArc(\(tm\))?\s+Graphics/i.test(r)) return 'high';
+  if (/intel|mali|adreno|powervr|apple gpu/i.test(r) || cores <= 4 || /Mobi/.test(ua)) return 'med';
+  return 'high';
+}
 function guessQuality() {
   try {
     const c = document.createElement('canvas'); const gl = c.getContext('webgl2') || c.getContext('webgl'); const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
-    const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
-    if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(r)) return 'lite';
-    if (/RTX|Radeon RX|Arc A|Apple M[2-9]/i.test(r)) return 'high';
-    if (/intel|mali|adreno|powervr|apple gpu/i.test(r) || (navigator.hardwareConcurrency || 4) <= 4 || /Mobi/.test(navigator.userAgent)) return 'med';
-    return 'high';
+    return levelFor(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '', navigator.hardwareConcurrency || 4, navigator.userAgent);
   } catch (e) { return 'med'; }
 }
 
@@ -685,7 +689,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { get menuArmedAt() { return menuArmedAt; }, finder, chooseStart: choose, get chosenStart() { return chosenStart; }, skyMapSteps, loadMs, loadLog: loading.log, cityMs: city.ms, bakeNote: D.bakeNote, usedBake: city.usedBake, setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, lite, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, signs, probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { get menuArmedAt() { return menuArmedAt; }, finder, chooseStart: choose, get chosenStart() { return chosenStart; }, skyMapSteps, loadMs, loadLog: loading.log, levelFor, cityMs: city.ms, bakeNote: D.bakeNote, usedBake: city.usedBake, setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, lite, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, signs, probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { car.step(STEP, I); traffic.step(STEP, car); } const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); liteFrame(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); liteFrame(); renderer.render(scene, camera); } };
