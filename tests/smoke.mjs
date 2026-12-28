@@ -735,7 +735,7 @@ await ev(() => window.__rr.applyQuality('auto'));
     for (const k of ['Enter', 'Space', 'KeyW', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) { await p3.keyboard.press(k).catch(() => {}); presses++; }
     await p3.mouse.click(480, 300).catch(() => {}); await p3.mouse.click(480, 270).catch(() => {});
   }
-  await p3.waitForTimeout(1500);
+  await p3.waitForFunction(() => window.__rr && window.__rr.menuArmedAt > 0, null, { timeout: 6000 }).catch(() => {});   // (by design within 3 s, even with a key held)
   const st = await p3.evaluate(() => { const r = window.__rr, armed = r && r.menuArmedAt; return { state: r && r.state, armed: Math.round(armed || 0), early: window.__starts.filter((t) => !armed || t < armed).length, starts: window.__starts.length }; });
   check(shown && st.armed > 0 && st.early === 0, 'keys and clicks during the loading never start a run (only clicks once the menu can be seen)', JSON.stringify({ ...st, presses }));
   await ctx3.close();
