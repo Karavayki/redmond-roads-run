@@ -167,7 +167,10 @@ land_use, water, infrastructure, place and division_area.
 - `tools/bake.py` projects everything onto a local metre grid, splits the roads at Overture
   connectors into a routable graph, simplifies and quantises building footprints to 25 cm, paints
   land use, land cover, water, paths and parking into a 4096 px ground texture, rasterises woods
-  into an 8 m tree mask and writes zlib-compressed binary files (about 7 MB in total).
+  into an 8 m tree mask and writes zlib-compressed binary files (about 7.5 MB in total).
+- `tools/prebake.mjs` runs the slow first-start steps (seating roads, sidewalks and buildings on
+  the ground) once and stores their results (4.4 MB), so the game starts in seconds; a test checks
+  they match the slow way to within 2 mm.
 - The game streams the city in 512 m chunks around the camera: lidar terrain with distance-based
   detail, road ribbons with lane markings drawn by a shader, raised sidewalks with curbs along
   Overture's sidewalk lines, extruded buildings whose facades are drawn by a shader by building type
