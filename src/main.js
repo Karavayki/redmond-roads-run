@@ -452,7 +452,7 @@ async function boot() {
     menu.classList.remove('show'); over.classList.remove('show'); pause.classList.remove('show'); $('#hud').classList.remove('hidden');
     if (weatherName === 'changing') weather.pick(); weather.snap(); car.wet = traffic.wet = weather.wet; car.snow = traffic.snow = weather.slushR;
     warmShaders();
-    traffic.clear(); game.start(mode, car); traffic.fill(car.x, car.z, -Math.sin(car.yaw), -Math.cos(car.yaw)); camYaw = car.yaw; camPos.set(car.x, car.y + 5, car.z);
+    traffic.clear(); game.start(mode, car); traffic.fill(car.x, car.z, -Math.sin(car.yaw), -Math.cos(car.yaw), 60); /* an empty stretch of road at the start */ camYaw = car.yaw; camPos.set(car.x, car.y + 5, car.z);
     for (let i = 0; i < 3; i++) world.update(car.x, car.z, 40);
     state = 'play'; hud.setHood(''); 
   }

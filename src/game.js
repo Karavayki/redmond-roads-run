@@ -82,19 +82,30 @@ export class Game {
     if (this.world.restoreProps) this.world.restoreProps();   // smashed hydrants and signs stand again for the new run
     this.cups = []; this.cupT = 0; this.best = { air: 0, combo: 1, speed: 0 }; this.lastHood = null; this.hoodT = 0; if (this.hud) this.hud.setHood('');
     this.runStats = { hydrants: 0, near: 0, smash: 0, crashes: 0, drift: 0, towed: 0 };
-    // start somewhere near downtown Redmond, on a real street
+    // start somewhere near downtown Redmond, on a real two-way street (never a bridge, a tunnel or a one-way road)
     const R = this.world.R; let n = null;
     for (let tries = 0; tries < 60 && !n; tries++) {
       const a = this.rng() * 6.28, d = 150 + this.rng() * (mode === 'daily' ? 2200 : 1400);
-      const cand = R.nearest(-2500 + Math.cos(a) * d, 200 + Math.sin(a) * d, 60, (e) => e.code >= 3 && e.code <= 5 && e.len > 60 && !(e.fl & 3));   // never start on a bridge or in a tunnel
+      const cand = R.nearest(-2500 + Math.cos(a) * d, 200 + Math.sin(a) * d, 60, (e) => e.code >= 3 && e.code <= 5 && e.len > 60 && !(e.fl & 3) && !e.oneway);
       if (cand) n = cand;
     }
     if (!n) n = R.nearest(-2500, 200, 400, R.driveable);
     car.place(n.px, n.pz, Math.atan2(-n.dirx, -n.dirz)); car.nitro = 100;   // every run starts with a full tank
     this.startHour = mode === 'free' ? this.sky.hour : [7.4, 11.5, 15.8, 17.6, 18.3, 19.4, 21.5][Math.floor(this.rng() * 7)];
     this.sky.hour = this.startHour;
-    this.makeOffers(car.x, car.z);
-    this.hud.toast(mode === 'free' ? 'Free roam: explore Redmond. Orange beacons have orders if you want them.' : 'Pick up an order at an orange beacon', 'big');
+    this.makeOffers(n.px, n.pz);
+    // face the way that reaches the nearest order sooner (the arrows then point ahead), in the right-hand lane
+    const e = n.e, near = this.offers.reduce((b, p) => (!b || Math.hypot(p.x - n.px, p.z - n.pz) < Math.hypot(b.x - n.px, b.z - n.pz) ? p : b), null);
+    let sg = 1;
+    if (near) {
+      const cost = (s) => { const node = s > 0 ? e.b : e.a, r = R.route(node, near.node); if (!r) return Infinity; return (s > 0 ? e.len - n.s : n.s) + r.len + (r.edges[0] === n.ei ? 1e4 : 0); };   // (not back along this street)
+      const fwd = cost(1), back = cost(-1); sg = back < fwd ? -1 : 1;
+    }
+    const sd = R.sideAt(e, n.k, n.t, [0, 0, 0, 0]), per = e.mode === 1 && e.lanes >= 4 ? 2 : 1, off = sg > 0 ? sd[3] * 0.5 / per : -sd[1] * 0.5 / per;   // the inner right-hand lane
+    car.place(n.px - n.dirz * off, n.pz + n.dirx * off, Math.atan2(-n.dirx * sg, -n.dirz * sg));
+    this.startDir = sg; car.nitro = 100;
+    const fresh = (this.save.stats.deliveries || 0) < 3;   // a new player gets the one line that explains the game
+    this.hud.toast(fresh ? 'Follow the arrows to the orange light, and slow down there to pick up an order.' : mode === 'free' ? 'Free roam: explore Redmond. Orange beacons have orders if you want them.' : 'Pick up an order at an orange beacon', 'big');
     this.clearCups();
   }
   makeOffers(x, z) {
@@ -207,13 +218,22 @@ export class Game {
     if (this.routeTarget && this.routeT <= 0 && !this._rq) {
       this.routeT = 1.6; this._rs = this._rs || R.newSearch();
       this._rq = { target: this.routeTarget, any: false };
-      R.routeBegin(this._rs, R.nearestNode(car.x, car.z, 120), this.routeTarget.node);
+      // from the junction ahead on the street the car is driving along, so the arrows never point back behind it (a
+      // turn back, when that is shorter, is then shown at that junction); off the streets, from the nearest junction
+      const fx = -Math.sin(car.yaw), fz = -Math.cos(car.yaw), on = R.nearest(car.x, car.z, 10, R.driveable);
+      const dot = on ? fx * on.dirx + fz * on.dirz : 0, ahead = Math.abs(dot) > 0.5 ? (dot > 0 ? on.e.b : on.e.a) : -1;
+      if (ahead >= 0) {   // the stretch of this street from the car to that junction leads the route
+        const p = on.e.pts, m = p.length / 2, lead = [on.px, on.pz];
+        if (dot > 0) for (let k = on.k + 1; k < m; k++) lead.push(p[2 * k], p[2 * k + 1]); else for (let k = on.k; k >= 0; k--) lead.push(p[2 * k], p[2 * k + 1]);
+        this._rq.lead = lead;
+      }
+      R.routeBegin(this._rs, ahead >= 0 ? ahead : R.nearestNode(car.x, car.z, 120), this.routeTarget.node);
     }
     if (this._rq) {
       const q = this._rq, r = q.target !== this.routeTarget ? null : R.routeRun(this._rs, performance.now() + 1.2);
       if (q.target !== this.routeTarget) { this._rq = null; this.routeT = 0; }
       else if (r === null && !q.any) { q.any = true; R.routeBegin(this._rs, R.nearestNode(car.x, car.z, 120, R.anyRoad), q.target.node, R.anyRoad); }
-      else if (r !== undefined) { if (r) r.pts.push(q.target.x, q.target.z); this.route = r; this._rq = null; this.buildRouteMesh(); }
+      else if (r !== undefined) { if (r) { r.pts.push(q.target.x, q.target.z); if (q.lead) r.pts = q.lead.concat(r.pts); } this.route = r; this._rq = null; this.buildRouteMesh(); }
     } else if (this.route && (this._rt = (this._rt || 0) + dt) > 0.25) { this._rt = 0; this.buildRouteMesh(); }
     this.routeMat.uniforms.uT.value = this.elapsed;
     this.routeMat.uniforms.uCol.value.setHex(this.phase === 'deliver' ? 0x40ff90 : 0xffa040);

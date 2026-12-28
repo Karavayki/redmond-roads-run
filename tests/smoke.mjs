@@ -885,6 +885,18 @@ check(tac.arterial.onOwnRoadAhead200 >= 7 && tac.residential.onOwnRoadAhead200 >
 // Lite keeps clearly more traffic than it first had (8 cars): 16, about two cars on the road ahead
 const ltc = await ev(() => { const r = window.__rr, was = r.qName || 'auto'; r.applyQuality('lite'); const n = r.traffic.max; r.applyQuality(was); return { max: n }; });
 check(ltc.max >= 16, 'Lite keeps 16 traffic cars', JSON.stringify(ltc));
+// the first seconds of a run: an empty stretch of road (no car within 60 m), in a lane, facing the way the arrows
+// lead to the nearest order; a new player is told in one line what to do
+const fs0 = await ev(async () => { const r = window.__rr, g = r.game, c = r.car, T = r.traffic, out = [], rnd0 = Math.random, d0 = r.game.save.stats.deliveries; r.game.save.stats.deliveries = 0;
+  for (let run = 0; run < 6; run++) { let sd = 4242 + run * 7919; Math.random = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    await r.startRun(run % 2 ? 'rush' : 'free'); r.paused = true; r.render(1 / 60); const cam = Math.round(Math.hypot(r.camera.position.x - c.x, r.camera.position.z - c.z));
+    let minCar = 1e9; for (const q of T.cars) minCar = Math.min(minCar, Math.hypot(q.x - c.x, q.z - c.z));
+    const s = r.world.R.surface(c.x, c.z), toast = [...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent).pop() || '';
+    for (let i = 0; i < 40 && !g.route; i++) { g.routeT = 0; r.sim(1 / 30, {}); }
+    let ahead = -2; if (g.route) { const P = g.route.pts; let k = 0; while (k < P.length - 2 && Math.hypot(P[k] - c.x, P[k + 1] - c.z) < 25) k += 2; const dx = P[k] - c.x, dz = P[k + 1] - c.z, d = Math.hypot(dx, dz) || 1; ahead = (dx * -Math.sin(c.yaw) + dz * -Math.cos(c.yaw)) / d; }
+    out.push({ minCar: Math.round(minCar), onRoad: s.onRoad, ahead: +ahead.toFixed(2), told: toast.startsWith('Follow the arrows'), cam }); r.paused = false; }
+  Math.random = rnd0; r.game.save.stats.deliveries = d0; return out; });
+check(fs0.every((o) => o.minCar >= 60 && o.onRoad && o.told && o.cam < 25) && fs0.every((o) => o.ahead > 0) && fs0.filter((o) => o.ahead > 0.5).length >= 4, 'a run starts on an empty stretch of road (no car within 60 m), with the arrows never behind it, one line for new players, and the camera behind it', JSON.stringify(fs0));
 // crossing stripes are averaged over each pixel in both road shaders (High and Lite), so far off or at a slant they fade
 // to grey instead of breaking into scattered white dots
 const cwf = await p.evaluate(async () => { const t = await (await fetch('game.js')).text(); return { filtered: t.split('clamp((Fa - Fb) / sw, 0.0, 1.0)').length - 1, raw: t.split('step(0.5, fract((across + cL) / 1.2))').length - 1 }; });

@@ -64,8 +64,10 @@ export class Traffic {
   clear() { this.cars.length = 0; this.mesh.count = 0; if (this.far) this.far.count = 0; }
   sy(x, z, hint, above = 0.6, noDecks = false) { const g = this.T.H(x, z), r = this.R.drawnY(x, z, hint, above, noDecks); return r !== null && r > g - 0.5 ? Math.max(r, g) : g; }
   // at the start of a run the screen is new, so cars may appear anywhere around the player
-  fill(px, pz, fx, fz) { this.anyView = true; if (fx !== undefined) for (let i = 0; i < this.max && this.cars.length < this.max * 0.25; i++) this.spawnAhead(px, pz, fx, fz, 30 + Math.random() * 400);
-    for (let i = 0; i < this.max * 4 && this.cars.length < this.max * 0.8; i++) this.trySpawn(px, pz, i % 4 !== 0); this.anyView = false; }
+  // clear: no car within that many metres of (px, pz), so a run starts on an empty stretch of road
+  fill(px, pz, fx, fz, clear = 0) { this.anyView = true; if (fx !== undefined) for (let i = 0; i < this.max && this.cars.length < this.max * 0.25; i++) this.spawnAhead(px, pz, fx, fz, Math.max(30, clear + 10) + Math.random() * 400);
+    for (let i = 0; i < this.max * 4 && this.cars.length < this.max * 0.8; i++) this.trySpawn(px, pz, i % 4 !== 0); this.anyView = false;
+    if (clear) for (let i = this.cars.length - 1; i >= 0; i--) { const c = this.cars[i]; if (Math.hypot(c.x - px, c.z - pz) < clear) this.cars.splice(i, 1); } }
   // would a point be on screen? (the chase camera looks along the player's heading; about 50 degrees either side)
   inView(x, z) { const V = this.view; if (!V) return true; const dx = x - V.x, dz = z - V.z, d = Math.hypot(dx, dz) || 1; return (dx * V.fx + dz * V.fz) / d > 0.45 && d < 700; }
   // most cars are put near the player (60 to 230 m), never where the player can see them appear: behind, to the side,
