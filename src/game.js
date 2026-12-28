@@ -72,7 +72,7 @@ export class Game {
     this.state = 'menu';
   }
   // ------------------------------------------------------------------ runs
-  start(mode, car) {
+  start(mode, car, at = null) {   // at: a road chosen in the menu's start search (not for the daily route, the same for everyone)
     this.mode = mode; this.car = car; this.state = 'playing';
     const dseed = +dayKey().replace(/-/g, '');   // the same local day as the saved daily best
     this.rng = mulberry(mode === 'daily' ? dseed : (Math.random() * 1e9) | 0);
@@ -95,6 +95,7 @@ export class Game {
       return { sg: back < fwd ? -1 : 1, ok: best < 1e4 };
     };
     let first = null, choice = null;
+    if (at && mode !== 'daily') { n = at; choice = pick(n); }
     for (let tries = 0; tries < 60 && !choice; tries++) {
       const a = this.rng() * 6.28, d = 150 + this.rng() * (mode === 'daily' ? 2200 : 1400);
       const cand = R.nearest(-2500 + Math.cos(a) * d, 200 + Math.sin(a) * d, 60, (e) => e.code >= 3 && e.code <= 5 && e.len > 60 && !(e.fl & 3) && !e.oneway);
@@ -109,6 +110,8 @@ export class Game {
     this.sky.hour = this.startHour;
     // face that way, in the right-hand lane
     const e = n.e; let sg = choice.sg;
+    if (n.sideSign && n === at) sg = n.sideSign;   // outside a typed address: in the lane on its side
+    if (e.oneway) sg = 1;
     const sd = R.sideAt(e, n.k, n.t, [0, 0, 0, 0]), per = e.mode === 1 && e.lanes >= 4 ? 2 : 1, off = sg > 0 ? sd[3] * 0.5 / per : -sd[1] * 0.5 / per;   // the inner right-hand lane
     car.place(n.px - n.dirz * off, n.pz + n.dirx * off, Math.atan2(-n.dirx * sg, -n.dirz * sg));
     this.startDir = sg; car.nitro = 100; car.assistPrefer = null;

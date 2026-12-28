@@ -104,6 +104,8 @@ shortens the view distance and thins out trees and traffic, for older laptops.
 - Land cover: ESA WorldCover © ESA, CC BY 4.0.
 - Places: CDLA Permissive 2.0 (sources include Meta, Microsoft, Foursquare, BrightQuery and
   AllThePlaces).
+- Addresses (used only by the start search): U.S. National Address Database, public domain, as
+  distributed by Overture.
 
 The files in `web/data/` are a derived database made from that data and are released under the
 **ODbL 1.0** (with the place names under CDLA Permissive 2.0 and the land-cover colours under
@@ -155,12 +157,14 @@ To rebuild the map from scratch (Python 3 with pyarrow, shapely, numpy, Pillow a
 ```sh
 python3 -I tools/fetch.py base water /tmp/ovt/water.parquet      # one call per Overture type, see tools/fetch.py
 python3 -I tools/bake.py /tmp/ovt web/data                         # bakes roads, buildings, lidar terrain, trees...
+python3 -I tools/addrbake.py /tmp/ovt/address.parquet web/data/addresses.bin   # house numbers for the start search
+node tools/prebake.mjs                                             # stores the slow first-start steps
 python3 -I tools/sounds.py web/sfx                                 # optional: re-download the CC0 sound takes
 ```
 
 `tools/fetch.py` reads the Overture GeoParquet straight from its public S3 bucket for the Redmond
 box (-122.17, 47.62, -122.00, 47.73). The types used are building, segment, land, land_cover,
-land_use, water, infrastructure, place and division_area.
+land_use, water, infrastructure, place, division_area and address.
 
 ## How it works
 

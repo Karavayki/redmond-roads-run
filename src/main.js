@@ -20,6 +20,7 @@ import { PROP_INFO } from './props.js';
 import { store } from './store.js';
 import { AutoQuality, startLevel, lostCount, benchLevel } from './autoquality.js';
 import { Lite } from './lite.js';
+import { StartSearch, parseAddress } from './search.js';
 
 const $ = (s) => document.querySelector(s);
 const QUALITY = {
@@ -452,9 +453,67 @@ async function boot() {
     menu.classList.remove('show'); over.classList.remove('show'); pause.classList.remove('show'); $('#hud').classList.remove('hidden');
     if (weatherName === 'changing') weather.pick(); weather.snap(); car.wet = traffic.wet = weather.wet; car.snow = traffic.snow = weather.slushR;
     warmShaders();
-    traffic.clear(); game.start(mode, car); traffic.fill(car.x, car.z, -Math.sin(car.yaw), -Math.cos(car.yaw), 60); /* an empty stretch of road at the start */ camYaw = car.yaw; camPos.set(car.x, car.y + 5, car.z);
+    traffic.clear(); game.start(mode, car, chosenStart && chosenStart.road); traffic.fill(car.x, car.z, -Math.sin(car.yaw), -Math.cos(car.yaw), 60); /* an empty stretch of road at the start */ camYaw = car.yaw; camPos.set(car.x, car.y + 5, car.z);
     for (let i = 0; i < 3; i++) world.update(car.x, car.z, 40);
     state = 'play'; hud.setHood(''); 
+    if (chosenStart && mode !== 'daily') { hud.toast(chosenStart.kind === 'address' ? 'Starting outside the address you typed.' : `Starting at ${chosenStart.label}.`, 'hood'); if (chosenStart.note) hud.toast(chosenStart.note, 'warn'); }
+  }
+  // the menu's start search: streets and public places are suggested and can be shared as a link; a typed address
+  // is matched only when complete, is never suggested, never goes in a link, and never leaves the page
+  const nearHood = (x, z) => { let best = null, bd = Infinity; for (const h of game.hoods) for (const poly of h.polys) for (const [px, pz] of poly) { const d = (px - x) ** 2 + (pz - z) ** 2; if (d < bd) { bd = d; best = h.name; } } return best ? 'near ' + best : null; };
+  const finder = new StartSearch(D, world.R, (x, z) => game.hoodAt(x, z) || nearHood(x, z)); let chosenStart = null, sugOn = -1;
+  const sq = $('#startq'), sbox = $('#startbox'), ssug = $('#startsug'), snote = $('#startnote');
+  const linkFor = (label) => location.origin + location.pathname + '?start=' + encodeURIComponent(label);
+  function showChosen() {
+    snote.textContent = ''; if (!chosenStart) return;
+    const b = document.createElement('b'); b.textContent = chosenStart.kind === 'address' ? 'the address you typed' : chosenStart.label;
+    snote.append('Runs start at ', b, '.');
+    if (chosenStart.note) snote.append(' ' + chosenStart.note);
+    snote.append(' The daily route keeps its own start.');
+    if (chosenStart.kind !== 'address') {
+      const cp = document.createElement('button'); cp.id = 'startlink'; cp.textContent = 'Copy link';
+      cp.onclick = async () => { try { await navigator.clipboard.writeText(linkFor(chosenStart.label)); cp.textContent = 'Link copied'; } catch (e) { cp.textContent = 'Copy failed'; } };
+      snote.append(cp);
+    }
+  }
+  async function choose(q) {
+    ssug.textContent = ''; sugOn = -1;
+    const res = await finder.resolve(q);
+    if (res.error) { chosenStart = null; snote.textContent = res.error; return; }
+    const road = finder.roadFor(res);
+    if (!road) { chosenStart = null; snote.textContent = "There's no road to start on near there."; return; }
+    chosenStart = { kind: res.kind, label: res.label, road, note: res.note || '' };
+    if (res.kind !== 'address') sq.value = res.label;
+    showChosen();
+  }
+  function suggestNow() {
+    const q = sq.value; sbox.classList.toggle('has', !!q); chosenStart = null; snote.textContent = ''; ssug.textContent = ''; sugOn = -1;
+    if (!q.trim()) return;
+    const list = finder.suggest(q);
+    for (const it of list) {
+      const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'option'); b.textContent = it.label;
+      const k = document.createElement('small'); k.textContent = it.kind === 'street' ? 'street' : 'place'; b.append(k);
+      b.onclick = () => choose(it.label); ssug.append(b);
+    }
+    if (!list.length) snote.textContent = parseAddress(q) ? 'Press Enter to start outside this address.' : 'No street or place starts like that.';
+  }
+  sq.addEventListener('input', suggestNow);
+  sq.addEventListener('keydown', (e) => {
+    e.stopPropagation();   // typing here never drives the car or changes settings
+    const opts = [...ssug.children];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (!opts.length) return; e.preventDefault(); sugOn = (sugOn + (e.key === 'ArrowDown' ? 1 : opts.length - 1) + (sugOn < 0 && e.key === 'ArrowUp' ? 1 : 0)) % opts.length; opts.forEach((o, i) => o.classList.toggle('on', i === sugOn)); }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(sugOn >= 0 && opts[sugOn] ? opts[sugOn].firstChild.textContent : sq.value); }
+    else if (e.key === 'Escape') { sq.value = ''; suggestNow(); sq.blur(); }
+  });
+  sq.addEventListener('keyup', (e) => e.stopPropagation());
+  $('#startx').onclick = () => { sq.value = ''; suggestNow(); };
+  {   // a shared link: ?start=<street or place>
+    const want = new URLSearchParams(location.search).get('start');
+    if (want != null) {
+      const it = finder.byName(want);
+      if (it) { sq.value = it.label; sbox.classList.add('has'); chosenStart = { kind: it.kind, label: it.label, road: finder.roadFor(it), note: '' }; if (!chosenStart.road) chosenStart = null; showChosen(); }
+      if (!chosenStart) snote.textContent = "That start link doesn't match a street or place on the map, so runs start at the usual spot.";
+    }
   }
   $('#play').onclick = () => startRun('rush'); $('#daily').onclick = () => startRun('daily'); $('#free').onclick = () => startRun('free');
   $('#again').onclick = () => startRun(game.mode); $('#tomenu').onclick = () => toMenu(); $('#resume').onclick = () => togglePause(); $('#quit').onclick = () => toMenu(); $('#restart').onclick = () => startRun(game.mode);
@@ -626,7 +685,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // test / debug hooks
-  window.__rr = { get menuArmedAt() { return menuArmedAt; }, skyMapSteps, loadMs, loadLog: loading.log, cityMs: city.ms, bakeNote: D.bakeNote, usedBake: city.usedBake, setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, lite, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, signs, probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
+  window.__rr = { get menuArmedAt() { return menuArmedAt; }, finder, chooseStart: choose, get chosenStart() { return chosenStart; }, skyMapSteps, loadMs, loadLog: loading.log, cityMs: city.ms, bakeNote: D.bakeNote, usedBake: city.usedBake, setMaxPx(n) { QUALITY.lite.maxPx = n; fitRes(); }, lite, get benchMs() { return benchMs; }, get startName() { return startName; }, get qLevel() { return Object.keys(QUALITY).find((k) => QUALITY[k] === q); }, signs, probe: pg, glName, softGL, builtInGL, showGpu, get resName() { return resName; }, get warmMs() { return warmMs; }, weather, WEATHER, THREE, CARS, PROFILES, buildCarModel, aq, get pxScale() { return pxScale; }, world, grass, game, traffic, get car() { return car; }, get carModel() { return carModel; }, keysHud, get lightsName() { return lightsName; }, headlight, sky, audio, input, hud, camera, renderer, scene, startRun, toMenu, applyQuality, get state() { return state; },
     sim(sec, inp = {}) { const I = Object.assign({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false }, inp); const n = Math.round(sec * 120); for (let i = 0; i < n; i++) { car.step(STEP, I); traffic.step(STEP, car); } const ev = car.events.splice(0); traffic.update(sec, car, ev); for (const e of events.splice(0)) { if (e.type === 'crash') game.onCrash(e.speed); else if (e.type === 'smash') game.onSmash(e.prop, e.speed); } game.onEvents(ev); game.update(sec); if (game.state === 'over') state = 'over'; },
     paused: false, setCam(m) { camMode = m; }, setSkyAmt(v) { U.uSkyAmt.value = v; }, setBumpAmt(v) { U.uBumpAmt.value = v; },
     render(dt = 0.5) { present(dt, { throttle: 0, brake: 0, steer: 0 }); env(); liteFrame(); updateCamera(dt, state === 'menu'); world.update(camera.position.x, camera.position.z, 400); world.update(camera.position.x, camera.position.z, 400); grass.key = ''; grass.update(camera.position.x, camera.position.z); updateCamera(dt, state === 'menu'); env(); liteFrame(); renderer.render(scene, camera); } };
