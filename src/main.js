@@ -21,6 +21,10 @@ import { store } from './store.js';
 import { AutoQuality, startLevel, lostCount, benchLevel } from './autoquality.js';
 import { Lite } from './lite.js';
 import { StartSearch, parseAddress } from './search.js';
+import { countVisit, reached, watchPlay } from './visits.js';
+
+// (the counts never carry a street, a place, an address or anything typed: see visits.js)
+countVisit('/redmond-roads-run/', 'Redmond Roads Run');
 
 const $ = (s) => document.querySelector(s);
 const QUALITY = {
@@ -150,6 +154,10 @@ function showNoGL(pg) {
     }
   });
   window.__rr = { nogl: true, probe: pg };
+  watchPlay('redmond-roads-run', 'Redmond Roads Run', () => ({
+    playing: false,
+    marks: [['no-3d-graphics', 'could not start: the browser has no 3D graphics']],
+  }));
 }
 
 // a stored graphics setting that is not a level (edited by hand, or written by another page on the same site): automatic
@@ -1757,6 +1765,19 @@ async function boot() {
   menu.classList.add('show');
   hud.mapReady = hud.prerenderMap(world, landTex.image, nextFrame); // in short parts while the menu is up; a run waits for it
   requestAnimationFrame(frame);
+
+  let searched = false; // did any run start at a spot picked in the start search? (only yes or no, never the spot)
+  watchPlay('redmond-roads-run', 'Redmond Roads Run', () => {
+    if (state === 'menu') return { playing: false };
+    const marks = reached('deliveries', game.deliveries, [1, 5, 10, 20]);
+    if (game.mode === 'rush') marks.push(['mode-rush-hour', 'played Rush hour']);
+    if (game.mode === 'daily') marks.push(['mode-daily-route', 'played the Daily route']);
+    if (game.mode === 'free') marks.push(['mode-free-roam', 'played Free roam']);
+    if (chosenStart && game.mode !== 'daily') searched = true;
+    if (searched) marks.push(['used-start-search', 'started at a spot they picked']);
+    if (state === 'over') marks.push(['shift-over', 'played until the clock ran out']);
+    return { playing: state === 'play', marks };
+  });
 
   // Test hooks. The play-test (tests/smoke.mjs and its parts) drives the real game through this one object: it steps
   // the simulation (sim), draws a frame (render), starts runs, and reads the world, car, traffic and timings to check

@@ -139,6 +139,7 @@ for (const part of [
   '4-gameplay',
   '5-browsers-traffic-and-review',
   '6-first-run-and-search',
+  '7-visit-counts',
 ])
   await (await import(`./smoke-${part}.mjs`)).default(t);
 
