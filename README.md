@@ -4,7 +4,7 @@
 
 **[Play it in your browser](https://karavayki.github.io/redmond-roads-run/)**. No install and no sign-up. A desktop with a keyboard or gamepad is best; phones get on-screen controls.
 
-![Driving through downtown Redmond in the game](docs/screenshot.png)
+![Evening rain on 166th Avenue Northeast in Redmond, with oncoming cars and their headlights on](docs/screenshot.png)
 
 ## Why I built it
 
