@@ -1534,6 +1534,7 @@ async function boot() {
     world.lampGlow.material.opacity = e.night;
     world.lampGlow.visible = e.night > 0.02;
     traffic.lights.visible = e.night > 0.15;
+    traffic.lamp.value = e.night;
     const wm = world.mats.water.uniforms;
     wm.uTime.value = U.uTime.value;
     wm.uNight.value = U.uNight.value;

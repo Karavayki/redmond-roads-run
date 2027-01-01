@@ -1,4 +1,4 @@
-// Play-test, part 5: input while loading, blocked storage, review items, the garage, divided roads, automatic graphics, bushes, bridge walls, traffic on bridges and far away, grass tufts, wheels, traffic round the player, Lite traffic.
+// Play-test, part 5: input while loading, blocked storage, review items, the garage, divided roads, automatic graphics, bushes, bridge walls, traffic on bridges and far away, grass tufts, wheels, traffic round the player, Lite traffic, traffic lamps at night.
 // tests/smoke.mjs runs the parts in order on one game page and gives each the shared helpers.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -694,4 +694,17 @@ export default async (t) => {
     return { max: n };
   });
   check(ltc.max >= 16, 'Lite keeps 16 traffic cars', JSON.stringify(ltc));
+  // traffic lamps at night: headlights in their own warm white with the glow in front of them on every body, tails red
+  const HL = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'headlights.js'), 'utf8');
+  const hl = await p.evaluate(`(${pageFn(HL)})()`);
+  check(
+    hl.glow.every((g) => g.ahead > 0.02 && g.ahead < 0.4 && Math.abs(g.high) < 0.03) &&
+      hl.tailRed &&
+      hl.lamp &&
+      hl.lamp[0] > 170 &&
+      hl.lamp[1] > 150 &&
+      hl.lamp[0] >= hl.lamp[2],
+    "oncoming traffic at night: each headlight shows warm white, not the car's paint, with its glow in front of the lamp on every body shape; tail lights red",
+    JSON.stringify(hl),
+  );
 };

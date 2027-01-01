@@ -106,7 +106,7 @@ export class Lite {
   }
   // the plain stand-in for a material (made once and kept)
   of(mat) {
-    let l = this.fixed.get(mat) || this.cache.get(mat);
+    let l = this.fixed.get(mat) || this.cache.get(mat) || mat.userData.liteForm;
     if (l !== undefined) return l;
     // already cheap: plain, flat or flat-lit surfaces stay as they are (the lit ones such as trees and grass carry their
     // own shape tweaks, which a copy would lose: a tree card would draw its whole picture sheet as a dark slab)

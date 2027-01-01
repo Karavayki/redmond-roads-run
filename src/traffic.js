@@ -1,9 +1,15 @@
 import * as THREE from 'three';
 import { PROFILES, profileGeo } from './car.js';
 
+// what each part of a traffic car is, for its colour and light (see carMaterial): the body takes the car's paint,
+// the rest keeps its own colour, and the lamps light up at night
+const PAINT = 0,
+  FIXED = 1,
+  HEAD = 2,
+  TAIL = 3;
 function carGeo() {
   const parts = [];
-  const add = (g, hex) => {
+  const add = (g, hex, kind = FIXED) => {
     g = g.index ? g.toNonIndexed() : g;
     const n = g.attributes.position.count;
     const c = new THREE.Color(hex);
@@ -14,6 +20,7 @@ function carGeo() {
       a[3 * i + 2] = c.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    g.setAttribute('aK', new THREE.BufferAttribute(new Float32Array(n).fill(kind), 1));
     parts.push(g);
   };
   const P = PROFILES.hatch,
@@ -31,7 +38,7 @@ function carGeo() {
     0.08,
     0.2,
   ).translate(0, lift, 0);
-  add(body, 0xffffff);
+  add(body, 0xffffff, PAINT);
   add(cab, 0x10161c);
   add(new THREE.BoxGeometry(1.84, 0.2, 2.6).translate(0, lift + 0.42, 0), 0x18191c); // sills
   for (const [x, z] of [
@@ -44,41 +51,59 @@ function carGeo() {
     add(new THREE.CylinderGeometry(0.2, 0.2, 0.25, 8).rotateZ(Math.PI / 2).translate(x * 1.01, 0.33, z), 0x9a9ea4);
   }
   for (const s of [-1, 1]) {
-    add(new THREE.BoxGeometry(0.42, 0.12, 0.06).translate(s * 0.55, lift + 0.66, -2.28), 0xfff6e0);
-    add(new THREE.BoxGeometry(0.44, 0.12, 0.06).translate(s * 0.55, lift + 0.7, 2.28), 0xb01010);
+    add(new THREE.BoxGeometry(0.42, 0.12, 0.06).translate(s * LAMP_X, LAMP_Y, -LAMP_Z), 0xfff6e0, HEAD);
+    add(new THREE.BoxGeometry(0.44, 0.12, 0.06).translate(s * LAMP_X, TAIL_Y, LAMP_Z), 0xb01010, TAIL);
   }
-  let n = 0;
-  for (const g of parts) n += g.attributes.position.count;
-  const pos = new Float32Array(n * 3),
-    nor = new Float32Array(n * 3),
-    col = new Float32Array(n * 3);
-  let o = 0;
-  for (const g of parts) {
-    pos.set(g.attributes.position.array, o * 3);
-    nor.set(g.attributes.normal.array, o * 3);
-    col.set(g.attributes.color.array, o * 3);
-    o += g.attributes.position.count;
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return g;
+  return mergeParts(parts);
+}
+// where the lamps sit on the sedan (before a car's own length and height are applied)
+const LAMP_X = 0.55,
+  LAMP_Y = 0.8,
+  TAIL_Y = 0.84,
+  LAMP_Z = 2.28;
+// the traffic cars' surface: the body in each car's own paint, glass, tyres, trim and lamps in their own colours, and
+// headlights and tail lights that glow at night (lamp.value, 0 by day to 1 at night). The same change is made to the
+// plain surface Lite draws with.
+function carMaterial(mat, lamp) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uLamp = lamp;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aK;\nvarying float vK;')
+      .replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+        vK = aK;
+        #if defined( USE_INSTANCING_COLOR ) && defined( USE_COLOR )
+        if (aK > 0.5) vColor.rgb = color.rgb;
+        #endif`,
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vK;\nuniform float uLamp;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        if (vK > 1.5 && vK < 2.5) totalEmissiveRadiance += vec3(1.0, 0.93, 0.78) * (0.3 + 2.4 * uLamp);
+        else if (vK > 2.5) totalEmissiveRadiance += vec3(0.62, 0.02, 0.01) * (0.3 + 0.9 * uLamp);`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'traffic-car';
+  return mat;
 }
 // the same car seen from far off (over 130 m): a body, a dark cabin and dark wheel blocks, about 40 triangles
 function farCarGeo() {
   const parts = [],
-    add = (g, hex) => {
+    add = (g, hex, kind = FIXED) => {
       g = g.toNonIndexed();
       const n = g.attributes.position.count,
         c = new THREE.Color(hex),
         a = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
       g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+      g.setAttribute('aK', new THREE.BufferAttribute(new Float32Array(n).fill(kind), 1));
       g.deleteAttribute('uv');
       parts.push(g);
     };
-  add(new THREE.BoxGeometry(1.8, 0.62, 4.3).translate(0, 0.66, 0), 0xffffff);
+  add(new THREE.BoxGeometry(1.8, 0.62, 4.3).translate(0, 0.66, 0), 0xffffff, PAINT);
   add(new THREE.BoxGeometry(1.5, 0.5, 2.2).translate(0, 1.2, 0.15), 0x10161c);
   add(new THREE.BoxGeometry(1.86, 0.5, 3.4).translate(0, 0.33, 0), 0x0c0c0d);
   return mergeParts(parts);
@@ -89,17 +114,20 @@ function mergeParts(parts) {
   const pos = new Float32Array(n * 3),
     nor = new Float32Array(n * 3),
     col = new Float32Array(n * 3);
+  const kind = new Float32Array(n);
   let o = 0;
   for (const g of parts) {
     pos.set(g.attributes.position.array, o * 3);
     nor.set(g.attributes.normal.array, o * 3);
     col.set(g.attributes.color.array, o * 3);
+    kind.set(g.attributes.aK.array, o);
     o += g.attributes.position.count;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('aK', new THREE.BufferAttribute(kind, 1));
   g.computeBoundingSphere();
   return g;
 }
@@ -135,11 +163,11 @@ export class Traffic {
     this.spinning = 0;
     this.clock = 0;
     this.rand = Math.random; // set from the weather; rand swapped in tests
-    this.mesh = new THREE.InstancedMesh(
-      carGeo(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.15 }),
-      160,
-    );
+    this.lamp = { value: 0 }; // how brightly the lamps glow: 0 by day, 1 at night (set with the sky)
+    const mat = carMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.15 }), this.lamp);
+    mat.userData.liteForm = carMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), this.lamp);
+    this.mesh = new THREE.InstancedMesh(carGeo(), mat, 160);
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(160 * 3), 3);
     this.mesh.count = 0;
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
@@ -1081,8 +1109,10 @@ export class Traffic {
         }
       }
     }
-    // draw
-    // near cars in full, far ones (over farD m) as simple blocks: two instanced draws
+    this.draw(px, pz);
+  }
+  // near cars in full, far ones (over farD m) as simple blocks: two instanced draws, and the lamp glows
+  draw(px, pz) {
     const n = this.cars.length;
     let nn = 0,
       nf = 0;
@@ -1105,22 +1135,25 @@ export class Traffic {
         fz = -Math.cos(c.yaw),
         rx = Math.cos(c.yaw),
         rz = -Math.sin(c.yaw);
+      // each glow a little in front of its lamp, at the lamp's own height on this car's body, so the body never hides it
+      const len = c.len || 1,
+        tall = c.tall || 1;
       for (let k = 0; k < 4; k++) {
         const front = k < 2,
-          s = (k % 2 ? 1 : -1) * 0.62,
-          f = front ? 2.2 : -2.2;
+          s = (k % 2 ? 1 : -1) * LAMP_X,
+          f = (LAMP_Z * len + 0.15) * (front ? 1 : -1);
         const j = (i * 4 + k) * 3;
         this.lpos[j] = c.x + fx * f + rx * s;
-        this.lpos[j + 1] = c.y + 0.8;
+        this.lpos[j + 1] = c.y + (front ? LAMP_Y : TAIL_Y) * tall;
         this.lpos[j + 2] = c.z + fz * f + rz * s;
         if (front) {
           this.lcol[j] = 1;
           this.lcol[j + 1] = 0.95;
           this.lcol[j + 2] = 0.8;
         } else {
-          this.lcol[j] = 1;
-          this.lcol[j + 1] = 0.08;
-          this.lcol[j + 2] = 0.05;
+          this.lcol[j] = 0.75;
+          this.lcol[j + 1] = 0.03;
+          this.lcol[j + 2] = 0.02;
         }
       }
     }
