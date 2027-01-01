@@ -25,8 +25,8 @@ The one exception is the shape of the ground. Overture has no elevation model, o
 elevation values (37 of them in this area), so the hills come from the USGS 3D Elevation Program
 lidar survey of King County (2021, bare earth, public domain), resampled to an 8 m grid.
 
-Nothing is fetched from anywhere else while you play. The automated play-test checks that every
-request stays on the site.
+The game fetches nothing from anywhere else while you play, and the automated play-test checks
+this. The live site only counts visits anonymously, and never sends what you type or where you drive.
 
 ## Decisions and trade-offs
 
